@@ -1,9 +1,6 @@
-import fs from "fs/promises";
 import { NextResponse } from "next/server";
-import {
-  getManifestPath,
-  resolveTemplateFile,
-} from "@/lib/marketplace-storage";
+
+import { downloadMarketplaceTextFile, getMarketplaceTemplateManifest } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -14,30 +11,21 @@ export async function GET(
 ) {
   const { slug } = await params;
   try {
-    const rawManifest = await fs.readFile(getManifestPath(slug), "utf-8");
-    const manifest = JSON.parse(rawManifest) as { entryPath?: string };
-    if (!manifest.entryPath) {
-      return NextResponse.json(
-        { error: "Preview entry not found." },
-        { status: 404 }
-      );
+    const manifest = await getMarketplaceTemplateManifest(slug);
+    if (!manifest?.entryPath) {
+      return NextResponse.json({ error: "Preview entry not found." }, { status: 404 });
     }
     if (!manifest.entryPath.toLowerCase().endsWith(".html")) {
-      return NextResponse.json(
-        { error: "Preview supports self-contained HTML only." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Preview supports self-contained HTML only." }, { status: 400 });
     }
-    const entryFile = resolveTemplateFile(slug, manifest.entryPath);
-    if (!entryFile) {
-      return NextResponse.json(
-        { error: "Invalid entry path." },
-        { status: 400 }
-      );
+
+    const fileRes = await downloadMarketplaceTextFile({ slug, filePath: manifest.entryPath });
+    if (fileRes.kind !== "text") {
+      return NextResponse.json({ error: "Preview not available." }, { status: 404 });
     }
-    const html = await fs.readFile(entryFile, "utf-8");
+
     const baseHref = `/api/marketplace/${slug}/asset/`;
-    const withBase = injectBaseHref(html, baseHref);
+    const withBase = injectBaseHref(fileRes.content, baseHref);
     return new NextResponse(withBase, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
@@ -46,10 +34,7 @@ export async function GET(
       },
     });
   } catch {
-    return NextResponse.json(
-      { error: "Preview not available." },
-      { status: 404 }
-    );
+    return NextResponse.json({ error: "Preview not available." }, { status: 404 });
   }
 }
 
@@ -75,3 +60,4 @@ function injectBaseHref(html: string, baseHref: string) {
 
   return `<!doctype html><html><head>${baseTag}</head><body>${html}</body></html>`;
 }
+

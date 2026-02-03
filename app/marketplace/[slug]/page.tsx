@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { MarketplaceTemplateViewer } from "@/components/marketplace-template-viewer";
 import { formatBytes } from "@/lib/format-bytes";
-import { getMarketplaceTemplateBySlug } from "@/lib/marketplace-storage";
+import { getMarketplaceTemplateBySlug } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 

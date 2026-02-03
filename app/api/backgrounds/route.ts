@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_BACKGROUND_PRESETS, extractUnicornStudioProjectId, previewClassNameForSeed } from "@/lib/background-presets";
-import { getComponentBySlug, listComponents } from "@/lib/components-storage";
+import { getComponentBySlugSupabase, listComponentsSupabase } from "@/lib/components-supabase";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const items = await listComponents();
+  const items = await listComponentsSupabase();
   const backgroundItems = items.filter((item) => item.category === "background");
 
   const base = DEFAULT_BACKGROUND_PRESETS.map((preset) => ({
@@ -14,7 +14,7 @@ export async function GET() {
 
   const fromComponents = [];
   for (const entry of backgroundItems) {
-    const detail = await getComponentBySlug(entry.slug);
+    const detail = await getComponentBySlugSupabase(entry.slug);
     if (!detail) continue;
     const projectId = extractUnicornStudioProjectId(detail.code);
     if (!projectId) continue;

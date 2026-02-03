@@ -11,7 +11,7 @@
   "paths": {
     "@/*": ["./*"]
   },
-  "ignoreDependencies": ["tw-animate-css"],
+  "ignoreDependencies": ["tw-animate-css", "server-only"],
   "entry": [
     "app/**/page.ts",
     "app/**/page.tsx",

@@ -1,6 +1,6 @@
-import fs from "fs/promises";
 import { NextResponse } from "next/server";
-import { getManifestPath } from "@/lib/marketplace-storage";
+
+import { getMarketplaceTemplateManifest } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -11,13 +11,14 @@ export async function GET(
 ) {
   const { slug } = await params;
   try {
-    const raw = await fs.readFile(getManifestPath(slug), "utf-8");
-    const manifest = JSON.parse(raw);
-    return NextResponse.json(manifest);
-  } catch {
-    return NextResponse.json(
-      { error: "Manifest not found." },
-      { status: 404 }
-    );
+    const manifest = await getMarketplaceTemplateManifest(slug);
+    if (!manifest) {
+      return NextResponse.json({ error: "Manifest not found." }, { status: 404 });
+    }
+    return NextResponse.json(manifest, { headers: { "Cache-Control": "no-store" } });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Manifest not found.";
+    return NextResponse.json({ error: message }, { status: 404 });
   }
 }
+

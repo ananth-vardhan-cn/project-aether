@@ -1,9 +1,6 @@
-import fs from "fs/promises";
 import { NextResponse } from "next/server";
-import {
-  getManifestPath,
-  resolveTemplateFile,
-} from "@/lib/marketplace-storage";
+
+import { downloadMarketplaceTextFile } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,36 +13,18 @@ export async function GET(
   const url = new URL(request.url);
   const filePath = url.searchParams.get("path");
   if (!filePath) {
-    return NextResponse.json(
-      { error: "Missing file path." },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Missing file path." }, { status: 400 });
   }
 
   try {
-    const rawManifest = await fs.readFile(getManifestPath(slug), "utf-8");
-    const manifest = JSON.parse(rawManifest) as {
-      files: { path: string; type: "text" | "binary" }[];
-    };
-    const entry = manifest.files.find((file) => file.path === filePath);
-    if (!entry) {
+    const res = await downloadMarketplaceTextFile({ slug, filePath });
+    if (res.kind === "missing") {
       return NextResponse.json({ error: "File not found." }, { status: 404 });
     }
-    if (entry.type === "binary") {
-      return NextResponse.json({ binary: true });
+    if (res.kind === "binary") {
+      return NextResponse.json({ binary: true }, { status: 200 });
     }
-  } catch {
-    return NextResponse.json({ error: "File not found." }, { status: 404 });
-  }
-
-  const resolved = resolveTemplateFile(slug, filePath);
-  if (!resolved) {
-    return NextResponse.json({ error: "Invalid file path." }, { status: 400 });
-  }
-
-  try {
-    const content = await fs.readFile(resolved, "utf-8");
-    return NextResponse.json({ content });
+    return NextResponse.json({ content: res.content }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }

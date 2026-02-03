@@ -1,6 +1,6 @@
-import fs from "fs/promises";
 import { NextResponse } from "next/server";
-import { getZipPath } from "@/lib/marketplace-storage";
+
+import { getMarketplacePublicUrl, getMarketplaceStoragePaths } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -10,15 +10,10 @@ export async function GET(
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params;
-  try {
-    const file = await fs.readFile(getZipPath(slug));
-    return new NextResponse(file, {
-      headers: {
-        "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="${slug}.zip"`,
-      },
-    });
-  } catch {
-    return NextResponse.json({ error: "File not found." }, { status: 404 });
-  }
+  const storagePath = getMarketplaceStoragePaths(slug).zipPath;
+  const url = await getMarketplacePublicUrl(storagePath);
+  const res = NextResponse.redirect(url);
+  // Force fetch fresh redirect (storage object is immutable per slug/version)
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }
