@@ -1,0 +1,6 @@
+id: no-debugger-ts
+language: typescript
+severity: warning
+message: "Remove `debugger` statements before production."
+rule:
+  pattern: debugger

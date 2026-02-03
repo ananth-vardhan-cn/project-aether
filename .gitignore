@@ -12,10 +12,17 @@
 
 # testing
 /coverage
+/reports
+
+# local marketplace storage (runtime data)
+/.marketplace/
 
 # next.js
 /.next/
 /out/
+
+# supabase local artifacts
+/supabase/.temp/
 
 # production
 /build

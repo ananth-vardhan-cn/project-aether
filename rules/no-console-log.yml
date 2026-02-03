@@ -1,0 +1,6 @@
+id: no-console-log-ts
+language: typescript
+severity: warning
+message: "Avoid `console.log` in committed code (use a logger or remove)."
+rule:
+  pattern: console.log($$$)

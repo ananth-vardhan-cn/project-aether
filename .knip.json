@@ -1,0 +1,57 @@
+{
+  "$schema": "https://unpkg.com/knip/schema.json",
+  "project": [
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.js",
+    "**/*.cjs",
+    "**/*.mjs",
+    "**/*.mts"
+  ],
+  "paths": {
+    "@/*": ["./*"]
+  },
+  "ignoreDependencies": ["tw-animate-css"],
+  "entry": [
+    "app/**/page.ts",
+    "app/**/page.tsx",
+    "app/**/layout.ts",
+    "app/**/layout.tsx",
+    "app/**/route.ts",
+    "app/**/route.tsx",
+    "app/**/loading.ts",
+    "app/**/loading.tsx",
+    "app/**/error.ts",
+    "app/**/error.tsx",
+    "app/**/not-found.ts",
+    "app/**/not-found.tsx",
+    "app/**/template.ts",
+    "app/**/template.tsx",
+    "app/**/default.ts",
+    "app/**/default.tsx",
+    "app/**/head.ts",
+    "app/**/head.tsx",
+    "app/**/opengraph-image.ts",
+    "app/**/opengraph-image.tsx",
+    "app/**/twitter-image.ts",
+    "app/**/twitter-image.tsx",
+    "middleware.ts",
+    "next.config.js",
+    "next.config.cjs",
+    "next.config.mjs",
+    "next.config.ts",
+    "eslint.config.*",
+    "scripts/**/*.js",
+    "scripts/**/*.cjs",
+    "scripts/**/*.mjs",
+    "scripts/**/*.ts",
+    "scripts/**/*.mts"
+  ],
+  "ignore": [
+    ".next/**",
+    ".marketplace/**",
+    "node_modules/**",
+    "public/**",
+    "supabase/**"
+  ]
+}

@@ -1,0 +1,355 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
+import { useAuth } from "@/aether/hooks/useAuth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+type ComponentsBrowserProps = {
+  initialItems: ComponentSummary[];
+};
+
+const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "hero", label: "Hero" },
+  { key: "section", label: "Section" },
+  { key: "button", label: "Button" },
+  { key: "card", label: "Card" },
+  { key: "background", label: "Background" },
+  { key: "header", label: "Header" },
+  { key: "footer", label: "Footer" },
+  { key: "form", label: "Form" },
+  { key: "pricing", label: "Pricing" },
+  { key: "testimonial", label: "Testimonial" },
+  { key: "other", label: "Other" },
+];
+
+export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
+  const { user } = useAuth();
+  const [items, setItems] = useState<ComponentSummary[]>(initialItems);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<ComponentCategory | "all">("all");
+
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishTitle, setPublishTitle] = useState("");
+  const [publishDescription, setPublishDescription] = useState("");
+  const [publishCategory, setPublishCategory] = useState<ComponentCategory>("section");
+  const [publishTags, setPublishTags] = useState("");
+  const [publishCode, setPublishCode] = useState("");
+  const [publishThumbnail, setPublishThumbnail] = useState<File | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+
+  const refreshList = async () => {
+    const res = await fetch("/api/components", { cache: "no-store" });
+    if (!res.ok) return;
+    const body = (await res.json()) as { items: ComponentSummary[] };
+    setItems(body.items || []);
+  };
+
+  useEffect(() => {
+    // Keep it simple: refresh once after mount in case initial server data is stale.
+    refreshList().catch(() => {});
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (category !== "all" && item.category !== category) return false;
+      if (!q) return true;
+      const hay = `${item.title} ${item.description} ${(item.tags || []).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [category, items, query]);
+
+  const openPublish = () => {
+    setPublishError(null);
+    setPublishOpen(true);
+  };
+
+  const handlePublish = async () => {
+    setPublishError(null);
+    if (!user) {
+      setPublishError("Sign in to publish components.");
+      return;
+    }
+    if (!publishTitle.trim()) {
+      setPublishError("Title is required.");
+      return;
+    }
+    if (!publishCode.trim()) {
+      setPublishError("Code is required.");
+      return;
+    }
+    if (!publishThumbnail) {
+      setPublishError("Thumbnail image is required.");
+      return;
+    }
+
+    setPublishing(true);
+    try {
+      const form = new FormData();
+      form.set("title", publishTitle.trim());
+      form.set("description", publishDescription.trim());
+      form.set("category", publishCategory);
+      form.set("tags", publishTags);
+      form.set("code", publishCode);
+      form.set("thumbnail", publishThumbnail);
+
+      const res = await fetch("/api/components", { method: "POST", body: form });
+
+      const body = (await res.json().catch(() => null)) as null | { error?: string; item?: ComponentDetail };
+      if (!res.ok) throw new Error(body?.error || "Publish failed.");
+
+      setPublishOpen(false);
+      setPublishTitle("");
+      setPublishDescription("");
+      setPublishTags("");
+      setPublishCode("");
+      setPublishThumbnail(null);
+      setPublishing(false);
+      await refreshList();
+    } catch (err: unknown) {
+      setPublishError(err instanceof Error ? err.message : "Publish failed.");
+      setPublishing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <p className="text-muted-foreground text-sm font-medium">Components</p>
+          <h1 className="text-foreground text-3xl font-semibold">Browse UI components.</h1>
+          <p className="text-muted-foreground max-w-2xl text-sm">
+            Copy/paste ready snippets. Previews run inside a sandboxed iframe.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            onClick={openPublish}
+            disabled={!user}
+            variant={user ? "default" : "outline"}
+            title={user ? "Publish a component" : "Sign in to publish components"}
+          >
+            Publish
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {CATEGORIES.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setCategory(opt.key)}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                category === opt.key
+                  ? "border-ring bg-card text-foreground"
+                  : "border-border bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search components..."
+          className="h-10 w-full rounded-full px-4 sm:w-[320px]"
+        />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        {filtered.map((entry) => (
+          <ComponentCard
+            key={entry.slug}
+            entry={entry}
+          />
+        ))}
+      </div>
+
+      {!filtered.length ? (
+        <div className="bg-card text-muted-foreground rounded-xl border p-8 text-sm">
+          No components found.
+        </div>
+      ) : null}
+
+      {publishOpen ? (
+        <div className="fixed inset-0 z-[200]">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+            onClick={() => (publishing ? null : setPublishOpen(false))}
+          />
+          <div className="absolute left-1/2 top-20 w-[min(720px,calc(100vw-2rem))] -translate-x-1/2 rounded-3xl border border-border bg-card text-foreground shadow-[0_18px_60px_rgba(0,0,0,0.25)] overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              <div className="text-sm font-semibold text-foreground">Publish component</div>
+              <button
+                type="button"
+                onClick={() => (publishing ? null : setPublishOpen(false))}
+                className="rounded-full border border-border bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted/80"
+              >
+                Close
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              {publishError ? (
+                <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+                  {publishError}
+                </div>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Title</div>
+                  <Input
+                    value={publishTitle}
+                    onChange={(e) => setPublishTitle(e.target.value)}
+                    className="h-10 rounded-2xl bg-background"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Category</div>
+                  <select
+                    value={publishCategory}
+                    onChange={(e) => setPublishCategory(e.target.value as ComponentCategory)}
+                    className="h-10 w-full rounded-2xl border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                  >
+                    {CATEGORIES.filter((c) => c.key !== "all").map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">Description (optional)</div>
+                <Input
+                  value={publishDescription}
+                  onChange={(e) => setPublishDescription(e.target.value)}
+                  className="h-10 rounded-2xl bg-background"
+                />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Tags (comma-separated, optional)</div>
+                  <Input
+                    value={publishTags}
+                    onChange={(e) => setPublishTags(e.target.value)}
+                    className="h-10 rounded-2xl bg-background"
+                  />
+                </label>
+              </div>
+              <label className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">Component code (HTML snippet)</div>
+                <Textarea
+                  value={publishCode}
+                  onChange={(e) => setPublishCode(e.target.value)}
+                  rows={10}
+                  className="rounded-2xl bg-background font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">Thumbnail image</div>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => setPublishThumbnail(e.target.files?.[0] || null)}
+                  className="block w-full rounded-2xl border border-input bg-background px-3 py-2 text-xs text-muted-foreground file:mr-3 file:rounded-full file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-foreground hover:file:bg-muted/80"
+                />
+                <div className="text-[11px] text-muted-foreground">
+                  Used for cards in Components + Studio Assets (for background components).
+                </div>
+              </label>
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  onClick={() => setPublishOpen(false)}
+                  disabled={publishing}
+                  variant="outline"
+                  className="rounded-full"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handlePublish}
+                  disabled={publishing}
+                  className="rounded-full"
+                >
+                  {publishing ? "Publishing..." : "Publish"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ComponentCard({
+  entry,
+}: {
+  entry: ComponentSummary;
+}) {
+  const [thumbOk, setThumbOk] = useState(true);
+
+  return (
+    <Link
+      href={`/components/${encodeURIComponent(entry.slug)}`}
+      className="group block cursor-pointer overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      <div className="relative aspect-[16/10] bg-muted">
+        {thumbOk ? (
+          // Static thumbnail to keep the grid fast; full live preview is on the detail page.
+          <img
+            src={`/api/components/${encodeURIComponent(entry.slug)}/thumb`}
+            alt={`${entry.title} thumbnail`}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+            onError={() => {
+              setThumbOk(false);
+            }}
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+            No thumbnail
+          </div>
+        )}
+        {entry.premium ? (
+          <span className="absolute top-3 right-3 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] font-semibold text-white">
+            PRO
+          </span>
+        ) : null}
+      </div>
+
+      <div className="p-4 space-y-3">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-foreground truncate">{entry.title}</div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            {entry.category}
+          </span>
+          {(entry.tags || []).slice(0, 3).map((t) => (
+            <span
+              key={t}
+              className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+            >
+              {t}
+            </span>
+          ))}
+        </div>
+      </div>
+    </Link>
+  );
+}

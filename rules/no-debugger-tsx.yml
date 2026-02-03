@@ -1,0 +1,6 @@
+id: no-debugger-tsx
+language: tsx
+severity: warning
+message: "Remove `debugger` statements before production."
+rule:
+  pattern: debugger

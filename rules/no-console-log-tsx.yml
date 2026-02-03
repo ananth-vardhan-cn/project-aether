@@ -1,0 +1,6 @@
+id: no-console-log-tsx
+language: tsx
+severity: warning
+message: "Avoid `console.log` in committed code (use a logger or remove)."
+rule:
+  pattern: console.log($$$)

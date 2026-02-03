@@ -1,0 +1,17 @@
+{
+  "absolute": true,
+  "gitignore": true,
+  "minLines": 10,
+  "minTokens": 80,
+  "reporters": ["console", "json", "html"],
+  "output": "reports/jscpd",
+  "ignore": [
+    "**/.next/**",
+    "**/.marketplace/**",
+    "**/node_modules/**",
+    "**/public/**",
+    "**/supabase/**",
+    "**/reports/**"
+  ],
+  "formats": ["typescript", "tsx", "javascript", "jsx", "css", "json", "yaml", "markdown"]
+}
