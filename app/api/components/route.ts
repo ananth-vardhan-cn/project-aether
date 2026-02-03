@@ -7,10 +7,40 @@ import { requireSupabaseUser } from "@/lib/supabase-admin";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET() {
-  const items = await listComponentsSupabase();
+const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
+  "all",
+  "hero",
+  "section",
+  "button",
+  "card",
+  "background",
+  "header",
+  "footer",
+  "form",
+  "pricing",
+  "testimonial",
+  "other",
+];
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const q = url.searchParams.get("q") ?? "";
+  const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
+  const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
+  const pageRaw = Number(url.searchParams.get("page") ?? "1");
+  const limitRaw = Number(url.searchParams.get("limit") ?? "30");
+  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 30;
+
+  const { items, hasMore } = await listComponentsSupabase({
+    q,
+    category,
+    page,
+    limit,
+  });
+
   return NextResponse.json(
-    { items },
+    { items, page, limit: Math.min(Math.max(limit, 1), 100), hasMore },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

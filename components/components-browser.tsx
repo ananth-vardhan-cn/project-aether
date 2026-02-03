@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
+  initialHasMore?: boolean;
 };
 
 const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
@@ -27,11 +28,17 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
   { key: "other", label: "Other" },
 ];
 
-export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
+const PAGE_SIZE = 30;
+
+export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ComponentCategory | "all">("all");
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTitle, setPublishTitle] = useState("");
@@ -43,27 +50,39 @@ export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
 
-  const refreshList = async () => {
-    const res = await fetch("/api/components", { cache: "no-store" });
-    if (!res.ok) return;
-    const body = (await res.json()) as { items: ComponentSummary[] };
-    setItems(body.items || []);
-  };
+  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+    const params = new URLSearchParams();
+    params.set("page", String(nextPage));
+    params.set("limit", String(PAGE_SIZE));
+    if (category !== "all") params.set("category", category);
+    if (query.trim()) params.set("q", query.trim());
+
+    if (append) setIsLoadingMore(true);
+    else setIsLoading(true);
+
+    try {
+      const res = await fetch(`/api/components?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as null | {
+        items?: ComponentSummary[];
+        hasMore?: boolean;
+      };
+      const nextItems = body?.items || [];
+      setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
+      setHasMore(Boolean(body?.hasMore));
+      setPage(nextPage);
+    } finally {
+      if (append) setIsLoadingMore(false);
+      else setIsLoading(false);
+    }
+  }, [category, query]);
 
   useEffect(() => {
-    // Keep it simple: refresh once after mount in case initial server data is stale.
-    refreshList().catch(() => {});
-  }, []);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (category !== "all" && item.category !== category) return false;
-      if (!q) return true;
-      const hay = `${item.title} ${item.description} ${(item.tags || []).join(" ")}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [category, items, query]);
+    const handle = setTimeout(() => {
+      fetchPage(1, false).catch(() => {});
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [fetchPage]);
 
   const openPublish = () => {
     setPublishError(null);
@@ -117,7 +136,7 @@ export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
       setPublishCode("");
       setPublishThumbnail(null);
       setPublishing(false);
-      await refreshList();
+      await fetchPage(1, false);
     } catch (err: unknown) {
       setPublishError(err instanceof Error ? err.message : "Publish failed.");
       setPublishing(false);
@@ -173,7 +192,7 @@ export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-        {filtered.map((entry) => (
+        {items.map((entry) => (
           <ComponentCard
             key={entry.slug}
             entry={entry}
@@ -181,9 +200,23 @@ export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
         ))}
       </div>
 
-      {!filtered.length ? (
+      {!items.length ? (
         <div className="bg-card text-muted-foreground rounded-xl border p-8 text-sm">
           No components found.
+        </div>
+      ) : null}
+
+      {hasMore ? (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-full"
+            onClick={() => fetchPage(page + 1, true)}
+            disabled={isLoading || isLoadingMore}
+          >
+            {isLoadingMore ? "Loading..." : "Load more"}
+          </Button>
         </div>
       ) : null}
 
