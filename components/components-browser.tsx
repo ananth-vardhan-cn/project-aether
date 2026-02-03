@@ -28,7 +28,7 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ComponentCategory | "all">("all");
@@ -99,7 +99,13 @@ export function ComponentsBrowser({ initialItems }: ComponentsBrowserProps) {
       form.set("code", publishCode);
       form.set("thumbnail", publishThumbnail);
 
-      const res = await fetch("/api/components", { method: "POST", body: form });
+      const res = await fetch("/api/components", {
+        method: "POST",
+        body: form,
+        headers: session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : undefined,
+      });
 
       const body = (await res.json().catch(() => null)) as null | { error?: string; item?: ComponentDetail };
       if (!res.ok) throw new Error(body?.error || "Publish failed.");

@@ -1,10 +1,10 @@
 import { MarketplaceBrowser } from "@/components/marketplace-browser";
-import { readMarketplaceIndex } from "@/lib/marketplace-storage";
+import { listMarketplaceTemplates } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 
 export default async function MarketplacePage() {
-  const items = await readMarketplaceIndex();
+  const items = await listMarketplaceTemplates();
 
   return (
     <div className="space-y-10">

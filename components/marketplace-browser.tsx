@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
+import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
@@ -30,6 +31,7 @@ const stripUploadExtension = (fileName: string) =>
   fileName.replace(/\.(zip|html?|htm)$/i, "");
 
 export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
+  const { user, session } = useAuth();
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
   const [query, setQuery] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
@@ -86,6 +88,10 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
 
   const submitPending = async () => {
     if (!pendingUploads.length) return;
+    if (!user || !session?.access_token) {
+      setError("Sign in to upload templates.");
+      return;
+    }
     setIsUploading(true);
     setError(null);
     const created: MarketplaceTemplate[] = [];
@@ -107,6 +113,7 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
         const response = await fetch("/api/marketplace", {
           method: "POST",
           body: formData,
+          headers: { Authorization: `Bearer ${session.access_token}` },
         });
         if (!response.ok) {
           const payload = await response.json().catch(() => ({}));
