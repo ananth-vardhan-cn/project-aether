@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
@@ -25,38 +25,68 @@ type PendingUpload = {
 
 type MarketplaceBrowserProps = {
   initialItems: MarketplaceTemplate[];
+  initialHasMore?: boolean;
 };
 
 const stripUploadExtension = (fileName: string) =>
-  fileName.replace(/\.(zip|html?|htm)$/i, "");
+  fileName.replace(/\.(html?|htm)$/i, "");
 
-export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
+const PAGE_SIZE = 24;
+
+export function MarketplaceBrowser({ initialItems, initialHasMore }: MarketplaceBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const filteredItems = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return items;
-    return items.filter((item) =>
-      [item.name, item.description ?? ""].some((value) =>
-        value.toLowerCase().includes(normalized)
-      )
-    );
-  }, [items, query]);
+  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+    const params = new URLSearchParams();
+    params.set("page", String(nextPage));
+    params.set("limit", String(PAGE_SIZE));
+    if (query.trim()) params.set("q", query.trim());
+
+    if (append) setIsLoadingMore(true);
+    else setIsLoading(true);
+
+    try {
+      const res = await fetch(`/api/marketplace?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as null | {
+        items?: MarketplaceTemplate[];
+        hasMore?: boolean;
+      };
+      const nextItems = body?.items || [];
+      setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
+      setHasMore(Boolean(body?.hasMore));
+      setPage(nextPage);
+    } finally {
+      if (append) setIsLoadingMore(false);
+      else setIsLoading(false);
+    }
+  }, [query]);
+
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      fetchPage(1, false).catch(() => {});
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [fetchPage]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     if (!files.length) return;
     const supported = files.filter((file) =>
-      /\.(zip|html?|htm)$/i.test(file.name)
+      /\.(html?|htm)$/i.test(file.name)
     );
     if (supported.length !== files.length) {
-      setError("Only .zip packs or single .html files are supported.");
+      setError("Only single .html files are supported.");
     }
     const pending = supported.map((file, index) => ({
       id: `pending-${Date.now()}-${index}`,
@@ -94,7 +124,6 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
     }
     setIsUploading(true);
     setError(null);
-    const created: MarketplaceTemplate[] = [];
 
     try {
       for (const pending of pendingUploads) {
@@ -119,12 +148,11 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
           const payload = await response.json().catch(() => ({}));
           throw new Error(payload.error || "Upload failed.");
         }
-        const payload = (await response.json()) as { item: MarketplaceTemplate };
-        created.push(payload.item);
+        await response.json().catch(() => null);
       }
-      setItems((prev) => [...created, ...prev]);
       setPendingUploads([]);
       window.dispatchEvent(new CustomEvent("marketplace:templatesUpdated"));
+      await fetchPage(1, false);
     } catch (uploadError) {
       setError(
         uploadError instanceof Error
@@ -146,19 +174,19 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
           <SearchInput
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${items.length} templates...`}
+            placeholder="Search templates..."
             containerClassName="min-w-[200px] flex-[1_1_320px]"
           />
           <Button
             type="button"
             onClick={() => inputRef.current?.click()}
           >
-            Upload Pack / HTML
+            Upload HTML
           </Button>
           <input
             ref={inputRef}
             type="file"
-            accept=".zip,.html,.htm,application/zip,application/x-zip-compressed,text/html"
+            accept=".html,.htm,text/html"
             multiple
             onChange={handleFileChange}
             className="hidden"
@@ -314,16 +342,30 @@ export function MarketplaceBrowser({ initialItems }: MarketplaceBrowserProps) {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
-        {filteredItems.length ? (
-          filteredItems.map((item) => (
+        {items.length ? (
+          items.map((item) => (
             <MarketplaceCard key={item.id} item={item} />
           ))
         ) : (
           <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
-            No marketplace templates yet. Upload a zip pack or a single HTML file to get started.
+            No marketplace templates yet. Upload a single HTML file to get started.
           </div>
         )}
       </div>
+
+      {hasMore ? (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-full"
+            onClick={() => fetchPage(page + 1, true)}
+            disabled={isLoading || isLoadingMore || isUploading}
+          >
+            {isLoadingMore ? "Loading..." : "Load more"}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

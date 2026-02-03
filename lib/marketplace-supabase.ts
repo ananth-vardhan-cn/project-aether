@@ -14,51 +14,6 @@ import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 const MARKETPLACE_BUCKET = "marketplace";
 const TEMPLATE_PREFIX = "templates";
 
-const TEXT_EXTENSIONS = new Set([
-  ".html",
-  ".htm",
-  ".css",
-  ".js",
-  ".jsx",
-  ".ts",
-  ".tsx",
-  ".json",
-  ".md",
-  ".mdx",
-  ".txt",
-  ".csv",
-  ".yml",
-  ".yaml",
-  ".svg",
-  ".env",
-  ".env.example",
-]);
-const BINARY_EXTENSIONS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".gif",
-  ".webp",
-  ".avif",
-  ".ico",
-  ".zip",
-  ".mp4",
-  ".mov",
-  ".mp3",
-  ".pdf",
-  ".woff",
-  ".woff2",
-  ".ttf",
-  ".eot",
-]);
-
-function isBinaryExtension(extension: string) {
-  if (!extension) return false;
-  if (TEXT_EXTENSIONS.has(extension)) return false;
-  if (BINARY_EXTENSIONS.has(extension)) return true;
-  return false;
-}
-
 function getContentType(filePath: string) {
   const ext = path.extname(filePath).toLowerCase();
   switch (ext) {
@@ -172,34 +127,41 @@ async function createUniqueTemplateSlug(base: string) {
   }
 }
 
-function sanitizeZipPath(entryName: string) {
-  const normalized = entryName.replace(/\\/g, "/");
-  if (!normalized) return null;
-  if (normalized.startsWith("/")) return null;
-  if (normalized.includes("..")) return null;
-  if (normalized.startsWith("__MACOSX")) return null;
-  return normalized;
-}
-
-function isIgnoredZipPath(normalized: string) {
-  if (!normalized) return true;
-  if (normalized.startsWith(".git/")) return true;
-  if (normalized.includes("/.git/")) return true;
-  if (normalized.startsWith("node_modules/")) return true;
-  if (normalized.includes("/node_modules/")) return true;
-  if (normalized.startsWith(".DS_Store")) return true;
-  return false;
-}
-
-export async function listMarketplaceTemplates(): Promise<MarketplaceTemplate[]> {
+export async function listMarketplaceTemplates(args?: {
+  page?: number;
+  limit?: number;
+  q?: string;
+}): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
+  const limit = Math.min(Math.max(Number(args?.limit || 24), 1), 100);
+  const page = Math.max(Number(args?.page || 1), 1);
+  const from = (page - 1) * limit;
+  const to = from + limit; // fetch 1 extra for hasMore
+  const q = String(args?.q || "").trim();
+
+  let query = admin
     .from("marketplace_templates")
-    .select("*")
+    .select(
+      "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+    )
     .eq("is_public", true)
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .range(from, to);
+
+  if (q) {
+    const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();
+    if (safeQ) {
+      const pattern = `%${safeQ}%`;
+      query = query.or(`name.ilike.${pattern},description.ilike.${pattern},author.ilike.${pattern}`);
+    }
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return (data || []).map(toTemplateResponse);
+  const rows = (data || []) as Record<string, unknown>[];
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit).map(toTemplateResponse);
+  return { items, hasMore };
 }
 
 export async function getMarketplaceTemplateBySlug(slug: string): Promise<MarketplaceTemplate | null> {
@@ -257,14 +219,13 @@ export async function createMarketplaceTemplateFromUpload(args: {
 
   const fileName = args.file.name;
   const lowerName = fileName.toLowerCase();
-  const isZip = lowerName.endsWith(".zip");
   const isHtml = lowerName.endsWith(".html") || lowerName.endsWith(".htm");
-  if (!isZip && !isHtml) {
-    throw new Error("Only .zip packs or single .html files are supported.");
+  if (!isHtml) {
+    throw new Error("Only single .html files are supported.");
   }
 
   const baseName =
-    args.nameInput.trim() || fileName.replace(/\.(zip|html?|htm)$/i, "").trim();
+    args.nameInput.trim() || fileName.replace(/\.(html?|htm)$/i, "").trim();
   const slug = await createUniqueTemplateSlug(baseName);
   const paths = getMarketplaceStoragePaths(slug);
 
@@ -283,65 +244,20 @@ export async function createMarketplaceTemplateFromUpload(args: {
     if (error) throw error;
   };
 
-  const maybeStripTopLevel = (names: string[]) => {
-    const topLevel = new Set(names.map((n) => n.split("/")[0]).filter(Boolean));
-    const hasRootFiles = names.some((n) => !n.includes("/"));
-    return topLevel.size === 1 && !hasRootFiles ? `${Array.from(topLevel)[0]}/` : null;
-  };
+  // Single-file upload: store as index.html and generate a zip for downloads.
+  const htmlRelPath = "index.html";
+  await uploadBytes(`${paths.filesPrefix}/${htmlRelPath}`, buffer);
 
-  if (isZip) {
-    // Store the original zip for downloads.
-    await uploadBytes(paths.zipPath, buffer);
+  const zip = new AdmZip();
+  zip.addFile(htmlRelPath, buffer);
+  await uploadBytes(paths.zipPath, zip.toBuffer());
 
-    const zip = new AdmZip(buffer);
-    const entries = zip.getEntries();
-
-    const safeNames = entries
-      .filter((e) => !e.isDirectory)
-      .map((e) => sanitizeZipPath(e.entryName))
-      .filter((n): n is string => Boolean(n))
-      .filter((n) => !isIgnoredZipPath(n));
-
-    const stripPrefix = maybeStripTopLevel(safeNames);
-
-    for (const entry of entries) {
-      if (entry.isDirectory) continue;
-      let normalized = sanitizeZipPath(entry.entryName);
-      if (!normalized) continue;
-      if (stripPrefix && normalized.startsWith(stripPrefix)) {
-        normalized = normalized.slice(stripPrefix.length);
-      }
-      if (isIgnoredZipPath(normalized)) continue;
-
-      const bytes = entry.getData();
-      const relPath = normalized;
-      const storagePath = `${paths.filesPrefix}/${relPath}`;
-      await uploadBytes(storagePath, bytes);
-
-      const extension = path.extname(relPath).toLowerCase();
-      fileEntries.push({
-        path: relPath,
-        size: bytes.length,
-        extension,
-        type: isBinaryExtension(extension) ? "binary" : "text",
-      });
-    }
-  } else {
-    // Single-file upload: store as index.html and generate a zip for downloads.
-    const htmlRelPath = "index.html";
-    await uploadBytes(`${paths.filesPrefix}/${htmlRelPath}`, buffer);
-
-    const zip = new AdmZip();
-    zip.addFile(htmlRelPath, buffer);
-    await uploadBytes(paths.zipPath, zip.toBuffer());
-
-    fileEntries.push({
-      path: htmlRelPath,
-      size: buffer.length,
-      extension: ".html",
-      type: "text",
-    });
-  }
+  fileEntries.push({
+    path: htmlRelPath,
+    size: buffer.length,
+    extension: ".html",
+    type: "text",
+  });
 
   const coverExt = getImageExtension(args.cover);
   if (!coverExt) throw new Error("Cover image must be PNG, JPG, WEBP, or GIF.");

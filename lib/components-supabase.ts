@@ -5,6 +5,7 @@ import path from "path";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { extractUnicornStudioProjectId } from "@/lib/background-presets";
 
 const COMPONENTS_BUCKET = "components";
 const COMPONENTS_PREFIX = "components";
@@ -15,6 +16,11 @@ function asString(value: unknown) {
 
 function asStringArray(value: unknown) {
   return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
+}
+
+function asNullableString(value: unknown) {
+  const s = asString(value).trim();
+  return s ? s : null;
 }
 
 function toSummary(row: Record<string, unknown>): ComponentSummary {
@@ -60,15 +66,47 @@ function getComponentStoragePaths(slug: string) {
   };
 }
 
-export async function listComponentsSupabase(): Promise<ComponentSummary[]> {
+export async function listComponentsSupabase(args?: {
+  page?: number;
+  limit?: number;
+  q?: string;
+  category?: ComponentCategory | "all";
+}): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
+  const limit = Math.min(Math.max(Number(args?.limit || 30), 1), 100);
+  const page = Math.max(Number(args?.page || 1), 1);
+  const from = (page - 1) * limit;
+  const to = from + limit; // fetch 1 extra for hasMore
+
+  const q = String(args?.q || "").trim();
+  const category = (args?.category || "all") as ComponentCategory | "all";
+
+  let query = admin
     .from("components_library")
-    .select("*")
+    .select("id,slug,title,description,tags,category,premium,background,thumbnail_path,created_at,updated_at")
     .eq("is_public", true)
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .range(from, to);
+
+  if (category !== "all") {
+    query = query.eq("category", category);
+  }
+
+  if (q) {
+    const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();
+    if (safeQ) {
+      const pattern = `%${safeQ}%`;
+      query = query.or(`title.ilike.${pattern},description.ilike.${pattern}`);
+    }
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return (data || []).map(toSummary);
+
+  const rows = (data || []) as Record<string, unknown>[];
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit).map(toSummary);
+  return { items, hasMore };
 }
 
 export async function getComponentBySlugSupabase(slug: string): Promise<ComponentDetail | null> {
@@ -147,28 +185,96 @@ export async function createComponentSupabase(args: {
     ? args.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 20)
     : [];
 
-  const { data, error } = await admin
+  const unicornstudioProjectId =
+    (args.category || "other") === "background"
+      ? extractUnicornStudioProjectId(code)
+      : null;
+
+  const baseInsert = {
+    slug,
+    title,
+    description: String(args.description || "").trim() || null,
+    tags,
+    category: (args.category || "other") as string,
+    premium: Boolean(args.premium),
+    background: String(args.background || "").replace(/^#/, "").trim().toLowerCase() || null,
+    created_by: args.userId,
+    is_public: true,
+    code_path: paths.codePath,
+    thumbnail_path: thumbPath,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const insertPayload: Record<string, unknown> = {
+    ...baseInsert,
+    unicornstudio_project_id: unicornstudioProjectId,
+  };
+
+  let { data, error } = await admin
     .from("components_library")
-    .insert({
-      slug,
-      title,
-      description: String(args.description || "").trim() || null,
-      tags,
-      category: (args.category || "other") as string,
-      premium: Boolean(args.premium),
-      background: String(args.background || "").replace(/^#/, "").trim().toLowerCase() || null,
-      created_by: args.userId,
-      is_public: true,
-      code_path: paths.codePath,
-      thumbnail_path: thumbPath,
-      created_at: now,
-      updated_at: now,
-    })
+    .insert(insertPayload)
     .select("*")
     .single();
 
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "");
+    if (msg.toLowerCase().includes("unicornstudio_project_id")) {
+      ({ data, error } = await admin
+        .from("components_library")
+        .insert(baseInsert)
+        .select("*")
+        .single());
+    }
+  }
+
   if (error) throw error;
-  return { ...toSummary(data), code };
+  return { ...toSummary(data as Record<string, unknown>), code };
+}
+
+export async function listBackgroundComponentsForPresets(): Promise<
+  Array<{
+    slug: string;
+    title: string;
+    premium: boolean;
+    thumbnailFile?: string;
+    unicornstudioProjectId: string;
+  }>
+> {
+  const admin = getSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("components_library")
+    .select("slug,title,premium,thumbnail_path,unicornstudio_project_id")
+    .eq("is_public", true)
+    .eq("category", "background")
+    .not("unicornstudio_project_id", "is", null)
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "");
+    if (msg.toLowerCase().includes("unicornstudio_project_id")) {
+      return [];
+    }
+    throw error;
+  }
+
+  const rows = (data || []) as Record<string, unknown>[];
+  return rows
+    .map((row) => {
+      const slug = asString(row["slug"]);
+      const title = asString(row["title"]);
+      const unicornstudioProjectId = asNullableString(row["unicornstudio_project_id"]);
+      const thumbnailPath = asString(row["thumbnail_path"]);
+      if (!slug || !unicornstudioProjectId) return null;
+      return {
+        slug,
+        title: title || slug,
+        premium: Boolean(row["premium"]),
+        thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
+        unicornstudioProjectId,
+      };
+    })
+    .filter((v): v is NonNullable<typeof v> => Boolean(v));
 }
 
 function sanitizeThumbName(name: string) {
