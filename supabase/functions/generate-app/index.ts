@@ -216,7 +216,7 @@ async function getUserApiKey(
       .select('encrypted_key, secret_id')
       .eq('user_id', userId)
       .eq('provider', provider)
-      .single();
+      .maybeSingle();
 
     if (keyError) {
       throw new Error(`Failed to read user_api_keys: ${keyError.message}`);
@@ -247,6 +247,8 @@ async function getUserApiKey(
     console.error('Error getting API key:', err);
     throw err;
   }
+
+  return null;
 }
 
 /**

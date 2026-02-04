@@ -224,6 +224,13 @@ export async function createMarketplaceTemplateFromUpload(args: {
     throw new Error("Only single .html files are supported.");
   }
 
+  // Avoid server crashes when extremely large uploads are posted.
+  // This code path reads the entire file into memory (Buffer.from(arrayBuffer)).
+  const maxHtmlBytes = 10 * 1024 * 1024; // 10 MB
+  if (typeof args.file.size === "number" && args.file.size > maxHtmlBytes) {
+    throw new Error(`HTML file is too large (${Math.ceil(args.file.size / 1024 / 1024)}MB). Max ${Math.round(maxHtmlBytes / 1024 / 1024)}MB.`);
+  }
+
   const baseName =
     args.nameInput.trim() || fileName.replace(/\.(html?|htm)$/i, "").trim();
   const slug = await createUniqueTemplateSlug(baseName);
