@@ -83,7 +83,8 @@ export async function listComponentsSupabase(args?: {
 
   let query = admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,background,thumbnail_path,created_at,updated_at")
+    // `premium` was removed from the schema; keep selects compatible.
+    .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at")
     .eq("is_public", true)
     .order("updated_at", { ascending: false })
     .range(from, to);
@@ -196,7 +197,6 @@ export async function createComponentSupabase(args: {
     description: String(args.description || "").trim() || null,
     tags,
     category: (args.category || "other") as string,
-    premium: Boolean(args.premium),
     background: String(args.background || "").replace(/^#/, "").trim().toLowerCase() || null,
     created_by: args.userId,
     is_public: true,
@@ -244,7 +244,8 @@ export async function listBackgroundComponentsForPresets(): Promise<
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("components_library")
-    .select("slug,title,premium,thumbnail_path,unicornstudio_project_id")
+    // `premium` column was removed; keep this query compatible.
+    .select("slug,title,thumbnail_path,unicornstudio_project_id")
     .eq("is_public", true)
     .eq("category", "background")
     .not("unicornstudio_project_id", "is", null)
@@ -269,7 +270,7 @@ export async function listBackgroundComponentsForPresets(): Promise<
       return {
         slug,
         title: title || slug,
-        premium: Boolean(row["premium"]),
+        premium: false,
         thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
         unicornstudioProjectId,
       };

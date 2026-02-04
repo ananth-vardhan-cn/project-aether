@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import JSZip from 'jszip';
 import { Icons } from './ui/Icons';
 import type { File as ProjectFile } from '../types';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { inlineProjectAssetsForSrcDoc } from '../lib/previewPipeline';
 
 /* eslint-disable @next/next/no-img-element */
 
@@ -16,6 +17,66 @@ type PublishPanelProps = {
 type PublishResult = {
     slug: string;
 };
+
+const INLINE_ORIG_HREF_ATTR = 'data-aether-inline-orig-href';
+const INLINE_ORIG_SRC_ATTR = 'data-aether-inline-orig-src';
+
+const PUBLISH_INLINE_CONFIG = {
+    injectAttr: 'data-aether-inline-inject',
+    idAttr: 'data-aether-inline-id',
+    selectedAttr: 'data-aether-inline-selected',
+    hoverAttr: 'data-aether-inline-hover',
+    inlineOrigHrefAttr: INLINE_ORIG_HREF_ATTR,
+    inlineOrigSrcAttr: INLINE_ORIG_SRC_ATTR,
+} as const;
+
+async function getFreshAccessToken() {
+    if (!isSupabaseConfigured) return null;
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return null;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiresAt = typeof session.expires_at === 'number' ? session.expires_at : null;
+    if (expiresAt && expiresAt < nowSec + 30) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        const token = refreshed?.data?.session?.access_token;
+        if (token) return token;
+    }
+
+    return session.access_token;
+}
+
+function normalizeProjectFiles(files: ProjectFile[]) {
+    return files.map((file) => ({
+        ...file,
+        name: file.name.replace(/^\.\/+/, '').replace(/^\/+/, ''),
+    }));
+}
+
+function pickEntryHtmlFile(files: ProjectFile[]) {
+    const htmlFiles = files.filter((file) => file.type === 'html' || /\.(html?|htm)$/i.test(file.name));
+    if (!htmlFiles.length) return null;
+
+    const index = htmlFiles.find((file) => file.name.toLowerCase() === 'index.html' || file.name.toLowerCase() === 'index.htm');
+    return index || htmlFiles.sort((a, b) => a.name.split('/').length - b.name.split('/').length)[0];
+}
+
+function sanitizeHtmlFileBaseName(input: string) {
+    const base = (input || '').trim() || 'template';
+    const cleaned = base
+        .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return cleaned || 'template';
+}
+
+function stripInlineMetadata(html: string) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll(`[${INLINE_ORIG_HREF_ATTR}]`).forEach((node) => node.removeAttribute(INLINE_ORIG_HREF_ATTR));
+    doc.querySelectorAll(`[${INLINE_ORIG_SRC_ATTR}]`).forEach((node) => node.removeAttribute(INLINE_ORIG_SRC_ATTR));
+    return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
 
 async function getImageDimensions(url: string) {
     return new Promise<{ width: number; height: number }>((resolve, reject) => {
@@ -122,34 +183,41 @@ export function PublishPanel({
 
         setIsPublishing(true);
         try {
-            const zip = new JSZip();
-            const normalizePath = (path: string) => {
-                if (path.startsWith('./')) return path.slice(2);
-                if (path.startsWith('/')) return path.slice(1);
-                return path;
-            };
+            const normalizedFiles = normalizeProjectFiles(files);
+            const entry = pickEntryHtmlFile(normalizedFiles);
+            if (!entry) {
+                throw new Error('This project has no HTML file to publish.');
+            }
 
-            files.forEach((projectFile) => {
-                zip.file(normalizePath(projectFile.name), projectFile.content);
-            });
-
-            const zipBlob = await zip.generateAsync({ type: 'blob' });
-            const zipFile = new File([zipBlob], `${(name || 'template').trim()}.zip`, {
-                type: 'application/zip',
-            });
+            // Marketplace expects a single HTML file; inline linked JS/CSS for multi-file projects.
+            const inlined = inlineProjectAssetsForSrcDoc(entry.content || '', normalizedFiles, entry.name, PUBLISH_INLINE_CONFIG);
+            const publishHtml = stripInlineMetadata(inlined);
+            const htmlFileName = `${sanitizeHtmlFileBaseName(name)}.html`;
+            const htmlFile = new File([publishHtml], htmlFileName, { type: 'text/html' });
 
             const formData = new FormData();
-            formData.append('file', zipFile);
+            formData.append('file', htmlFile);
             formData.append('name', name.trim());
             formData.append('author', author.trim());
             formData.append('description', description.trim());
             formData.append('cover', cover);
             screenshots.slice(0, 2).forEach((shot) => formData.append('screenshots', shot));
 
+            const accessToken = await getFreshAccessToken();
+            if (!accessToken) {
+                throw new Error('Sign in to publish.');
+            }
+
+            const controller = new AbortController();
+            const timeoutId = window.setTimeout(() => controller.abort(), 2 * 60 * 1000);
             const response = await fetch('/api/marketplace', {
                 method: 'POST',
                 body: formData,
-            });
+                signal: controller.signal,
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                },
+            }).finally(() => window.clearTimeout(timeoutId));
 
             const payload = (await response.json().catch(() => ({}))) as {
                 error?: string;
@@ -166,6 +234,10 @@ export function PublishPanel({
             setResult({ slug });
             window.dispatchEvent(new CustomEvent('marketplace:templatesUpdated'));
         } catch (err: unknown) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+                setError('Publish timed out. Try again.');
+                return;
+            }
             setError(err instanceof Error ? err.message : 'Failed to publish.');
         } finally {
             setIsPublishing(false);
@@ -190,7 +262,7 @@ export function PublishPanel({
                         <div> 
                             <p className="text-sm font-semibold text-foreground">Publish to marketplace</p> 
                             <p className="text-xs text-muted-foreground mt-1"> 
-                                Publish your multi-file pack to the marketplace. 
+                                Publish a single HTML file to the marketplace. Linked CSS/JS will be inlined automatically. 
                             </p> 
                         </div> 
                         <button 
