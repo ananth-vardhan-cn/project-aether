@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ComponentDetail } from "@/lib/components-types";
 import { buildComponentSrcDoc, type PreviewStage } from "@/lib/componentPreview";
+import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -12,18 +13,64 @@ type ComponentDetailViewProps = {
 };
 
 export function ComponentDetailView({ item }: ComponentDetailViewProps) {
+  const { session } = useAuth();
   const [stage, setStage] = useState<PreviewStage>("dark");
-  const [activePane, setActivePane] = useState<"split" | "preview">("split");
+  const [activePane, setActivePane] = useState<"split" | "preview">(
+    item.premium ? "preview" : "split"
+  );
+  const [code, setCode] = useState<string>(item.code || "");
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [codeLocked, setCodeLocked] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   const srcDoc = useMemo(
-    () => buildComponentSrcDoc({ code: item.code, background: item.background, category: item.category, stage }),
-    [item.background, item.category, item.code, stage]
+    () => buildComponentSrcDoc({ code, background: item.background, category: item.category, stage }),
+    [code, item.background, item.category, stage]
   );
-  const codeLines = useMemo(() => item.code.split("\n"), [item.code]);
+  const codeLines = useMemo(() => code.split("\n"), [code]);
+
+  useEffect(() => {
+    if (activePane !== "split") return;
+    if (codeLocked) return;
+    if (code.trim()) return;
+
+    const controller = new AbortController();
+    const run = async () => {
+      setCodeLoading(true);
+      setCodeError(null);
+      try {
+        const res = await fetch(`/api/components/${encodeURIComponent(item.slug)}`, {
+          headers: session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : undefined,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const body = (await res.json().catch(() => null)) as null | { item?: ComponentDetail; error?: string };
+        if (!res.ok) {
+          if ([401, 402, 403].includes(res.status)) {
+            setCodeLocked(true);
+            return;
+          }
+          throw new Error(body?.error || "Unable to load code.");
+        }
+        const nextCode = body?.item?.code || "";
+        setCode(nextCode);
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return;
+        setCodeError(err instanceof Error ? err.message : "Unable to load code.");
+      } finally {
+        if (!controller.signal.aborted) setCodeLoading(false);
+      }
+    };
+
+    void run();
+    return () => controller.abort();
+  }, [activePane, code, codeLocked, item.slug, session?.access_token]);
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(item.code);
+      await navigator.clipboard.writeText(code);
     } catch {
       // ignore
     }
@@ -38,6 +85,16 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const previewSrc = useMemo(() => {
+    const params = new URLSearchParams();
+    if (stage === "light") params.set("stage", "light");
+    else params.set("stage", "dark");
+    return `/api/components/${encodeURIComponent(item.slug)}/preview?${params.toString()}`;
+  }, [item.slug, stage]);
+
+  const isCodeLocked = codeLocked && !code.trim();
+  const showCodeActions = activePane === "split" && !isCodeLocked && !codeLoading && code.trim().length > 0;
 
   return (
     <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
@@ -68,23 +125,27 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
             ]}
             buttonClassName="px-3 py-1.5 text-xs"
           />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="rounded-full"
-            onClick={copyCode}
-          >
-            Copy
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="rounded-full"
-            onClick={downloadHtml}
-          >
-            Download HTML
-          </Button>
+          {showCodeActions ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={copyCode}
+              >
+                Copy
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                onClick={downloadHtml}
+              >
+                Download HTML
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -93,13 +154,38 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
           <div className="h-[70vh] w-full">
             <iframe
               title={`${item.title} preview`}
-              srcDoc={srcDoc}
+              src={previewSrc}
               sandbox="allow-scripts allow-forms allow-modals"
               className="h-full w-full border-0"
             />
           </div>
         </div>
       ) : (
+        isCodeLocked ? (
+          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center">
+            <div className="w-full max-w-md rounded-2xl border border-white/10 bg-black/40 px-6 py-5 backdrop-blur">
+              <div className="text-xs font-semibold tracking-wide text-white/70">PRO COMPONENT</div>
+              <div className="mt-2 text-sm text-white/80">
+                This is a premium component. Upgrade to Pro to view and edit the source code.
+              </div>
+              <Button
+                type="button"
+                className="mt-4 w-full rounded-full"
+                onClick={() => (window.location.href = "/studio")}
+              >
+                Upgrade to Pro
+              </Button>
+            </div>
+          </div>
+        ) : codeLoading ? (
+          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center text-sm text-white/70">
+            Loading code...
+          </div>
+        ) : codeError ? (
+          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center text-sm text-white/70">
+            {codeError}
+          </div>
+        ) : (
         <div className="grid gap-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div className="border-r border-border bg-[#1a1a1a]">
             <div className="max-h-[70vh] overflow-auto px-4 py-4 text-xs text-white/80">
@@ -110,7 +196,7 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
                   ))}
                 </div>
                 <pre className="whitespace-pre-wrap font-mono">
-                  <code>{item.code}</code>
+                  <code>{code}</code>
                 </pre>
               </div>
             </div>
@@ -120,13 +206,14 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
             <div className="h-[70vh] w-full">
               <iframe
                 title={`${item.title} preview`}
-                srcDoc={srcDoc}
+                src={previewSrc}
                 sandbox="allow-scripts allow-forms allow-modals"
                 className="h-full w-full border-0"
               />
             </div>
           </div>
         </div>
+        )
       )}
 
       <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
