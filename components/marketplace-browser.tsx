@@ -344,7 +344,12 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {items.length ? (
           items.map((item) => (
-            <MarketplaceCard key={item.id} item={item} />
+            <MarketplaceCard
+              key={item.id}
+              item={item}
+              sessionToken={session?.access_token ?? null}
+              onError={setError}
+            />
           ))
         ) : (
           <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
@@ -370,7 +375,15 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
   );
 }
 
-function MarketplaceCard({ item }: { item: MarketplaceTemplate }) {
+function MarketplaceCard({
+  item,
+  sessionToken,
+  onError,
+}: {
+  item: MarketplaceTemplate;
+  sessionToken: string | null;
+  onError: (message: string | null) => void;
+}) {
   const images = [
     item.coverImage ? `/api/marketplace/${item.slug}/media/${item.coverImage}` : null,
     ...(item.screenshots ?? []).map(
@@ -382,6 +395,37 @@ function MarketplaceCard({ item }: { item: MarketplaceTemplate }) {
 
   const author = item.author?.trim() || "Unknown";
   const initial = author.trim().slice(0, 1).toUpperCase();
+  const isPaid = Boolean(item.purchaseUrl) || item.priceCents != null;
+
+  const handleAction = async (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    onError(null);
+
+    if (isPaid) {
+      if (item.purchaseUrl) {
+        window.open(item.purchaseUrl, "_blank", "noopener,noreferrer");
+      } else {
+        onError("This item is paid.");
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/marketplace/${item.slug}/download-url`, {
+        method: "GET",
+        headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
+      });
+      const body = (await res.json().catch(() => null)) as null | { url?: string; error?: string };
+      if (!res.ok || !body?.url) {
+        throw new Error(body?.error || "Download failed.");
+      }
+      window.location.href = body.url;
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : "Download failed.");
+    }
+  };
 
   return (
     <div className="group overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:bg-muted/40 hover:shadow-md">
@@ -394,9 +438,21 @@ function MarketplaceCard({ item }: { item: MarketplaceTemplate }) {
               <h2 className="truncate text-base font-semibold text-white">
                 {item.name}
               </h2>
-              <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-                HTML
-              </span>
+              <div className="flex items-center gap-2">
+                {item.premium ? (
+                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/90">
+                    PRO
+                  </span>
+                ) : null}
+                {isPaid ? (
+                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/90">
+                    PAID
+                  </span>
+                ) : null}
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                  HTML
+                </span>
+              </div>
             </div>
             <div className="flex items-center justify-between gap-3 text-xs text-white/70">
               <div className="flex min-w-0 items-center gap-2">
@@ -418,8 +474,14 @@ function MarketplaceCard({ item }: { item: MarketplaceTemplate }) {
         <p className="line-clamp-1 text-xs text-muted-foreground">
           {item.description || "No description provided yet."}
         </p>
-        <Button asChild variant="outline" size="sm" className="shrink-0 rounded-full shadow-sm">
-          <a href={`/api/marketplace/${item.slug}/download`}>Download</a>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0 rounded-full shadow-sm"
+          onClick={handleAction}
+        >
+          {isPaid ? "Buy" : "Download"}
         </Button>
       </div>
     </div>

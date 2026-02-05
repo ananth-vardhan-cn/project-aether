@@ -82,6 +82,18 @@ function asNumber(value: unknown) {
   return Number.isFinite(n) ? n : 0;
 }
 
+function asNullableNumber(value: unknown) {
+  if (value == null) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function asNullableString(value: unknown) {
+  const s = asString(value).trim();
+  return s ? s : null;
+}
+
 function asStringArray(value: unknown) {
   return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
 }
@@ -99,6 +111,9 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     name: asString(row["name"]),
     description: asString(row["description"]) || undefined,
     author: asString(row["author"]) || undefined,
+    premium: Boolean(row["premium"]),
+    priceCents: asNullableNumber(row["price_cents"]),
+    purchaseUrl: asNullableString(row["purchase_url"]),
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
     fileCount: asNumber(row["file_count"]),
@@ -139,11 +154,12 @@ export async function listMarketplaceTemplates(args?: {
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
 
+  const baseSelect =
+    "id,slug,name,description,author,premium,price_cents,purchase_url,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+
   let query = admin
     .from("marketplace_templates")
-    .select(
-      "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
-    )
+    .select(baseSelect)
     .eq("is_public", true)
     .order("updated_at", { ascending: false })
     .range(from, to);
@@ -156,8 +172,28 @@ export async function listMarketplaceTemplates(args?: {
     }
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
+  let data: unknown = null;
+  let error: unknown = null;
+
+  ({ data, error } = await query);
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    if (msg.includes("premium") || msg.includes("price_cents") || msg.includes("purchase_url")) {
+      // Backwards-compatible fallback if columns haven't been migrated yet.
+      const { data: fallback, error: fallbackError } = await admin
+        .from("marketplace_templates")
+        .select(
+          "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+        )
+        .eq("is_public", true)
+        .order("updated_at", { ascending: false })
+        .range(from, to);
+      if (fallbackError) throw fallbackError;
+      data = fallback;
+    } else {
+      throw error;
+    }
+  }
   const rows = (data || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(toTemplateResponse);
@@ -185,14 +221,16 @@ export async function getMarketplaceTemplateManifest(slug: string): Promise<Temp
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
+  if ((data as Record<string, unknown>)["is_public"] === false) return null;
   const manifest = data["manifest"];
   return (manifest as TemplateManifest) || null;
 }
 
 export async function getMarketplacePublicUrl(storagePath: string) {
   const admin = getSupabaseAdminClient();
-  const { data } = admin.storage.from(MARKETPLACE_BUCKET).getPublicUrl(storagePath);
-  return data.publicUrl;
+  const { data, error } = await admin.storage.from(MARKETPLACE_BUCKET).createSignedUrl(storagePath, 60);
+  if (error) throw error;
+  return data.signedUrl;
 }
 
 export function getMarketplaceStoragePaths(slug: string) {

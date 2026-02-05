@@ -15,9 +15,13 @@ export async function GET(
     return NextResponse.json({ error: "Invalid media path." }, { status: 400 });
   }
 
-  const storagePath = `${getMarketplaceStoragePaths(slug).mediaPrefix}/${relPath}`;
-  const url = await getMarketplacePublicUrl(storagePath);
-  const res = NextResponse.redirect(url);
-  res.headers.set("Cache-Control", "no-store");
-  return res;
+  try {
+    const storagePath = `${getMarketplaceStoragePaths(slug).mediaPrefix}/${relPath}`;
+    const url = await getMarketplacePublicUrl(storagePath);
+    const res = NextResponse.redirect(url);
+    res.headers.set("Cache-Control", "no-store");
+    return res;
+  } catch {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
 }
