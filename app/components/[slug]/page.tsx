@@ -34,6 +34,12 @@ export default function ComponentDetailPage() {
         if (!body?.item) throw new Error("Not found.");
         if (!active) return;
         setItem({ ...(body.item as ComponentSummary), code: "" });
+        // Best-effort view counter.
+        void fetch(`/api/components/${encodeURIComponent(slug)}/view`, {
+          method: "POST",
+          cache: "no-store",
+          keepalive: true,
+        }).catch(() => {});
       } catch (err: unknown) {
         if (!active) return;
         setError(err instanceof Error ? err.message : "Unable to load component.");

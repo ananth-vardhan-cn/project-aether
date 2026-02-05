@@ -9,12 +9,17 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
+  const sortRaw = String(url.searchParams.get("sort") ?? "latest").toLowerCase();
+  const sort = (["latest", "views", "downloads"].includes(sortRaw) ? sortRaw : "latest") as
+    | "latest"
+    | "views"
+    | "downloads";
   const pageRaw = Number(url.searchParams.get("page") ?? "1");
   const limitRaw = Number(url.searchParams.get("limit") ?? "24");
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 24;
 
-  const { items, hasMore } = await listMarketplaceTemplates({ q, page, limit });
+  const { items, hasMore } = await listMarketplaceTemplates({ q, page, limit, sort });
   return NextResponse.json(
     { items, page, limit: Math.min(Math.max(limit, 1), 100), hasMore },
     { headers: { "Cache-Control": "no-store" } }

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -29,12 +31,19 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 const PAGE_SIZE = 30;
+type SortKey = "latest" | "views" | "downloads";
+const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+  { value: "latest", label: "Latest" },
+  { value: "views", label: "Most viewed" },
+  { value: "downloads", label: "Most downloaded" },
+];
 
 export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ComponentCategory | "all">("all");
+  const [sort, setSort] = useState<SortKey>("latest");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
@@ -54,6 +63,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
+    params.set("sort", sort);
     if (category !== "all") params.set("category", category);
     if (query.trim()) params.set("q", query.trim());
 
@@ -75,7 +85,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [category, query]);
+  }, [category, query, sort]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -183,12 +193,21 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             </button>
           ))}
         </div>
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search components..."
-          className="h-10 w-full rounded-full px-4 sm:w-[320px]"
-        />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <DropdownSelect
+            value={sort}
+            onChange={setSort}
+            options={SORT_OPTIONS}
+            menuLabel="Sort"
+            triggerClassName="h-10 min-w-[170px]"
+          />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search components..."
+            className="h-10 w-full rounded-full px-4 sm:w-[320px]"
+          />
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
@@ -373,6 +392,11 @@ function ComponentCard({
       <div className="p-4 space-y-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground truncate">{entry.title}</div>
+          <EngagementMetrics
+            views={entry.viewsCount}
+            downloads={entry.downloadsCount}
+            className="mt-1 block"
+          />
         </div>
 
         <div className="flex flex-wrap gap-1.5">

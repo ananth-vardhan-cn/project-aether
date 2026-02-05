@@ -27,6 +27,11 @@ export async function GET(request: Request) {
   const q = url.searchParams.get("q") ?? "";
   const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
   const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
+  const sortRaw = String(url.searchParams.get("sort") ?? "latest").toLowerCase();
+  const sort = (["latest", "views", "downloads"].includes(sortRaw) ? sortRaw : "latest") as
+    | "latest"
+    | "views"
+    | "downloads";
   const pageRaw = Number(url.searchParams.get("page") ?? "1");
   const limitRaw = Number(url.searchParams.get("limit") ?? "30");
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -37,6 +42,7 @@ export async function GET(request: Request) {
     category,
     page,
     limit,
+    sort,
   });
 
   return NextResponse.json(

@@ -6,6 +6,7 @@ import type { ComponentDetail } from "@/lib/components-types";
 import { buildComponentSrcDoc, type PreviewStage } from "@/lib/componentPreview";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type ComponentDetailViewProps = {
@@ -77,6 +78,14 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
   };
 
   const downloadHtml = () => {
+    // Best-effort analytics (only available when code is unlocked).
+    void fetch(`/api/components/${encodeURIComponent(item.slug)}/download`, {
+      method: "POST",
+      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined,
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {});
+
     const blob = new Blob([srcDoc], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -171,7 +180,7 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
               <Button
                 type="button"
                 className="mt-4 w-full rounded-full"
-                onClick={() => (window.location.href = "/studio")}
+                onClick={() => (window.location.href = "/pricing")}
               >
                 Upgrade to Pro
               </Button>
@@ -221,6 +230,16 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
           {item.description ? <span>{item.description}</span> : null}
           {item.description ? <span className="opacity-40">•</span> : null}
           <span>Updated {formatDate(item.updatedAt)}</span>
+          {typeof item.viewsCount === "number" || typeof item.downloadsCount === "number" ? (
+            <>
+              <span className="opacity-40">•</span>
+              <EngagementMetrics
+                views={item.viewsCount}
+                downloads={item.downloadsCount}
+                showZero
+              />
+            </>
+          ) : null}
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
           <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">

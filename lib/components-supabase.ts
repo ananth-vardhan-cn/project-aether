@@ -41,6 +41,8 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
+    viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
+    downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     background: asString(row["background"]) || undefined,
     thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
     createdAt: asString(row["created_at"]),
@@ -79,6 +81,7 @@ export async function listComponentsSupabase(args?: {
   limit?: number;
   q?: string;
   category?: ComponentCategory | "all";
+  sort?: "latest" | "views" | "downloads";
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 30), 1), 100);
@@ -88,13 +91,21 @@ export async function listComponentsSupabase(args?: {
 
   const q = String(args?.q || "").trim();
   const category = (args?.category || "all") as ComponentCategory | "all";
+  const sort = args?.sort || "latest";
 
   let query = admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,created_at,updated_at")
+    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at")
     .eq("is_public", true)
-    .order("updated_at", { ascending: false })
     .range(from, to);
+
+  if (sort === "views") {
+    query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else if (sort === "downloads") {
+    query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else {
+    query = query.order("updated_at", { ascending: false });
+  }
 
   if (category !== "all") {
     query = query.eq("category", category);
@@ -113,7 +124,13 @@ export async function listComponentsSupabase(args?: {
   ({ data, error } = await query);
   if (error) {
     const msg = String((error as { message?: unknown }).message || "").toLowerCase();
-    if (msg.includes("premium") || msg.includes("price_cents") || msg.includes("purchase_url")) {
+    if (
+      msg.includes("premium") ||
+      msg.includes("price_cents") ||
+      msg.includes("purchase_url") ||
+      msg.includes("views_count") ||
+      msg.includes("downloads_count")
+    ) {
       const { data: fallback, error: fallbackError } = await admin
         .from("components_library")
         .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at")

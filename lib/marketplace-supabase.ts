@@ -114,6 +114,8 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
+    viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
+    downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
     fileCount: asNumber(row["file_count"]),
@@ -146,6 +148,7 @@ export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
+  sort?: "latest" | "views" | "downloads";
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 24), 1), 100);
@@ -153,16 +156,24 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
+  const sort = args?.sort || "latest";
 
   const baseSelect =
-    "id,slug,name,description,author,premium,price_cents,purchase_url,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+    "id,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
 
   let query = admin
     .from("marketplace_templates")
     .select(baseSelect)
     .eq("is_public", true)
-    .order("updated_at", { ascending: false })
     .range(from, to);
+
+  if (sort === "views") {
+    query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else if (sort === "downloads") {
+    query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else {
+    query = query.order("updated_at", { ascending: false });
+  }
 
   if (q) {
     const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();
@@ -178,7 +189,13 @@ export async function listMarketplaceTemplates(args?: {
   ({ data, error } = await query);
   if (error) {
     const msg = String((error as { message?: unknown }).message || "").toLowerCase();
-    if (msg.includes("premium") || msg.includes("price_cents") || msg.includes("purchase_url")) {
+    if (
+      msg.includes("premium") ||
+      msg.includes("price_cents") ||
+      msg.includes("purchase_url") ||
+      msg.includes("views_count") ||
+      msg.includes("downloads_count")
+    ) {
       // Backwards-compatible fallback if columns haven't been migrated yet.
       const { data: fallback, error: fallbackError } = await admin
         .from("marketplace_templates")
