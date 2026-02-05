@@ -21,6 +21,8 @@ export type ComponentSummary = {
   premium?: boolean;
   priceCents?: number | null;
   purchaseUrl?: string | null;
+  viewsCount?: number;
+  downloadsCount?: number;
   background?: string; // hex without leading "#"
   thumbnailFile?: string; // stored alongside the component (e.g. thumb.png)
   createdAt: string;

@@ -7,6 +7,8 @@ export type MarketplaceTemplate = {
   premium?: boolean;
   priceCents?: number | null;
   purchaseUrl?: string | null;
+  viewsCount?: number;
+  downloadsCount?: number;
   createdAt: string;
   updatedAt: string;
   fileCount: number;

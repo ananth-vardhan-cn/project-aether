@@ -36,6 +36,15 @@ export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
   const [downloadPending, setDownloadPending] = useState(false);
 
   useEffect(() => {
+    // Best-effort analytics; never block rendering.
+    void fetch(`/api/marketplace/${encodeURIComponent(slug)}/view`, {
+      method: "POST",
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {});
+  }, [slug]);
+
+  useEffect(() => {
     let active = true;
     setError(null);
     setLocked(false);
@@ -214,7 +223,7 @@ export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
                 <Button
                   type="button"
                   className="mt-4 w-full rounded-full"
-                  onClick={() => (window.location.href = "/studio")}
+                  onClick={() => (window.location.href = "/pricing")}
                 >
                   Upgrade to Pro
                 </Button>
