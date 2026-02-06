@@ -23,6 +23,12 @@ function asNullableString(value: unknown) {
   return s ? s : null;
 }
 
+function asNullableNumber(value: unknown) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function toSummary(row: Record<string, unknown>): ComponentSummary {
   const thumbnailPath = asString(row["thumbnail_path"]);
   return {
@@ -35,6 +41,8 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
     premium: Boolean(row["premium"]),
     background: asString(row["background"]) || undefined,
     thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
+    viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
+    downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
   };
@@ -66,11 +74,37 @@ function getComponentStoragePaths(slug: string) {
   };
 }
 
+type ComponentsSortKey = "latest" | "views" | "downloads";
+type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
+
+function getCutoffIso(timeframe: TimeframeKey) {
+  if (timeframe === "all") return null;
+  const now = new Date();
+  const cutoff = new Date(now);
+  switch (timeframe) {
+    case "3days":
+      cutoff.setDate(cutoff.getDate() - 3);
+      break;
+    case "week":
+      cutoff.setDate(cutoff.getDate() - 7);
+      break;
+    case "month":
+      cutoff.setMonth(cutoff.getMonth() - 1);
+      break;
+    case "year":
+      cutoff.setFullYear(cutoff.getFullYear() - 1);
+      break;
+  }
+  return cutoff.toISOString();
+}
+
 export async function listComponentsSupabase(args?: {
   page?: number;
   limit?: number;
   q?: string;
   category?: ComponentCategory | "all";
+  sort?: ComponentsSortKey;
+  timeframe?: TimeframeKey;
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 30), 1), 100);
@@ -80,14 +114,27 @@ export async function listComponentsSupabase(args?: {
 
   const q = String(args?.q || "").trim();
   const category = (args?.category || "all") as ComponentCategory | "all";
+  const sort = (args?.sort || "latest") as ComponentsSortKey;
+  const timeframe = (args?.timeframe || "all") as TimeframeKey;
+  const cutoffIso = sort === "latest" ? null : getCutoffIso(timeframe);
 
   let query = admin
     .from("components_library")
-    // `premium` was removed from the schema; keep selects compatible.
-    .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at")
+    .select("id,slug,title,description,tags,category,premium,background,thumbnail_path,views_count,downloads_count,created_at,updated_at")
     .eq("is_public", true)
-    .order("updated_at", { ascending: false })
     .range(from, to);
+
+  if (cutoffIso) {
+    query = query.gte("created_at", cutoffIso);
+  }
+
+  if (sort === "views") {
+    query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else if (sort === "downloads") {
+    query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else {
+    query = query.order("updated_at", { ascending: false });
+  }
 
   if (category !== "all") {
     query = query.eq("category", category);

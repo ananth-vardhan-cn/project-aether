@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -29,12 +30,29 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 const PAGE_SIZE = 30;
+type SortKey = "latest" | "views" | "downloads";
+const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+  { value: "latest", label: "Latest" },
+  { value: "views", label: "Popular" },
+  { value: "downloads", label: "Most downloaded" },
+];
+
+type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
+const TIMEFRAME_OPTIONS: Array<{ value: TimeframeKey; label: string }> = [
+  { value: "all", label: "All time" },
+  { value: "3days", label: "Trending" },
+  { value: "week", label: "This week" },
+  { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+];
 
 export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ComponentCategory | "all">("all");
+  const [sort, setSort] = useState<SortKey>("latest");
+  const [timeframe, setTimeframe] = useState<TimeframeKey>("all");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
@@ -54,6 +72,8 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
+    params.set("sort", sort);
+    params.set("time", timeframe);
     if (category !== "all") params.set("category", category);
     if (query.trim()) params.set("q", query.trim());
 
@@ -75,7 +95,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [category, query]);
+  }, [category, query, sort, timeframe]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -183,12 +203,35 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             </button>
           ))}
         </div>
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search components..."
-          className="h-10 w-full rounded-full px-4 sm:w-[320px]"
-        />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <DropdownSelect
+            value={sort}
+            onChange={(next) => {
+              setSort(next);
+              if (next === "latest") setTimeframe("all");
+            }}
+            options={SORT_OPTIONS}
+            menuLabel="Sort"
+            triggerClassName="h-10 min-w-[150px]"
+          />
+          <DropdownSelect
+            value={timeframe}
+            onChange={(next) => {
+              setTimeframe(next);
+              if (next !== "all" && sort === "latest") setSort("views");
+            }}
+            options={TIMEFRAME_OPTIONS}
+            menuLabel="Time"
+            triggerClassName="h-10 min-w-[150px]"
+            disabled={sort === "latest"}
+          />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search components..."
+            className="h-10 w-full rounded-full px-4 sm:w-[320px]"
+          />
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">

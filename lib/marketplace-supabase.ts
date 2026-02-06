@@ -86,6 +86,12 @@ function asStringArray(value: unknown) {
   return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
 }
 
+function asNullableNumber(value: unknown) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
   const coverPath = asString(row["cover_path"]);
   const screenshotPaths = asStringArray(row["screenshot_paths"]);
@@ -99,6 +105,8 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     name: asString(row["name"]),
     description: asString(row["description"]) || undefined,
     author: asString(row["author"]) || undefined,
+    viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
+    downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
     fileCount: asNumber(row["file_count"]),
@@ -127,10 +135,36 @@ async function createUniqueTemplateSlug(base: string) {
   }
 }
 
+type MarketplaceSortKey = "latest" | "views" | "downloads";
+type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
+
+function getCutoffIso(timeframe: TimeframeKey) {
+  if (timeframe === "all") return null;
+  const now = new Date();
+  const cutoff = new Date(now);
+  switch (timeframe) {
+    case "3days":
+      cutoff.setDate(cutoff.getDate() - 3);
+      break;
+    case "week":
+      cutoff.setDate(cutoff.getDate() - 7);
+      break;
+    case "month":
+      cutoff.setMonth(cutoff.getMonth() - 1);
+      break;
+    case "year":
+      cutoff.setFullYear(cutoff.getFullYear() - 1);
+      break;
+  }
+  return cutoff.toISOString();
+}
+
 export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
+  sort?: MarketplaceSortKey;
+  timeframe?: TimeframeKey;
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 24), 1), 100);
@@ -138,15 +172,29 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
+  const sort = (args?.sort || "latest") as MarketplaceSortKey;
+  const timeframe = (args?.timeframe || "all") as TimeframeKey;
+  const cutoffIso = sort === "latest" ? null : getCutoffIso(timeframe);
 
   let query = admin
     .from("marketplace_templates")
     .select(
-      "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+      "id,slug,name,description,author,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
     )
     .eq("is_public", true)
-    .order("updated_at", { ascending: false })
     .range(from, to);
+
+  if (cutoffIso) {
+    query = query.gte("created_at", cutoffIso);
+  }
+
+  if (sort === "views") {
+    query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else if (sort === "downloads") {
+    query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
+  } else {
+    query = query.order("updated_at", { ascending: false });
+  }
 
   if (q) {
     const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();

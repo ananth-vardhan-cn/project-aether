@@ -32,6 +32,14 @@ export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
   const [selectedFile, setSelectedFile] = useState<string>("");
 
   useEffect(() => {
+    void fetch(`/api/marketplace/${encodeURIComponent(slug)}/view`, {
+      method: "POST",
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {});
+  }, [slug]);
+
+  useEffect(() => {
     let active = true;
     setIsLoading(true);
     setError(null);

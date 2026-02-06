@@ -21,6 +21,8 @@ export type ComponentSummary = {
   premium?: boolean;
   background?: string; // hex without leading "#"
   thumbnailFile?: string; // stored alongside the component (e.g. thumb.png)
+  viewsCount?: number;
+  downloadsCount?: number;
   createdAt: string;
   updatedAt: string;
 };

@@ -8,6 +8,7 @@ import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
@@ -32,11 +33,28 @@ const stripUploadExtension = (fileName: string) =>
   fileName.replace(/\.(html?|htm)$/i, "");
 
 const PAGE_SIZE = 24;
+type SortKey = "latest" | "views" | "downloads";
+const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+  { value: "latest", label: "Latest" },
+  { value: "views", label: "Popular" },
+  { value: "downloads", label: "Most downloaded" },
+];
+
+type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
+const TIMEFRAME_OPTIONS: Array<{ value: TimeframeKey; label: string }> = [
+  { value: "all", label: "All time" },
+  { value: "3days", label: "Trending" },
+  { value: "week", label: "This week" },
+  { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+];
 
 export function MarketplaceBrowser({ initialItems, initialHasMore }: MarketplaceBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("latest");
+  const [timeframe, setTimeframe] = useState<TimeframeKey>("all");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
@@ -50,6 +68,8 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
+    params.set("sort", sort);
+    params.set("time", timeframe);
     if (query.trim()) params.set("q", query.trim());
 
     if (append) setIsLoadingMore(true);
@@ -70,7 +90,7 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [query]);
+  }, [query, sort, timeframe]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -176,6 +196,27 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search templates..."
             containerClassName="min-w-[200px] flex-[1_1_320px]"
+          />
+          <DropdownSelect
+            value={sort}
+            onChange={(next) => {
+              setSort(next);
+              if (next === "latest") setTimeframe("all");
+            }}
+            options={SORT_OPTIONS}
+            menuLabel="Sort"
+            triggerClassName="h-10 min-w-[170px]"
+          />
+          <DropdownSelect
+            value={timeframe}
+            onChange={(next) => {
+              setTimeframe(next);
+              if (next !== "all" && sort === "latest") setSort("views");
+            }}
+            options={TIMEFRAME_OPTIONS}
+            menuLabel="Time"
+            triggerClassName="h-10 min-w-[170px]"
+            disabled={sort === "latest"}
           />
           <Button
             type="button"

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ComponentDetail } from "@/lib/components-types";
 import { buildComponentSrcDoc, type PreviewStage } from "@/lib/componentPreview";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,14 @@ type ComponentDetailViewProps = {
 export function ComponentDetailView({ item }: ComponentDetailViewProps) {
   const [stage, setStage] = useState<PreviewStage>("dark");
   const [activePane, setActivePane] = useState<"split" | "preview">("split");
+
+  useEffect(() => {
+    void fetch(`/api/components/${encodeURIComponent(item.slug)}/view`, {
+      method: "POST",
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {});
+  }, [item.slug]);
 
   const srcDoc = useMemo(
     () => buildComponentSrcDoc({ code: item.code, background: item.background, category: item.category, stage }),
@@ -30,6 +38,12 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
   };
 
   const downloadHtml = () => {
+    void fetch(`/api/components/${encodeURIComponent(item.slug)}/download`, {
+      method: "POST",
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {});
+
     const blob = new Blob([srcDoc], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

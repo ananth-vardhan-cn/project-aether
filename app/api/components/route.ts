@@ -22,11 +22,23 @@ const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
   "other",
 ];
 
+const ALLOWED_SORTS = ["latest", "views", "downloads"] as const;
+type SortKey = (typeof ALLOWED_SORTS)[number];
+
+const ALLOWED_TIMEFRAMES = ["all", "3days", "week", "month", "year"] as const;
+type TimeframeKey = (typeof ALLOWED_TIMEFRAMES)[number];
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
   const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
   const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
+
+  const rawSort = (url.searchParams.get("sort") ?? "latest") as SortKey;
+  const sort = ALLOWED_SORTS.includes(rawSort) ? rawSort : "latest";
+  const rawTimeframe = (url.searchParams.get("time") ?? "all") as TimeframeKey;
+  const timeframe = ALLOWED_TIMEFRAMES.includes(rawTimeframe) ? rawTimeframe : "all";
+
   const pageRaw = Number(url.searchParams.get("page") ?? "1");
   const limitRaw = Number(url.searchParams.get("limit") ?? "30");
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -35,6 +47,8 @@ export async function GET(request: Request) {
   const { items, hasMore } = await listComponentsSupabase({
     q,
     category,
+    sort,
+    timeframe,
     page,
     limit,
   });
