@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
-import type { SortKey, TimeframeKey } from "@/lib/trending";
-import { useAuth } from "@/aether/hooks/useAuth";
-import { Button } from "@/components/ui/button";
-import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { EngagementMetrics } from "@/components/ui/engagement-metrics";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types"; 
+import type { SortKey, TimeframeKey } from "@/lib/trending"; 
+import { useAuth } from "@/aether/hooks/useAuth"; 
+import { Button } from "@/components/ui/button"; 
+import { EngagementMetrics } from "@/components/ui/engagement-metrics"; 
+import { TrendingControls } from "@/components/ui/trending-controls"; 
+import { Input } from "@/components/ui/input"; 
+import { Textarea } from "@/components/ui/textarea"; 
 
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
@@ -31,20 +31,7 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
   { key: "other", label: "Other" },
 ];
 
-const PAGE_SIZE = 30;
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "latest", label: "Latest" },
-  { value: "views", label: "Popular" },
-  { value: "downloads", label: "Most downloaded" },
-];
-
-const TIMEFRAME_OPTIONS: Array<{ value: TimeframeKey; label: string }> = [
-  { value: "all", label: "All time" },
-  { value: "3days", label: "Trending (3 days)" },
-  { value: "week", label: "This week" },
-  { value: "month", label: "This month" },
-  { value: "year", label: "This year" },
-];
+const PAGE_SIZE = 30; 
 
 export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
@@ -202,36 +189,21 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
               {opt.label}
             </button>
           ))}
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <DropdownSelect
-            value={sort}
-            onChange={(next) => {
-              setSort(next);
-              if (next === "latest") setTimeframe("all");
-            }}
-            options={SORT_OPTIONS}
-            menuLabel="Sort"
-            triggerClassName="h-10 min-w-[170px]"
-          />
-          <DropdownSelect
-            value={timeframe}
-            onChange={(next) => {
-              setTimeframe(next);
-              if (next !== "all" && sort === "latest") setSort("views");
-            }}
-            options={TIMEFRAME_OPTIONS}
-            menuLabel="Time"
-            triggerClassName="h-10 min-w-[170px]"
-            disabled={sort === "latest"}
-          />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search components..."
-            className="h-10 w-full rounded-full px-4 sm:w-[320px]"
-          />
-        </div>
+        </div> 
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto"> 
+          <TrendingControls 
+            sort={sort} 
+            timeframe={timeframe} 
+            onSortChange={setSort} 
+            onTimeframeChange={setTimeframe} 
+          /> 
+          <Input 
+            value={query} 
+            onChange={(e) => setQuery(e.target.value)} 
+            placeholder="Search components..." 
+            className="h-10 w-full rounded-full px-4 sm:w-[320px]" 
+          /> 
+        </div> 
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">

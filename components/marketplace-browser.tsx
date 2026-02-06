@@ -5,15 +5,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
-import { formatBytes } from "@/lib/format-bytes";
-import type { SortKey, TimeframeKey } from "@/lib/trending";
-import { useAuth } from "@/aether/hooks/useAuth";
-import { Button } from "@/components/ui/button";
-import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { Input } from "@/components/ui/input";
-import { SearchInput } from "@/components/ui/search-input";
-import { Label } from "@/components/ui/label";
-import { EngagementMetrics } from "@/components/ui/engagement-metrics";
+import { formatBytes } from "@/lib/format-bytes"; 
+import type { SortKey, TimeframeKey } from "@/lib/trending"; 
+import { useAuth } from "@/aether/hooks/useAuth"; 
+import { Button } from "@/components/ui/button"; 
+import { Input } from "@/components/ui/input"; 
+import { SearchInput } from "@/components/ui/search-input"; 
+import { Label } from "@/components/ui/label"; 
+import { EngagementMetrics } from "@/components/ui/engagement-metrics"; 
+import { TrendingControls } from "@/components/ui/trending-controls"; 
 
 type PendingUpload = {
   id: string;
@@ -34,20 +34,7 @@ type MarketplaceBrowserProps = {
 const stripUploadExtension = (fileName: string) =>
   fileName.replace(/\.(html?|htm)$/i, "");
 
-const PAGE_SIZE = 24;
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "latest", label: "Latest" },
-  { value: "views", label: "Popular" },
-  { value: "downloads", label: "Most downloaded" },
-];
-
-const TIMEFRAME_OPTIONS: Array<{ value: TimeframeKey; label: string }> = [
-  { value: "all", label: "All time" },
-  { value: "3days", label: "Trending (3 days)" },
-  { value: "week", label: "This week" },
-  { value: "month", label: "This month" },
-  { value: "year", label: "This year" },
-];
+const PAGE_SIZE = 24; 
 
 export function MarketplaceBrowser({ initialItems, initialHasMore }: MarketplaceBrowserProps) {
   const { user, session } = useAuth();
@@ -191,38 +178,23 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
     <div className="space-y-6">
       <div className="bg-card rounded-xl border p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <SearchInput
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search templates..."
-            containerClassName="min-w-[200px] flex-[1_1_320px]"
-          />
-          <DropdownSelect
-            value={sort}
-            onChange={(next) => {
-              setSort(next);
-              if (next === "latest") setTimeframe("all");
-            }}
-            options={SORT_OPTIONS}
-            menuLabel="Sort"
-            triggerClassName="h-10 min-w-[170px]"
-          />
-          <DropdownSelect
-            value={timeframe}
-            onChange={(next) => {
-              setTimeframe(next);
-              if (next !== "all" && sort === "latest") setSort("views");
-            }}
-            options={TIMEFRAME_OPTIONS}
-            menuLabel="Time"
-            triggerClassName="h-10 min-w-[170px]"
-            disabled={sort === "latest"}
-          />
-          <Button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-          >
-            Upload HTML
+          <SearchInput 
+            value={query} 
+            onChange={(event) => setQuery(event.target.value)} 
+            placeholder="Search templates..." 
+            containerClassName="min-w-[200px] flex-[1_1_320px]" 
+          /> 
+          <TrendingControls 
+            sort={sort} 
+            timeframe={timeframe} 
+            onSortChange={setSort} 
+            onTimeframeChange={setTimeframe} 
+          /> 
+          <Button 
+            type="button" 
+            onClick={() => inputRef.current?.click()} 
+          > 
+            Upload HTML 
           </Button>
           <input
             ref={inputRef}
