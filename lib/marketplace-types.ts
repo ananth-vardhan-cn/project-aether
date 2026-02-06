@@ -4,6 +4,9 @@ export type MarketplaceTemplate = {
   name: string;
   description?: string;
   author?: string;
+  premium?: boolean;
+  priceCents?: number | null;
+  purchaseUrl?: string | null;
   viewsCount?: number;
   downloadsCount?: number;
   createdAt: string;

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { ComponentCategory } from "@/lib/components-types";
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
+import { parseSortKey, parseTimeframeKey, type SortKey, type TimeframeKey } from "@/lib/trending";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,23 +23,13 @@ const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
   "other",
 ];
 
-const ALLOWED_SORTS = ["latest", "views", "downloads"] as const;
-type SortKey = (typeof ALLOWED_SORTS)[number];
-
-const ALLOWED_TIMEFRAMES = ["all", "3days", "week", "month", "year"] as const;
-type TimeframeKey = (typeof ALLOWED_TIMEFRAMES)[number];
-
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
   const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
   const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
-
-  const rawSort = (url.searchParams.get("sort") ?? "latest") as SortKey;
-  const sort = ALLOWED_SORTS.includes(rawSort) ? rawSort : "latest";
-  const rawTimeframe = (url.searchParams.get("time") ?? "all") as TimeframeKey;
-  const timeframe = ALLOWED_TIMEFRAMES.includes(rawTimeframe) ? rawTimeframe : "all";
-
+  const sort: SortKey = parseSortKey(url.searchParams.get("sort"));
+  const timeframe: TimeframeKey = parseTimeframeKey(url.searchParams.get("time"));
   const pageRaw = Number(url.searchParams.get("page") ?? "1");
   const limitRaw = Number(url.searchParams.get("limit") ?? "30");
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -48,9 +39,9 @@ export async function GET(request: Request) {
     q,
     category,
     sort,
-    timeframe,
     page,
     limit,
+    timeframe,
   });
 
   return NextResponse.json(

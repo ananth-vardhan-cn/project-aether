@@ -11,19 +11,11 @@ type RouteProps = {
 
 export async function POST(_request: Request, { params }: RouteProps) {
   const { slug } = await params;
-  const admin = getSupabaseAdminClient();
-
-  const { error } = await (admin as any).rpc("increment_component_views", {
-    p_slug: slug,
-  });
-
-  if (error) {
-    // Best-effort analytics: never block UI flows.
-    return NextResponse.json(
-      { ok: false },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+  try {
+    const admin = getSupabaseAdminClient();
+    await (admin as any).rpc("increment_component_views", { p_slug: slug });
+  } catch {
+    // ignore (analytics should never break the app)
   }
-
-  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  return new NextResponse(null, { status: 204 });
 }

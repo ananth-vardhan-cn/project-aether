@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
+import type { SortKey, TimeframeKey } from "@/lib/trending";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -30,17 +32,15 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 const PAGE_SIZE = 30;
-type SortKey = "latest" | "views" | "downloads";
 const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: "latest", label: "Latest" },
   { value: "views", label: "Popular" },
   { value: "downloads", label: "Most downloaded" },
 ];
 
-type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
 const TIMEFRAME_OPTIONS: Array<{ value: TimeframeKey; label: string }> = [
   { value: "all", label: "All time" },
-  { value: "3days", label: "Trending" },
+  { value: "3days", label: "Trending (3 days)" },
   { value: "week", label: "This week" },
   { value: "month", label: "This month" },
   { value: "year", label: "This year" },
@@ -212,7 +212,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             }}
             options={SORT_OPTIONS}
             menuLabel="Sort"
-            triggerClassName="h-10 min-w-[150px]"
+            triggerClassName="h-10 min-w-[170px]"
           />
           <DropdownSelect
             value={timeframe}
@@ -222,7 +222,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             }}
             options={TIMEFRAME_OPTIONS}
             menuLabel="Time"
-            triggerClassName="h-10 min-w-[150px]"
+            triggerClassName="h-10 min-w-[170px]"
             disabled={sort === "latest"}
           />
           <Input
@@ -416,6 +416,11 @@ function ComponentCard({
       <div className="p-4 space-y-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground truncate">{entry.title}</div>
+          <EngagementMetrics
+            views={entry.viewsCount}
+            downloads={entry.downloadsCount}
+            className="mt-1 block"
+          />
         </div>
 
         <div className="flex flex-wrap gap-1.5">

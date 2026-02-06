@@ -6,6 +6,7 @@ import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { extractUnicornStudioProjectId } from "@/lib/background-presets";
+import { getCreatedAtCutoffIso, type SortKey, type TimeframeKey } from "@/lib/trending";
 
 const COMPONENTS_BUCKET = "components";
 const COMPONENTS_PREFIX = "components";
@@ -24,7 +25,7 @@ function asNullableString(value: unknown) {
 }
 
 function asNullableNumber(value: unknown) {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (value == null) return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -39,10 +40,12 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
     tags: asStringArray(row["tags"]),
     category: (asString(row["category"]) || "other") as ComponentCategory,
     premium: Boolean(row["premium"]),
-    background: asString(row["background"]) || undefined,
-    thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
+    priceCents: asNullableNumber(row["price_cents"]),
+    purchaseUrl: asNullableString(row["purchase_url"]),
     viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
     downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
+    background: asString(row["background"]) || undefined,
+    thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
   };
@@ -74,36 +77,12 @@ function getComponentStoragePaths(slug: string) {
   };
 }
 
-type ComponentsSortKey = "latest" | "views" | "downloads";
-type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
-
-function getCutoffIso(timeframe: TimeframeKey) {
-  if (timeframe === "all") return null;
-  const now = new Date();
-  const cutoff = new Date(now);
-  switch (timeframe) {
-    case "3days":
-      cutoff.setDate(cutoff.getDate() - 3);
-      break;
-    case "week":
-      cutoff.setDate(cutoff.getDate() - 7);
-      break;
-    case "month":
-      cutoff.setMonth(cutoff.getMonth() - 1);
-      break;
-    case "year":
-      cutoff.setFullYear(cutoff.getFullYear() - 1);
-      break;
-  }
-  return cutoff.toISOString();
-}
-
 export async function listComponentsSupabase(args?: {
   page?: number;
   limit?: number;
   q?: string;
   category?: ComponentCategory | "all";
-  sort?: ComponentsSortKey;
+  sort?: SortKey;
   timeframe?: TimeframeKey;
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
@@ -114,13 +93,13 @@ export async function listComponentsSupabase(args?: {
 
   const q = String(args?.q || "").trim();
   const category = (args?.category || "all") as ComponentCategory | "all";
-  const sort = (args?.sort || "latest") as ComponentsSortKey;
-  const timeframe = (args?.timeframe || "all") as TimeframeKey;
-  const cutoffIso = sort === "latest" ? null : getCutoffIso(timeframe);
+  const sort: SortKey = args?.sort || "latest";
+  const timeframe: TimeframeKey = args?.timeframe || "all";
+  const cutoffIso = sort === "latest" ? null : getCreatedAtCutoffIso(timeframe);
 
   let query = admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,background,thumbnail_path,views_count,downloads_count,created_at,updated_at")
+    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at")
     .eq("is_public", true)
     .range(from, to);
 
@@ -148,8 +127,36 @@ export async function listComponentsSupabase(args?: {
     }
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
+  let data: unknown = null;
+  let error: unknown = null;
+  ({ data, error } = await query);
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    if (
+      msg.includes("premium") ||
+      msg.includes("price_cents") ||
+      msg.includes("purchase_url") ||
+      msg.includes("views_count") ||
+      msg.includes("downloads_count")
+    ) {
+      let fallbackQuery = admin
+        .from("components_library")
+        .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at")
+        .eq("is_public", true)
+        .order("updated_at", { ascending: false })
+        .range(from, to);
+
+      if (cutoffIso) {
+        fallbackQuery = fallbackQuery.gte("created_at", cutoffIso);
+      }
+
+      const { data: fallback, error: fallbackError } = await fallbackQuery;
+      if (fallbackError) throw fallbackError;
+      data = fallback;
+    } else {
+      throw error;
+    }
+  }
 
   const rows = (data || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
@@ -178,6 +185,19 @@ export async function getComponentBySlugSupabase(slug: string): Promise<Componen
   return { ...toSummary(data), code };
 }
 
+export async function getComponentSummaryBySlugSupabase(slug: string): Promise<ComponentSummary | null> {
+  const admin = getSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("components_library")
+    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,created_at,updated_at")
+    .eq("slug", slug)
+    .eq("is_public", true)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return toSummary(data as Record<string, unknown>);
+}
+
 export async function getComponentThumbnailUrlSupabase(slug: string): Promise<string | null> {
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
@@ -188,8 +208,11 @@ export async function getComponentThumbnailUrlSupabase(slug: string): Promise<st
   if (error) throw error;
   const thumbnailPath = asString((data as Record<string, unknown> | null)?.["thumbnail_path"]);
   if (!thumbnailPath) return null;
-  const { data: url } = admin.storage.from(COMPONENTS_BUCKET).getPublicUrl(thumbnailPath);
-  return url.publicUrl;
+  const { data: url, error: signedError } = await admin.storage
+    .from(COMPONENTS_BUCKET)
+    .createSignedUrl(thumbnailPath, 60);
+  if (signedError) throw signedError;
+  return url.signedUrl;
 }
 
 export async function createComponentSupabase(args: {
@@ -256,6 +279,7 @@ export async function createComponentSupabase(args: {
   const insertPayload: Record<string, unknown> = {
     ...baseInsert,
     unicornstudio_project_id: unicornstudioProjectId,
+    premium: Boolean(args.premium),
   };
 
   let { data, error } = await admin
@@ -270,6 +294,12 @@ export async function createComponentSupabase(args: {
       ({ data, error } = await admin
         .from("components_library")
         .insert(baseInsert)
+        .select("*")
+        .single());
+    } else if (msg.toLowerCase().includes("premium")) {
+      ({ data, error } = await admin
+        .from("components_library")
+        .insert({ ...baseInsert, unicornstudio_project_id: unicornstudioProjectId })
         .select("*")
         .single());
     }
@@ -291,8 +321,7 @@ export async function listBackgroundComponentsForPresets(): Promise<
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("components_library")
-    // `premium` column was removed; keep this query compatible.
-    .select("slug,title,thumbnail_path,unicornstudio_project_id")
+    .select("slug,title,thumbnail_path,unicornstudio_project_id,premium")
     .eq("is_public", true)
     .eq("category", "background")
     .not("unicornstudio_project_id", "is", null)
@@ -301,6 +330,9 @@ export async function listBackgroundComponentsForPresets(): Promise<
   if (error) {
     const msg = String((error as { message?: unknown }).message || "");
     if (msg.toLowerCase().includes("unicornstudio_project_id")) {
+      return [];
+    }
+    if (msg.toLowerCase().includes("premium")) {
       return [];
     }
     throw error;
@@ -317,7 +349,7 @@ export async function listBackgroundComponentsForPresets(): Promise<
       return {
         slug,
         title: title || slug,
-        premium: false,
+        premium: Boolean(row["premium"]),
         thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
         unicornstudioProjectId,
       };

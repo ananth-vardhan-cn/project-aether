@@ -33,7 +33,7 @@ export async function GET(
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (err: unknown) {
     return NextResponse.json({ error: "Preview not available." }, { status: 404 });
   }
 }

@@ -1,0 +1,13 @@
+-- =============================================
+-- PLACEHOLDER MIGRATION (remote-only)
+-- Version: 20240104000000
+--
+-- Your linked Supabase project has this migration version recorded remotely,
+-- but the SQL file was not present in this repo. Supabase CLI blocks `db push`
+-- until local migration files match remote history.
+--
+-- This file intentionally contains no operations.
+-- If you later discover the original SQL, replace the contents (do not change
+-- the version prefix), or add a new migration that reconciles schema diffs.
+-- =============================================
+

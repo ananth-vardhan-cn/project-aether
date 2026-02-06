@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { enforceGate, getMarketplaceTemplateGate, AccessError } from "@/lib/access-gating";
 import { downloadMarketplaceTextFile } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,12 @@ export async function GET(
   }
 
   try {
+    const gate = await getMarketplaceTemplateGate(slug);
+    if (!gate) {
+      return NextResponse.json({ error: "File not found." }, { status: 404 });
+    }
+    await enforceGate(request, gate);
+
     const res = await downloadMarketplaceTextFile({ slug, filePath });
     if (res.kind === "missing") {
       return NextResponse.json({ error: "File not found." }, { status: 404 });
@@ -25,7 +32,10 @@ export async function GET(
       return NextResponse.json({ binary: true }, { status: 200 });
     }
     return NextResponse.json({ content: res.content }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof AccessError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }
 }

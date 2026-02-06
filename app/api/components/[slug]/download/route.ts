@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { AccessError, enforceGate, getComponentGate } from "@/lib/access-gating";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -9,21 +10,22 @@ type RouteProps = {
   params: Promise<{ slug: string }>;
 };
 
-export async function POST(_request: Request, { params }: RouteProps) {
+export async function POST(request: Request, { params }: RouteProps) {
   const { slug } = await params;
-  const admin = getSupabaseAdminClient();
+  try {
+    const gate = await getComponentGate(slug);
+    if (!gate) {
+      return NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+    await enforceGate(request, gate);
 
-  const { error } = await (admin as any).rpc("increment_component_downloads", {
-    p_slug: slug,
-  });
-
-  if (error) {
-    // Best-effort analytics: never block UI flows.
-    return NextResponse.json(
-      { ok: false },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+    const admin = getSupabaseAdminClient();
+    await (admin as any).rpc("increment_component_downloads", { p_slug: slug });
+    return new NextResponse(null, { status: 204 });
+  } catch (err: unknown) {
+    if (err instanceof AccessError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
-
-  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }

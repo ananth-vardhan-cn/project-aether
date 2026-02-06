@@ -10,6 +10,7 @@ import type {
 } from "@/lib/marketplace-types";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { getCreatedAtCutoffIso, type SortKey, type TimeframeKey } from "@/lib/trending";
 
 const MARKETPLACE_BUCKET = "marketplace";
 const TEMPLATE_PREFIX = "templates";
@@ -82,14 +83,20 @@ function asNumber(value: unknown) {
   return Number.isFinite(n) ? n : 0;
 }
 
-function asStringArray(value: unknown) {
-  return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
-}
-
 function asNullableNumber(value: unknown) {
+  if (value == null) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+function asNullableString(value: unknown) {
+  const s = asString(value).trim();
+  return s ? s : null;
+}
+
+function asStringArray(value: unknown) {
+  return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
 }
 
 function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
@@ -105,6 +112,9 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     name: asString(row["name"]),
     description: asString(row["description"]) || undefined,
     author: asString(row["author"]) || undefined,
+    premium: Boolean(row["premium"]),
+    priceCents: asNullableNumber(row["price_cents"]),
+    purchaseUrl: asNullableString(row["purchase_url"]),
     viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
     downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
@@ -135,35 +145,11 @@ async function createUniqueTemplateSlug(base: string) {
   }
 }
 
-type MarketplaceSortKey = "latest" | "views" | "downloads";
-type TimeframeKey = "all" | "3days" | "week" | "month" | "year";
-
-function getCutoffIso(timeframe: TimeframeKey) {
-  if (timeframe === "all") return null;
-  const now = new Date();
-  const cutoff = new Date(now);
-  switch (timeframe) {
-    case "3days":
-      cutoff.setDate(cutoff.getDate() - 3);
-      break;
-    case "week":
-      cutoff.setDate(cutoff.getDate() - 7);
-      break;
-    case "month":
-      cutoff.setMonth(cutoff.getMonth() - 1);
-      break;
-    case "year":
-      cutoff.setFullYear(cutoff.getFullYear() - 1);
-      break;
-  }
-  return cutoff.toISOString();
-}
-
 export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
-  sort?: MarketplaceSortKey;
+  sort?: SortKey;
   timeframe?: TimeframeKey;
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
@@ -172,15 +158,16 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
-  const sort = (args?.sort || "latest") as MarketplaceSortKey;
-  const timeframe = (args?.timeframe || "all") as TimeframeKey;
-  const cutoffIso = sort === "latest" ? null : getCutoffIso(timeframe);
+  const sort: SortKey = args?.sort || "latest";
+  const timeframe: TimeframeKey = args?.timeframe || "all";
+  const cutoffIso = sort === "latest" ? null : getCreatedAtCutoffIso(timeframe);
+
+  const baseSelect =
+    "id,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
 
   let query = admin
     .from("marketplace_templates")
-    .select(
-      "id,slug,name,description,author,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
-    )
+    .select(baseSelect)
     .eq("is_public", true)
     .range(from, to);
 
@@ -204,8 +191,40 @@ export async function listMarketplaceTemplates(args?: {
     }
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
+  let data: unknown = null;
+  let error: unknown = null;
+
+  ({ data, error } = await query);
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    if (
+      msg.includes("premium") ||
+      msg.includes("price_cents") ||
+      msg.includes("purchase_url") ||
+      msg.includes("views_count") ||
+      msg.includes("downloads_count")
+    ) {
+      // Backwards-compatible fallback if columns haven't been migrated yet.
+      let fallbackQuery = admin
+        .from("marketplace_templates")
+        .select(
+          "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+        )
+        .eq("is_public", true)
+        .order("updated_at", { ascending: false })
+        .range(from, to);
+
+      if (cutoffIso) {
+        fallbackQuery = fallbackQuery.gte("created_at", cutoffIso);
+      }
+
+      const { data: fallback, error: fallbackError } = await fallbackQuery;
+      if (fallbackError) throw fallbackError;
+      data = fallback;
+    } else {
+      throw error;
+    }
+  }
   const rows = (data || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(toTemplateResponse);
@@ -233,14 +252,16 @@ export async function getMarketplaceTemplateManifest(slug: string): Promise<Temp
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
+  if ((data as Record<string, unknown>)["is_public"] === false) return null;
   const manifest = data["manifest"];
   return (manifest as TemplateManifest) || null;
 }
 
 export async function getMarketplacePublicUrl(storagePath: string) {
   const admin = getSupabaseAdminClient();
-  const { data } = admin.storage.from(MARKETPLACE_BUCKET).getPublicUrl(storagePath);
-  return data.publicUrl;
+  const { data, error } = await admin.storage.from(MARKETPLACE_BUCKET).createSignedUrl(storagePath, 60);
+  if (error) throw error;
+  return data.signedUrl;
 }
 
 export function getMarketplaceStoragePaths(slug: string) {

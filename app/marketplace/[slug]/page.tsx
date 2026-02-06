@@ -36,6 +36,16 @@ export default async function MarketplaceDetailPage({
           <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
             {formatBytes(template.sizeBytes)}
           </span>
+          {typeof template.viewsCount === "number" ? (
+            <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+              {formatCount(template.viewsCount)} views
+            </span>
+          ) : null}
+          {typeof template.downloadsCount === "number" ? (
+            <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+              {formatCount(template.downloadsCount)} downloads
+            </span>
+          ) : null}
           <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
             Updated {formatDate(template.updatedAt)}
           </span>
@@ -55,3 +65,9 @@ const formatDate = (value: string) => {
     day: "numeric",
   });
 };
+
+const formatCount = (value: number) =>
+  new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
