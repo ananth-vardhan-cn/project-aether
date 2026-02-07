@@ -38,11 +38,21 @@ export function ThemeToggle() {
       options={[
         {
           value: "light",
-          label: <Sun className="size-4" />,
+          label: (
+            <>
+              <Sun className="size-4" aria-hidden="true" />
+              <span className="sr-only">Light</span>
+            </>
+          ),
         },
         {
           value: "dark",
-          label: <Moon className="size-4" />,
+          label: (
+            <>
+              <Moon className="size-4" aria-hidden="true" />
+              <span className="sr-only">Dark</span>
+            </>
+          ),
         },
       ]}
       className="h-9 p-[3px] shadow-sm"

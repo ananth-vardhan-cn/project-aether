@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { User, Session } from '@supabase/supabase-js';
 
@@ -45,6 +45,8 @@ export function useAuth() {
         profile: null,
         loading: true,
     });
+    const activeUserIdRef = useRef<string | null>(null);
+    const profileRequestRef = useRef(0);
 
     useEffect(() => {
         if (!isSupabaseConfigured) {
@@ -52,7 +54,7 @@ export function useAuth() {
             return;
         }
 
-        const loadProfile = async (session: Session | null) => {
+        const loadProfile = async (session: Session | null, requestId: number) => {
             const user = session?.user ?? null;
             if (!user) {
                 setAuthState((prev) => ({ ...prev, profile: null }));
@@ -80,6 +82,9 @@ export function useAuth() {
                     avatarUrl: dbAvatarUrl || fallbackProfile.avatarUrl,
                 };
 
+                if (profileRequestRef.current !== requestId || activeUserIdRef.current !== user.id) {
+                    return;
+                }
                 setAuthState((prev) => ({ ...prev, profile: merged }));
 
                 // Fill missing fields in the DB from OAuth metadata so the UI doesn't feel empty.
@@ -91,19 +96,26 @@ export function useAuth() {
                 }
             } catch {
                 // If profile fetch/update fails (RLS, offline, etc.), still show metadata-based avatar/name.
+                if (profileRequestRef.current !== requestId || activeUserIdRef.current !== user.id) {
+                    return;
+                }
                 setAuthState((prev) => ({ ...prev, profile: fallbackProfile }));
             }
         };
 
         const applySession = (session: Session | null) => {
+            const nextUserId = session?.user?.id ?? null;
+            activeUserIdRef.current = nextUserId;
+            profileRequestRef.current += 1;
+            const requestId = profileRequestRef.current;
             setAuthState((prev) => ({
                 ...prev,
                 user: session?.user ?? null,
                 session,
-                profile: session?.user ? prev.profile : null,
+                profile: prev.user?.id === nextUserId ? prev.profile : null,
                 loading: false,
             }));
-            void loadProfile(session);
+            void loadProfile(session, requestId);
         };
 
         // Get initial session

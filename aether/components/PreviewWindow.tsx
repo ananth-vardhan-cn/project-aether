@@ -2019,20 +2019,11 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
         const docForConversion = root.ownerDocument;
 
-        const attrsToStrip = [INJECT_ATTR, ID_ATTR, SELECTED_ATTR, HOVER_ATTR];
+        const attrsToStrip = [ID_ATTR, SELECTED_ATTR, HOVER_ATTR];
             const removedAttributes: Array<{ element: Element; attr: string; value: string }> = [];
             const removedInjectedNodes: Array<{ node: Element; parent: Node; next: ChildNode | null }> = [];
 
         try {
-            for (const attr of attrsToStrip) {
-                docForConversion.querySelectorAll(`[${attr}]`).forEach((element) => {
-                    const value = element.getAttribute(attr);
-                    if (value == null) return;
-                    removedAttributes.push({ element, attr, value });
-                    element.removeAttribute(attr);
-                });
-            }
-
             const injectedNodes = Array.from(docForConversion.querySelectorAll(`[${INJECT_ATTR}]`));
             const removableInjectedNodes = injectedNodes.filter((node) =>
                 !injectedNodes.some((parent) => parent !== node && parent.contains(node))
@@ -2042,6 +2033,15 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                 if (!parent) continue;
                 removedInjectedNodes.push({ node, parent, next: node.nextSibling });
                 parent.removeChild(node);
+            }
+
+            for (const attr of attrsToStrip) {
+                docForConversion.querySelectorAll(`[${attr}]`).forEach((element) => {
+                    const value = element.getAttribute(attr);
+                    if (value == null) return;
+                    removedAttributes.push({ element, attr, value });
+                    element.removeAttribute(attr);
+                });
             }
 
             const { htmlToFigma } = await import('@builder.io/html-to-figma/browser');

@@ -12,9 +12,6 @@ type BrowserTimeOption = {
   label: string;
 };
 
-export type BrowserSortKey = BrowserSortOption["value"];
-export type BrowserTimeKey = BrowserTimeOption["value"];
-
 export const BROWSER_SORT_OPTIONS: BrowserSortOption[] = [
   { value: "latest", label: "Latest" },
   { value: "views", label: "Most viewed" },

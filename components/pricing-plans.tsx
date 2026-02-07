@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ type Plan = {
   annual: { top: string; bottom?: string };
   features: string[];
   cta: { label: string; href?: string; variant: "default" | "outline"; disabled?: boolean };
-  footerNote?: React.ReactNode;
+  footerNote?: ReactNode;
 };
 
 export function PricingPlans() {

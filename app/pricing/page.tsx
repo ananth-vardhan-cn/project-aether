@@ -1,4 +1,4 @@
-﻿import { PricingPlans } from "@/components/pricing-plans";
+import { PricingPlans } from "@/components/pricing-plans";
 import { PricingStatus } from "@/components/pricing-status";
 
 export const dynamic = "force-dynamic";
