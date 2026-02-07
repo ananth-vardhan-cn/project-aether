@@ -7,6 +7,8 @@ import Link from "next/link";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { useAuth } from "@/aether/hooks/useAuth";
+import { Icons } from "@/aether/components/ui/Icons";
+import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
@@ -34,18 +36,15 @@ const stripUploadExtension = (fileName: string) =>
   fileName.replace(/\.(html?|htm)$/i, "");
 
 const PAGE_SIZE = 24;
-type SortKey = "latest" | "views" | "downloads";
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "latest", label: "Latest" },
-  { value: "views", label: "Most viewed" },
-  { value: "downloads", label: "Most downloaded" },
-];
+type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
+type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
 export function MarketplaceBrowser({ initialItems, initialHasMore }: MarketplaceBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("latest");
+  const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
@@ -53,6 +52,8 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [useFramerStyleCards, setUseFramerStyleCards] = useState(true);
+  const [useAccentFrame, setUseAccentFrame] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
@@ -60,6 +61,7 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
     params.set("sort", sort);
+    params.set("time", time);
     if (query.trim()) params.set("q", query.trim());
 
     if (append) setIsLoadingMore(true);
@@ -80,7 +82,7 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [query, sort]);
+  }, [query, sort, time]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -190,8 +192,15 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
           <DropdownSelect
             value={sort}
             onChange={setSort}
-            options={SORT_OPTIONS}
+            options={BROWSER_SORT_OPTIONS}
             menuLabel="Sort"
+            triggerClassName="h-10 min-w-[170px]"
+          />
+          <DropdownSelect
+            value={time}
+            onChange={setTime}
+            options={BROWSER_TIME_OPTIONS}
+            menuLabel="Timeframe"
             triggerClassName="h-10 min-w-[170px]"
           />
           <Button
@@ -200,6 +209,12 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
           >
             Upload HTML
           </Button>
+          <CardStyleToggle
+            useFramerStyleCards={useFramerStyleCards}
+            setUseFramerStyleCards={setUseFramerStyleCards}
+            useAccentFrame={useAccentFrame}
+            setUseAccentFrame={setUseAccentFrame}
+          />
           <input
             ref={inputRef}
             type="file"
@@ -358,14 +373,14 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
         ) : null}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {items.length ? (
           items.map((item) => (
             <MarketplaceCard
               key={item.id}
               item={item}
-              sessionToken={session?.access_token ?? null}
-              onError={setError}
+              useFramerStyleCards={useFramerStyleCards}
+              useAccentFrame={useAccentFrame}
             />
           ))
         ) : (
@@ -394,12 +409,12 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
 
 function MarketplaceCard({
   item,
-  sessionToken,
-  onError,
+  useFramerStyleCards,
+  useAccentFrame,
 }: {
   item: MarketplaceTemplate;
-  sessionToken: string | null;
-  onError: (message: string | null) => void;
+  useFramerStyleCards: boolean;
+  useAccentFrame: boolean;
 }) {
   const images = [
     item.coverImage ? `/api/marketplace/${item.slug}/media/${item.coverImage}` : null,
@@ -409,104 +424,186 @@ function MarketplaceCard({
   ]
     .filter((value): value is string => Boolean(value))
     .slice(0, 3);
-
   const author = item.author?.trim() || "Unknown";
   const initial = author.trim().slice(0, 1).toUpperCase();
-  const isPaid = Boolean(item.purchaseUrl) || item.priceCents != null;
+  const accent =
+    TEMPLATE_ACCENTS[
+      Array.from(item.slug).reduce((sum, char) => sum + char.charCodeAt(0), 0) %
+        TEMPLATE_ACCENTS.length
+    ];
 
-  const handleAction = async (event: React.MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const formatPrice = (priceCents: number) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(priceCents / 100);
+  const priceLabel = item.premium
+    ? "PRO"
+    : item.priceCents != null
+      ? formatPrice(item.priceCents)
+      : "Free";
+  const coverImage = images[0] ?? null;
 
-    onError(null);
-
-    if (isPaid) {
-      if (item.purchaseUrl) {
-        window.open(item.purchaseUrl, "_blank", "noopener,noreferrer");
-      } else {
-        onError("This item is paid.");
-      }
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/marketplace/${item.slug}/download-url`, {
-        method: "GET",
-        headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
-      });
-      const body = (await res.json().catch(() => null)) as null | { url?: string; error?: string };
-      if (!res.ok || !body?.url) {
-        throw new Error(body?.error || "Download failed.");
-      }
-      window.location.href = body.url;
-    } catch (err: unknown) {
-      onError(err instanceof Error ? err.message : "Download failed.");
-    }
-  };
-
-  return (
-    <div className="group overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:bg-muted/40 hover:shadow-md">
-      <Link href={`/marketplace/${item.slug}`} className="block">
-        <div className="relative aspect-[16/10] bg-card">
+  if (!useFramerStyleCards) {
+    return (
+      <Link
+        href={`/marketplace/${item.slug}`}
+        className="group block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:bg-muted/40 hover:shadow-md"
+      >
+        <div className="relative aspect-[16/10] bg-muted">
           <Collage images={images} />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-90" />
-          <div className="absolute inset-x-0 bottom-0 space-y-3 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="truncate text-base font-semibold text-white">
-                {item.name}
-              </h2>
-              <div className="flex items-center gap-2">
-                {item.premium ? (
-                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/90">
-                    PRO
-                  </span>
-                ) : null}
-                {isPaid ? (
-                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/90">
-                    PAID
-                  </span>
-                ) : null}
-                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-                  HTML
+        </div>
+
+        <div className="space-y-2 px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="min-w-0 line-clamp-1 text-sm font-semibold leading-5">
+              {item.name}
+            </h2>
+            <div className="shrink-0">
+              {item.premium ? (
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                  PRO
                 </span>
-              </div>
+              ) : item.priceCents != null ? (
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                  {formatPrice(item.priceCents)}
+                </span>
+              ) : null}
             </div>
-            <div className="flex items-center justify-between gap-3 text-xs text-white/70">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white">
+          </div>
+
+          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-2">
+              {item.authorAvatarUrl ? (
+                <img
+                  src={item.authorAvatarUrl}
+                  alt={author}
+                  className="h-6 w-6 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                />
+              ) : (
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground">
                   {initial}
                 </span>
-                <span className="truncate">{author}</span>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] font-medium text-white/60">
-                <EngagementMetrics
-                  views={item.viewsCount}
-                  downloads={item.downloadsCount}
-                  tone="onMedia"
-                />
-                <span>{item.fileCount} files</span>
-                <span className="opacity-50">·</span>
-                <span>{formatBytes(item.sizeBytes)}</span>
-              </div>
+              )}
+              <span className="truncate">{author}</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                <Icons.Refresh className="size-3.5 opacity-70" />
+                Remix
+              </span>
+              <span className="opacity-40">·</span>
+              <EngagementMetrics
+                views={item.viewsCount}
+                downloads={
+                  typeof item.downloadsCount === "number" && item.downloadsCount > 0
+                    ? item.downloadsCount
+                    : undefined
+                }
+                tone="default"
+                showZero
+              />
             </div>
           </div>
         </div>
       </Link>
-      <div className="flex items-center justify-between gap-2 border-t border-border px-4 py-3">
-        <p className="line-clamp-1 text-xs text-muted-foreground">
-          {item.description || "No description provided yet."}
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0 rounded-full shadow-sm"
-          onClick={handleAction}
+    );
+  }
+
+  return (
+    <Link
+      href={`/marketplace/${item.slug}`}
+      className="group block space-y-3"
+    >
+      {useAccentFrame ? (
+        <div
+          className={`relative aspect-[16/10] overflow-hidden rounded-2xl p-4 shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg ${accent}`}
         >
-          {isPaid ? "Buy" : "Download"}
-        </Button>
+          <div className="absolute inset-x-4 bottom-0 top-4 overflow-hidden rounded-t-xl border border-black/20 bg-black/70 shadow-2xl">
+            {coverImage ? (
+              <img
+                src={coverImage}
+                alt={`${item.name} preview`}
+                className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+                loading="lazy"
+              />
+            ) : (
+              <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-white/70">
+                Add cover image
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+          {coverImage ? (
+            <img
+              src={coverImage}
+              alt={`${item.name} preview`}
+              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+              loading="lazy"
+            />
+          ) : (
+            <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
+              Add cover image
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-2 px-4">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+            {item.name}
+          </h2>
+          <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+            {priceLabel}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <span className="text-muted-foreground">by</span>
+            {item.authorAvatarUrl ? (
+              <img
+                src={item.authorAvatarUrl}
+                alt={author}
+                className="h-5 w-5 rounded-full object-cover"
+                referrerPolicy="no-referrer"
+                loading="lazy"
+              />
+            ) : (
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                {initial}
+              </span>
+            )}
+            <span className="truncate text-sm font-normal text-muted-foreground">{author}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+              <Icons.Refresh className="size-3.5 opacity-70" />
+              Remix
+            </span>
+            <span className="opacity-40">·</span>
+            <EngagementMetrics
+              views={item.viewsCount}
+              downloads={
+                typeof item.downloadsCount === "number" && item.downloadsCount > 0
+                  ? item.downloadsCount
+                  : undefined
+              }
+              tone="default"
+              showZero
+            />
+          </div>
+        </div>
       </div>
-    </div>
+    </Link>
   );
 }
 
@@ -596,3 +693,4 @@ function Thumb({ file, label }: { file: File; label: string }) {
     </span>
   );
 }
+

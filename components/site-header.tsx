@@ -21,6 +21,7 @@ export function SiteHeader() {
 
   const {
     user,
+    profile,
     signIn,
     signUp,
     signInWithGoogle,
@@ -126,14 +127,26 @@ export function SiteHeader() {
                     setShowAuthModal(true);
                   }
                 }}
-                variant="outline"
+                variant="ghost"
                 size="icon"
+                className="rounded-full"
                 title={user ? user.email || "Profile" : "Sign In"}
               >
                 {user ? (
-                  <span className="bg-muted text-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold">
-                    {user.email?.charAt(0).toUpperCase() || "U"}
-                  </span>
+                  profile?.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={profile.avatarUrl}
+                      alt="Profile"
+                      className="h-8 w-8 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="bg-muted text-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold">
+                      {user.email?.charAt(0).toUpperCase() || "U"}
+                    </span>
+                  )
                 ) : (
                   <Icons.User size={18} />
                 )}

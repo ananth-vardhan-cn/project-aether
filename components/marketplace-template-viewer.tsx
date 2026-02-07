@@ -37,11 +37,16 @@ export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
 
   useEffect(() => {
     // Best-effort analytics; never block rendering.
-    void fetch(`/api/marketplace/${encodeURIComponent(slug)}/view`, {
-      method: "POST",
-      cache: "no-store",
-      keepalive: true,
-    }).catch(() => {});
+    // In dev, Strict Mode mount/unmount probing can run effects twice.
+    // Deferring the ping and clearing on cleanup prevents double increments in development.
+    const handle = window.setTimeout(() => {
+      void fetch(`/api/marketplace/${encodeURIComponent(slug)}/view`, {
+        method: "POST",
+        cache: "no-store",
+        keepalive: true,
+      }).catch(() => {});
+    }, 0);
+    return () => window.clearTimeout(handle);
   }, [slug]);
 
   useEffect(() => {

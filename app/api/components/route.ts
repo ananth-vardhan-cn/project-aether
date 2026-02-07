@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import type { ComponentCategory } from "@/lib/components-types";
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
+import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -21,21 +22,15 @@ const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
   "testimonial",
   "other",
 ];
-
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
   const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
   const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
-  const sortRaw = String(url.searchParams.get("sort") ?? "latest").toLowerCase();
-  const sort = (["latest", "views", "downloads"].includes(sortRaw) ? sortRaw : "latest") as
-    | "latest"
-    | "views"
-    | "downloads";
-  const pageRaw = Number(url.searchParams.get("page") ?? "1");
-  const limitRaw = Number(url.searchParams.get("limit") ?? "30");
-  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
-  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 30;
+  const sort = parseListingSort(url.searchParams.get("sort"));
+  const time = parseListingTimeframe(url.searchParams.get("time"));
+  const page = parsePositiveInt(url.searchParams.get("page"), 1);
+  const limit = parsePositiveInt(url.searchParams.get("limit"), 30);
 
   const { items, hasMore } = await listComponentsSupabase({
     q,
@@ -43,6 +38,7 @@ export async function GET(request: Request) {
     page,
     limit,
     sort,
+    time,
   });
 
   return NextResponse.json(

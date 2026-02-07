@@ -164,6 +164,29 @@ function clampPreviewZoom(value: number) {
     return Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
 }
 
+function buildFigmaImportScript(data: Record<string, unknown>) {
+    const serialized = JSON.stringify(data);
+    return `(() => {
+  const payload = ${serialized};
+  const message = { pluginMessage: { type: "import", data: payload } };
+  const targets = [window.parent, window.top, window];
+  let sent = false;
+  for (const target of targets) {
+    if (!target || typeof target.postMessage !== "function") continue;
+    try {
+      target.postMessage(message, "*");
+      sent = true;
+    } catch {}
+  }
+  if (sent) {
+    console.log("Figma import payload sent.");
+    console.log("If nothing imports, open the HTML to Figma plugin UI and run this script there.");
+  } else {
+    console.warn("Unable to reach plugin host. Run this script in the HTML to Figma plugin UI console.");
+  }
+})();`;
+}
+
 export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     projectId,
     files,
@@ -215,8 +238,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const [frameNonce, setFrameNonce] = useState(0);
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+    const [figmaCopyStatus, setFigmaCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
     const exportMenuRef = useRef<HTMLDivElement | null>(null);
     const copyTimerRef = useRef<number | null>(null);
+    const figmaCopyTimerRef = useRef<number | null>(null);
     const [previewZoom, setPreviewZoom] = useState<number>(() => {
         if (typeof window === 'undefined') return 1;
         const stored = window.localStorage.getItem(PREVIEW_ZOOM_STORAGE_KEY);
@@ -978,6 +1003,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             if (copyTimerRef.current) {
                 window.clearTimeout(copyTimerRef.current);
                 copyTimerRef.current = null;
+            }
+            if (figmaCopyTimerRef.current) {
+                window.clearTimeout(figmaCopyTimerRef.current);
+                figmaCopyTimerRef.current = null;
             }
             if (snippetCopyTimerRef.current) {
                 window.clearTimeout(snippetCopyTimerRef.current);
@@ -1927,6 +1956,27 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
 
     const canDownloadZip = normalizedFiles.length > 1 || htmlPages.length > 1;
 
+    const copyHtmlToClipboard = useCallback(async (html: string) => {
+        const payload = html ?? '';
+        if (!payload.trim()) {
+            throw new Error('No HTML available to copy.');
+        }
+
+        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+            const htmlBlob = new Blob([payload], { type: 'text/html' });
+            const textBlob = new Blob([payload], { type: 'text/plain' });
+            await navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })]);
+            return;
+        }
+
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(payload);
+            return;
+        }
+
+        throw new Error('Clipboard API is not available in this browser context.');
+    }, []);
+
     const handleCopyHtml = useCallback(async () => {
         const html = currentPageHtml ?? '';
         if (!html.trim()) {
@@ -1934,14 +1984,14 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             return;
         }
         try {
-            await navigator.clipboard.writeText(html);
+            await copyHtmlToClipboard(html);
             setCopyStatus('copied');
             if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
             copyTimerRef.current = window.setTimeout(() => setCopyStatus('idle'), 1500);
         } catch {
             setCopyStatus('error');
         }
-    }, [currentPageHtml]);
+    }, [copyHtmlToClipboard, currentPageHtml]);
 
     const handleDownloadHtml = useCallback(() => {
         const html = currentPageHtml ?? '';
@@ -1955,6 +2005,79 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         setShowExportMenu(false);
         await handleExport();
     }, [handleExport]);
+
+    const handleCopyToFigma = useCallback(async () => {
+        const frame = iframeRef.current;
+        const doc = frame?.contentDocument ?? frame?.contentWindow?.document ?? null;
+        const root = doc?.body ?? null;
+
+        if (!root) {
+            setFigmaCopyStatus('error');
+            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
+            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
+            return;
+        }
+        const docForConversion = root.ownerDocument;
+
+        const attrsToStrip = [ID_ATTR, SELECTED_ATTR, HOVER_ATTR];
+            const removedAttributes: Array<{ element: Element; attr: string; value: string }> = [];
+            const removedInjectedNodes: Array<{ node: Element; parent: Node; next: ChildNode | null }> = [];
+
+        try {
+            const injectedNodes = Array.from(docForConversion.querySelectorAll(`[${INJECT_ATTR}]`));
+            const removableInjectedNodes = injectedNodes.filter((node) =>
+                !injectedNodes.some((parent) => parent !== node && parent.contains(node))
+            );
+            for (const node of removableInjectedNodes) {
+                const parent = node.parentNode;
+                if (!parent) continue;
+                removedInjectedNodes.push({ node, parent, next: node.nextSibling });
+                parent.removeChild(node);
+            }
+
+            for (const attr of attrsToStrip) {
+                docForConversion.querySelectorAll(`[${attr}]`).forEach((element) => {
+                    const value = element.getAttribute(attr);
+                    if (value == null) return;
+                    removedAttributes.push({ element, attr, value });
+                    element.removeAttribute(attr);
+                });
+            }
+
+            const { htmlToFigma } = await import('@builder.io/html-to-figma/browser');
+            const layers = htmlToFigma(root, true, false);
+
+            const payload = {
+                version: 1,
+                source: 'aether-studio',
+                pageName: currentPageName,
+                projectTitle: projectTitle || currentPageName,
+                layers,
+            };
+            const script = buildFigmaImportScript(payload);
+            await navigator.clipboard.writeText(script);
+            setFigmaCopyStatus('copied');
+            setShowExportMenu(false);
+            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
+            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
+        } catch {
+            setFigmaCopyStatus('error');
+            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
+            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
+        } finally {
+            for (let index = removedInjectedNodes.length - 1; index >= 0; index -= 1) {
+                const entry = removedInjectedNodes[index];
+                if (entry.next && entry.next.parentNode === entry.parent) {
+                    entry.parent.insertBefore(entry.node, entry.next);
+                } else {
+                    entry.parent.appendChild(entry.node);
+                }
+            }
+            for (const entry of removedAttributes) {
+                entry.element.setAttribute(entry.attr, entry.value);
+            }
+        }
+    }, [currentPageName, projectTitle]);
 
     const topButton =
         'px-2.5 py-[5px] rounded-full border border-border bg-background/80 text-foreground ' +
@@ -2226,6 +2349,19 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                     <Icons.Copy size={14} /> 
                                     {copyStatus === 'copied' ? 'Copied!' : copyStatus === 'error' ? 'Copy failed' : 'Copy HTML'} 
                                 </button> 
+
+                                <button
+                                    type="button"
+                                    onClick={handleCopyToFigma}
+                                    className="w-full px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-muted micro flex items-center gap-2"
+                                >
+                                    <Icons.Copy size={14} />
+                                    {figmaCopyStatus === 'copied'
+                                        ? 'Figma script copied'
+                                        : figmaCopyStatus === 'error'
+                                            ? 'Figma export failed'
+                                            : 'Copy to Figma'}
+                                </button>
  
                                 {canDownloadZip && ( 
                                     <button 

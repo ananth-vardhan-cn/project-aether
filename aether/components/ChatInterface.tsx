@@ -176,8 +176,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
                     />
                 </div>
 
-                {/* HERO SECTION - Full Height */}
-                <div className="min-h-screen flex flex-col items-center justify-center p-6 relative z-10">
+	                {/* HERO SECTION - Leave a small peek for projects below */}
+	                <div className="min-h-[calc(100vh-140px)] flex flex-col items-center justify-center p-6 relative z-10">
 
                     <div className="w-full max-w-3xl flex flex-col items-center gap-6 -mt-12">
 
@@ -225,14 +225,21 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
                     </div>
                 </div>
 
-                {/* PROJECTS SECTION (Below Fold) */}
-                {
-                    projects.filter(p => p.files.length > 0 || p.previewCode).length > 0 && (
-                        <div id="masterpieces" className="w-full max-w-7xl mx-auto px-6 pb-20 pt-10 min-h-screen">
-
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                                    {[...projects]
-                                        .filter(p => p.files.length > 0 || p.previewCode)
+	                {/* PROJECTS SECTION (Below Fold) */}
+	                {
+	                    projects.filter(p => p.files.length > 0 || p.previewCode).length > 0 && (
+	                        <div id="masterpieces" className="w-full max-w-7xl mx-auto px-6 pb-24 pt-3">
+                                <div className="mb-3 flex items-end justify-between gap-4">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+                                            PROJECTS
+                                        </p>
+                                    </div>
+                                </div>
+	
+	                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+	                                    {[...projects]
+	                                        .filter(p => p.files.length > 0 || p.previewCode)
                                         .sort(compareProjectsPinnedFirst)
                                         .map((project, index) => (
                                             <motion.div

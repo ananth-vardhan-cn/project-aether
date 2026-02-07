@@ -30,6 +30,7 @@ const PUBLISH_INLINE_CONFIG = {
     inlineOrigSrcAttr: INLINE_ORIG_SRC_ATTR,
 } as const;
 
+
 async function getFreshAccessToken() {
     if (!isSupabaseConfigured) return null;
 
@@ -85,6 +86,19 @@ async function getImageDimensions(url: string) {
         img.onerror = () => reject(new Error('Failed to load captured image.'));
         img.src = url;
     });
+}
+
+function buildPublishHtmlPayload(files: ProjectFile[], title: string) {
+    const normalizedFiles = normalizeProjectFiles(files);
+    const entry = pickEntryHtmlFile(normalizedFiles);
+    if (!entry) {
+        throw new Error('This project has no HTML file to publish.');
+    }
+
+    const inlined = inlineProjectAssetsForSrcDoc(entry.content || '', normalizedFiles, entry.name, PUBLISH_INLINE_CONFIG);
+    const publishHtml = stripInlineMetadata(inlined);
+    const htmlFileName = `${sanitizeHtmlFileBaseName(title)}.html`;
+    return { publishHtml, htmlFileName };
 }
 
 export function PublishPanel({
@@ -183,16 +197,7 @@ export function PublishPanel({
 
         setIsPublishing(true);
         try {
-            const normalizedFiles = normalizeProjectFiles(files);
-            const entry = pickEntryHtmlFile(normalizedFiles);
-            if (!entry) {
-                throw new Error('This project has no HTML file to publish.');
-            }
-
-            // Marketplace expects a single HTML file; inline linked JS/CSS for multi-file projects.
-            const inlined = inlineProjectAssetsForSrcDoc(entry.content || '', normalizedFiles, entry.name, PUBLISH_INLINE_CONFIG);
-            const publishHtml = stripInlineMetadata(inlined);
-            const htmlFileName = `${sanitizeHtmlFileBaseName(name)}.html`;
+            const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, name);
             const htmlFile = new File([publishHtml], htmlFileName, { type: 'text/html' });
 
             const formData = new FormData();
@@ -330,7 +335,7 @@ export function PublishPanel({
                         <div className="flex items-center justify-between gap-3">
                             <div> 
                                 <p className="text-xs font-semibold text-foreground">Preview image (required)</p> 
-                                <p className="text-[11px] text-muted-foreground mt-1">Upload a cover image for the listing.</p> 
+                                <p className="text-[11px] text-muted-foreground mt-1">Upload a preview image to publish.</p> 
                             </div> 
                         </div> 
  
@@ -358,7 +363,7 @@ export function PublishPanel({
                                 <div className="p-4"> 
                                     <div className="flex items-center justify-between"> 
                                         <div className="text-sm text-muted-foreground"> 
-                                            No preview uploaded yet. 
+                                            No preview uploaded yet.
                                         </div> 
                                         <label className="px-4 py-2 rounded-full bg-background border border-border text-sm font-medium text-foreground hover:bg-muted/80 cursor-pointer micro shadow-sm"> 
                                             Upload 

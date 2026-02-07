@@ -1,13 +1,17 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
+import { Icons } from "@/aether/components/ui/Icons";
+import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { Textarea } from "@/components/ui/textarea";
 
 type ComponentsBrowserProps = {
@@ -31,12 +35,8 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 const PAGE_SIZE = 30;
-type SortKey = "latest" | "views" | "downloads";
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "latest", label: "Latest" },
-  { value: "views", label: "Most viewed" },
-  { value: "downloads", label: "Most downloaded" },
-];
+type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
+type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
 export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
@@ -44,10 +44,13 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ComponentCategory | "all">("all");
   const [sort, setSort] = useState<SortKey>("latest");
+  const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [useFramerStyleCards, setUseFramerStyleCards] = useState(true);
+  const [useAccentFrame, setUseAccentFrame] = useState(false);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTitle, setPublishTitle] = useState("");
@@ -64,6 +67,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
     params.set("sort", sort);
+    params.set("time", time);
     if (category !== "all") params.set("category", category);
     if (query.trim()) params.set("q", query.trim());
 
@@ -85,7 +89,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [category, query, sort]);
+  }, [category, query, sort, time]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -155,7 +159,7 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="space-y-3">
         <div className="space-y-2">
           <p className="text-muted-foreground text-sm font-medium">Components</p>
           <h1 className="text-foreground text-3xl font-semibold">Browse UI components.</h1>
@@ -163,20 +167,48 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             Copy/paste ready snippets. Previews run inside a sandboxed iframe.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            onClick={openPublish}
-            disabled={!user}
-            variant={user ? "default" : "outline"}
-            title={user ? "Publish a component" : "Sign in to publish components"}
-          >
-            Publish
-          </Button>
-        </div>
       </header>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-3">
+        <div className="bg-card rounded-xl border p-4 shadow-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search components..."
+              containerClassName="min-w-[200px] flex-[1_1_320px]"
+            />
+            <DropdownSelect
+              value={sort}
+              onChange={setSort}
+              options={BROWSER_SORT_OPTIONS}
+              menuLabel="Sort"
+              triggerClassName="h-10 min-w-[170px]"
+            />
+            <DropdownSelect
+              value={time}
+              onChange={setTime}
+              options={BROWSER_TIME_OPTIONS}
+              menuLabel="Timeframe"
+              triggerClassName="h-10 min-w-[170px]"
+            />
+            <Button
+              type="button"
+              onClick={openPublish}
+              disabled={!user}
+              variant={user ? "default" : "outline"}
+              title={user ? "Publish a component" : "Sign in to publish components"}
+            >
+              Publish
+            </Button>
+            <CardStyleToggle
+              useFramerStyleCards={useFramerStyleCards}
+              setUseFramerStyleCards={setUseFramerStyleCards}
+              useAccentFrame={useAccentFrame}
+              setUseAccentFrame={setUseAccentFrame}
+            />
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           {CATEGORIES.map((opt) => (
             <button
@@ -193,28 +225,15 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             </button>
           ))}
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <DropdownSelect
-            value={sort}
-            onChange={setSort}
-            options={SORT_OPTIONS}
-            menuLabel="Sort"
-            triggerClassName="h-10 min-w-[170px]"
-          />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search components..."
-            className="h-10 w-full rounded-full px-4 sm:w-[320px]"
-          />
-        </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
         {items.map((entry) => (
           <ComponentCard
             key={entry.slug}
             entry={entry}
+            useFramerStyleCards={useFramerStyleCards}
+            useAccentFrame={useAccentFrame}
           />
         ))}
       </div>
@@ -355,62 +374,210 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
 
 function ComponentCard({
   entry,
+  useFramerStyleCards,
+  useAccentFrame,
 }: {
   entry: ComponentSummary;
+  useFramerStyleCards: boolean;
+  useAccentFrame: boolean;
 }) {
   const [thumbOk, setThumbOk] = useState(true);
+  const author = entry.author?.trim() || "Unknown";
+  const initial = author.slice(0, 1).toUpperCase();
+  const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
+  const accent =
+    TEMPLATE_ACCENTS[
+      Array.from(entry.slug).reduce((sum, char) => sum + char.charCodeAt(0), 0) %
+        TEMPLATE_ACCENTS.length
+    ];
+
+  const formatPrice = (priceCents: number) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(priceCents / 100);
+  const priceLabel = entry.premium
+    ? "PRO"
+    : entry.priceCents != null
+      ? formatPrice(entry.priceCents)
+      : "Free";
+
+  if (!useFramerStyleCards) {
+    return (
+      <Link
+        href={`/components/${encodeURIComponent(entry.slug)}`}
+        className="group block cursor-pointer overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      >
+        <div className="relative aspect-[16/10] bg-muted">
+          {thumbOk ? (
+            <img
+              src={thumbSrc}
+              alt={`${entry.title} thumbnail`}
+              loading="lazy"
+              className="absolute inset-0 h-full w-full object-cover"
+              onError={() => {
+                setThumbOk(false);
+              }}
+            />
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+              No thumbnail
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2 px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="min-w-0 line-clamp-1 text-sm font-semibold leading-5">
+              {entry.title}
+            </h2>
+            <div className="shrink-0">
+              {entry.premium ? (
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                  PRO
+                </span>
+              ) : entry.priceCents != null ? (
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                  {formatPrice(entry.priceCents)}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-2">
+              {entry.authorAvatarUrl ? (
+                <img
+                  src={entry.authorAvatarUrl}
+                  alt={author}
+                  className="h-6 w-6 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                />
+              ) : (
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground">
+                  {initial}
+                </span>
+              )}
+              <span className="truncate">{author}</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                <Icons.Refresh className="size-3.5 opacity-70" />
+                Remix
+              </span>
+              <span className="opacity-40">&middot;</span>
+              <EngagementMetrics
+                views={entry.viewsCount}
+                downloads={
+                  typeof entry.downloadsCount === "number" && entry.downloadsCount > 0
+                    ? entry.downloadsCount
+                    : undefined
+                }
+                tone="default"
+              />
+            </div>
+          </div>
+        </div>
+      </Link>
+    );
+  }
 
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
-      className="group block cursor-pointer overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
-      <div className="relative aspect-[16/10] bg-muted">
-        {thumbOk ? (
-          // Static thumbnail to keep the grid fast; full live preview is on the detail page.
-          <img
-            src={`/api/components/${encodeURIComponent(entry.slug)}/thumb`}
-            alt={`${entry.title} thumbnail`}
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover"
-            onError={() => {
-              setThumbOk(false);
-            }}
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-            No thumbnail
+      {useAccentFrame ? (
+        <div
+          className={`relative aspect-[16/10] overflow-hidden rounded-2xl p-4 shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg ${accent}`}
+        >
+          <div className="absolute inset-x-4 bottom-0 top-4 overflow-hidden rounded-t-xl border border-black/20 bg-black/70 shadow-2xl">
+            {thumbOk ? (
+              <img
+                src={thumbSrc}
+                alt={`${entry.title} thumbnail`}
+                loading="lazy"
+                className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+                onError={() => {
+                  setThumbOk(false);
+                }}
+              />
+            ) : (
+              <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-white/70">
+                No thumbnail
+              </div>
+            )}
           </div>
-        )}
-        {entry.premium ? (
-          <span className="absolute top-3 right-3 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] font-semibold text-white">
-            PRO
-          </span>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+          {thumbOk ? (
+            <img
+              src={thumbSrc}
+              alt={`${entry.title} thumbnail`}
+              loading="lazy"
+              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+              onError={() => {
+                setThumbOk(false);
+              }}
+            />
+          ) : (
+            <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
+              No thumbnail
+            </div>
+          )}
+        </div>
+      )}
 
-      <div className="p-4 space-y-3">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-foreground truncate">{entry.title}</div>
-          <EngagementMetrics
-            views={entry.viewsCount}
-            downloads={entry.downloadsCount}
-            className="mt-1 block"
-          />
+      <div className="space-y-2 px-4">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+            {entry.title}
+          </h2>
+          <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+            {priceLabel}
+          </span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-            {entry.category}
-          </span>
-          {(entry.tags || []).slice(0, 3).map((t) => (
-            <span
-              key={t}
-              className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
-            >
-              {t}
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <span className="text-muted-foreground">by</span>
+            {entry.authorAvatarUrl ? (
+              <img
+                src={entry.authorAvatarUrl}
+                alt={author}
+                className="h-5 w-5 rounded-full object-cover"
+                referrerPolicy="no-referrer"
+                loading="lazy"
+              />
+            ) : (
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                {initial}
+              </span>
+            )}
+            <span className="truncate text-sm font-normal text-muted-foreground">{author}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+              <Icons.Refresh className="size-3.5 opacity-70" />
+              Remix
             </span>
-          ))}
+            <span className="opacity-40">·</span>
+            <EngagementMetrics
+              views={entry.viewsCount}
+              downloads={
+                typeof entry.downloadsCount === "number" && entry.downloadsCount > 0
+                  ? entry.downloadsCount
+                  : undefined
+              }
+              tone="default"
+              showZero
+            />
+          </div>
         </div>
       </div>
     </Link>

@@ -39,24 +39,24 @@ export function ThemeToggle() {
         {
           value: "light",
           label: (
-            <span className="inline-flex items-center gap-2">
-              <Sun className="size-4" />
-              <span className="hidden lg:inline">Light</span>
-            </span>
+            <>
+              <Sun className="size-4" aria-hidden="true" />
+              <span className="sr-only">Light</span>
+            </>
           ),
         },
         {
           value: "dark",
           label: (
-            <span className="inline-flex items-center gap-2">
-              <Moon className="size-4" />
-              <span className="hidden lg:inline">Dark</span>
-            </span>
+            <>
+              <Moon className="size-4" aria-hidden="true" />
+              <span className="sr-only">Dark</span>
+            </>
           ),
         },
       ]}
       className="h-9 p-[3px] shadow-sm"
-      buttonClassName="h-full px-3 py-0 text-sm"
+      buttonClassName="h-full w-9 px-0 py-0"
     />
   );
 }

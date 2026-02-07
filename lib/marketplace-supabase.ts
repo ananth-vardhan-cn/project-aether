@@ -8,6 +8,8 @@ import type {
   TemplateFileEntry,
   TemplateManifest,
 } from "@/lib/marketplace-types";
+import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
+import { getTimeCutoffIso } from "@/lib/listing-params";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
@@ -101,16 +103,22 @@ function asStringArray(value: unknown) {
 function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
   const coverPath = asString(row["cover_path"]);
   const screenshotPaths = asStringArray(row["screenshot_paths"]);
+  const profile = (row["profiles"] || null) as null | Record<string, unknown>;
+  const profileName = asString(profile?.["full_name"]).trim() || undefined;
+  const authorAvatarUrl = asString(profile?.["avatar_url"]).trim() || undefined;
 
   const coverImage = coverPath ? path.posix.basename(coverPath) : undefined;
   const screenshots = screenshotPaths.map((p) => path.posix.basename(p));
+
+  const author = asString(row["author"]).trim() || profileName;
 
   return {
     id: asString(row["id"]),
     slug: asString(row["slug"]),
     name: asString(row["name"]),
     description: asString(row["description"]) || undefined,
-    author: asString(row["author"]) || undefined,
+    author: author || undefined,
+    authorAvatarUrl,
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
@@ -148,7 +156,8 @@ export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
-  sort?: "latest" | "views" | "downloads";
+  sort?: ListingSort;
+  time?: ListingTimeframe;
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 24), 1), 100);
@@ -156,14 +165,17 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
-  const sort = args?.sort || "latest";
+  const sort = args?.sort ?? "latest";
+  const time = args?.time ?? "all";
+  const timeCutoffIso = getTimeCutoffIso(time);
 
   const baseSelect =
     "id,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+  const baseSelectWithProfile = `${baseSelect},profiles:created_by(full_name,avatar_url)`;
 
   let query = admin
     .from("marketplace_templates")
-    .select(baseSelect)
+    .select(baseSelectWithProfile)
     .eq("is_public", true)
     .range(from, to);
 
@@ -182,6 +194,9 @@ export async function listMarketplaceTemplates(args?: {
       query = query.or(`name.ilike.${pattern},description.ilike.${pattern},author.ilike.${pattern}`);
     }
   }
+  if (timeCutoffIso) {
+    query = query.gte("created_at", timeCutoffIso);
+  }
 
   let data: unknown = null;
   let error: unknown = null;
@@ -190,23 +205,52 @@ export async function listMarketplaceTemplates(args?: {
   if (error) {
     const msg = String((error as { message?: unknown }).message || "").toLowerCase();
     if (
+      msg.includes("profiles") ||
+      msg.includes("created_by") ||
       msg.includes("premium") ||
       msg.includes("price_cents") ||
       msg.includes("purchase_url") ||
       msg.includes("views_count") ||
       msg.includes("downloads_count")
     ) {
-      // Backwards-compatible fallback if columns haven't been migrated yet.
-      const { data: fallback, error: fallbackError } = await admin
+      // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
+      let fallbackQuery = admin
         .from("marketplace_templates")
         .select(
-          "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+          "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
         )
         .eq("is_public", true)
         .order("updated_at", { ascending: false })
         .range(from, to);
-      if (fallbackError) throw fallbackError;
-      data = fallback;
+      if (timeCutoffIso) {
+        fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
+      }
+
+      const { data: fallback, error: fallbackError } = await fallbackQuery;
+      if (fallbackError) {
+        const fallbackMsg = String((fallbackError as { message?: unknown }).message || "").toLowerCase();
+        if (fallbackMsg.includes("profiles") || fallbackMsg.includes("created_by")) {
+          // Drop the profile join if the relationship doesn't exist.
+          let noProfileFallback = admin
+            .from("marketplace_templates")
+            .select(
+              "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+            )
+            .eq("is_public", true)
+            .order("updated_at", { ascending: false })
+            .range(from, to);
+          if (timeCutoffIso) {
+            noProfileFallback = noProfileFallback.gte("created_at", timeCutoffIso);
+          }
+          const { data: fallback2, error: fallback2Error } = await noProfileFallback;
+          if (fallback2Error) throw fallback2Error;
+          data = fallback2;
+        } else {
+          throw fallbackError;
+        }
+      } else {
+        data = fallback;
+      }
     } else {
       throw error;
     }

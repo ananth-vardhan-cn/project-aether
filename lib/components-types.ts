@@ -18,6 +18,8 @@ export type ComponentSummary = {
   description: string;
   tags: string[];
   category: ComponentCategory;
+  author?: string;
+  authorAvatarUrl?: string;
   premium?: boolean;
   priceCents?: number | null;
   purchaseUrl?: string | null;

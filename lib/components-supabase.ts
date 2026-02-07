@@ -4,6 +4,8 @@ import path from "path";
 
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { slugify } from "@/lib/slugify";
+import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
+import { getTimeCutoffIso } from "@/lib/listing-params";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { extractUnicornStudioProjectId } from "@/lib/background-presets";
 
@@ -31,6 +33,9 @@ function asNullableNumber(value: unknown) {
 
 function toSummary(row: Record<string, unknown>): ComponentSummary {
   const thumbnailPath = asString(row["thumbnail_path"]);
+  const profile = (row["profiles"] || null) as null | Record<string, unknown>;
+  const author = asString(profile?.["full_name"]) || undefined;
+  const authorAvatarUrl = asString(profile?.["avatar_url"]) || undefined;
   return {
     id: asString(row["id"]),
     slug: asString(row["slug"]),
@@ -38,6 +43,8 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
     description: asString(row["description"]),
     tags: asStringArray(row["tags"]),
     category: (asString(row["category"]) || "other") as ComponentCategory,
+    author,
+    authorAvatarUrl,
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
@@ -81,7 +88,8 @@ export async function listComponentsSupabase(args?: {
   limit?: number;
   q?: string;
   category?: ComponentCategory | "all";
-  sort?: "latest" | "views" | "downloads";
+  sort?: ListingSort;
+  time?: ListingTimeframe;
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 30), 1), 100);
@@ -91,11 +99,13 @@ export async function listComponentsSupabase(args?: {
 
   const q = String(args?.q || "").trim();
   const category = (args?.category || "all") as ComponentCategory | "all";
-  const sort = args?.sort || "latest";
+  const sort = args?.sort ?? "latest";
+  const time = args?.time ?? "all";
+  const timeCutoffIso = getTimeCutoffIso(time);
 
   let query = admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at")
+    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
     .eq("is_public", true)
     .range(from, to);
 
@@ -109,6 +119,9 @@ export async function listComponentsSupabase(args?: {
 
   if (category !== "all") {
     query = query.eq("category", category);
+  }
+  if (timeCutoffIso) {
+    query = query.gte("created_at", timeCutoffIso);
   }
 
   if (q) {
@@ -131,12 +144,16 @@ export async function listComponentsSupabase(args?: {
       msg.includes("views_count") ||
       msg.includes("downloads_count")
     ) {
-      const { data: fallback, error: fallbackError } = await admin
+      let fallbackQuery = admin
         .from("components_library")
-        .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at")
+        .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
         .eq("is_public", true)
         .order("updated_at", { ascending: false })
         .range(from, to);
+      if (timeCutoffIso) {
+        fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
+      }
+      const { data: fallback, error: fallbackError } = await fallbackQuery;
       if (fallbackError) throw fallbackError;
       data = fallback;
     } else {
