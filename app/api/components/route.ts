@@ -21,6 +21,7 @@ const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
   "testimonial",
   "other",
 ];
+const ALLOWED_TIMEFRAMES = ["all", "trending", "week", "month", "year"] as const;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -32,6 +33,13 @@ export async function GET(request: Request) {
     | "latest"
     | "views"
     | "downloads";
+  const timeRaw = String(url.searchParams.get("time") ?? "all").toLowerCase();
+  const time = (ALLOWED_TIMEFRAMES.includes(timeRaw as (typeof ALLOWED_TIMEFRAMES)[number]) ? timeRaw : "all") as
+    | "all"
+    | "trending"
+    | "week"
+    | "month"
+    | "year";
   const pageRaw = Number(url.searchParams.get("page") ?? "1");
   const limitRaw = Number(url.searchParams.get("limit") ?? "30");
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -43,6 +51,7 @@ export async function GET(request: Request) {
     page,
     limit,
     sort,
+    time,
   });
 
   return NextResponse.json(

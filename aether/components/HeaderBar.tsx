@@ -56,6 +56,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         setShowLogoMenu(false);
     };
 
+    const handleBack = () => {
+        if (onHome) {
+            onHome();
+            return;
+        }
+        window.location.href = '/';
+    };
+
     return (
         <div
             className={`h-12 flex items-center justify-between px-3 shrink-0 transition-all z-50 ${
@@ -66,40 +74,55 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         >
             {/* Left: Logo (with dropdown) + Projects */}
             <div className="flex items-center gap-3 min-w-0">
-                {/* Logo with dropdown menu (only interactive when in a project) */}
-                <div ref={logoRef} className="relative">
-                    <DropdownMenu
-                        open={showLogoMenu}
-                        onOpenChange={(open) => {
-                            if (!currentProjectId) return;
-                            setShowLogoMenu(open);
-                        }}
+                {currentProjectId ? (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        className="px-2"
+                        onClick={handleBack}
+                        title="Back to Home"
                     >
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                className={`px-2 ${currentProjectId ? '' : 'pointer-events-none'}`}
-                            >
-                                <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
-                                    <Logo className="w-5 h-5" />
-                                    <span className="text-foreground">Aether</span>
-                                    <Badge variant="secondary" className="rounded-full text-[10px]">
-                                        Beta
-                                    </Badge>
-                                </span>
-                            </Button>
-                        </DropdownMenuTrigger>
-                        {currentProjectId ? (
-                            <DropdownMenuContent align="start" className="w-56">
-                                <DropdownMenuItem onSelect={handleHome}>
-                                    <Icons.Home size={16} className="text-muted-foreground" />
-                                    Go to Home
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        ) : null}
-                    </DropdownMenu>
-                </div>
+                        <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
+                            <Icons.ChevronLeft size={16} className="text-muted-foreground" />
+                            <span className="text-foreground">Back</span>
+                        </span>
+                    </Button>
+                ) : (
+                    // Logo with dropdown menu (only interactive when in a project)
+                    <div ref={logoRef} className="relative">
+                        <DropdownMenu
+                            open={showLogoMenu}
+                            onOpenChange={(open) => {
+                                if (!currentProjectId) return;
+                                setShowLogoMenu(open);
+                            }}
+                        >
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className={`px-2 ${currentProjectId ? '' : 'pointer-events-none'}`}
+                                >
+                                    <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
+                                        <Logo className="w-5 h-5" />
+                                        <span className="text-foreground">Aether</span>
+                                        <Badge variant="secondary" className="rounded-full text-[10px]">
+                                            Beta
+                                        </Badge>
+                                    </span>
+                                </Button>
+                            </DropdownMenuTrigger>
+                            {currentProjectId ? (
+                                <DropdownMenuContent align="start" className="w-56">
+                                    <DropdownMenuItem onSelect={handleHome}>
+                                        <Icons.Home size={16} className="text-muted-foreground" />
+                                        Go to Home
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            ) : null}
+                        </DropdownMenu>
+                    </div>
+                )}
 
             </div>
 
