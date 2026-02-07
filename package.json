@@ -17,7 +17,8 @@
     "quality:sg": "sg scan --globs \"!**/.marketplace/**\" --globs \"!**/.next/**\" --globs \"!**/node_modules/**\" --globs \"!**/public/**\" --globs \"!**/supabase/**\" --globs \"!**/reports/**\"",
     "quality:sg:review": "node scripts/run-capture.mjs --out reports/ast-grep.json -- sg scan --json=pretty --globs \"!**/.marketplace/**\" --globs \"!**/.next/**\" --globs \"!**/node_modules/**\" --globs \"!**/public/**\" --globs \"!**/supabase/**\" --globs \"!**/reports/**\"",
     "quality:sg:sarif": "node scripts/run-capture.mjs --out reports/ast-grep.sarif -- sg scan --format sarif --report-style short --globs \"!**/.marketplace/**\" --globs \"!**/.next/**\" --globs \"!**/node_modules/**\" --globs \"!**/public/**\" --globs \"!**/supabase/**\" --globs \"!**/reports/**\"",
-    "quality:reports": "npm run quality:knip:report && npm run quality:jscpd:report && npm run quality:sg:review"
+    "quality:reports": "npm run quality:knip:report && npm run quality:jscpd:report && npm run quality:sg:review",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@builder.io/html-to-figma": "^0.0.3",
