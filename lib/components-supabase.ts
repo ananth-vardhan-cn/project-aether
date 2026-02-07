@@ -4,6 +4,8 @@ import path from "path";
 
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { slugify } from "@/lib/slugify";
+import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
+import { getTimeCutoffIso } from "@/lib/listing-params";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { extractUnicornStudioProjectId } from "@/lib/background-presets";
 
@@ -86,8 +88,8 @@ export async function listComponentsSupabase(args?: {
   limit?: number;
   q?: string;
   category?: ComponentCategory | "all";
-  sort?: "latest" | "views" | "downloads";
-  time?: "all" | "trending" | "week" | "month" | "year";
+  sort?: ListingSort;
+  time?: ListingTimeframe;
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 30), 1), 100);
@@ -97,8 +99,8 @@ export async function listComponentsSupabase(args?: {
 
   const q = String(args?.q || "").trim();
   const category = (args?.category || "all") as ComponentCategory | "all";
-  const sort = args?.sort || "latest";
-  const time = args?.time || "all";
+  const sort = args?.sort ?? "latest";
+  const time = args?.time ?? "all";
   const timeCutoffIso = getTimeCutoffIso(time);
 
   let query = admin
@@ -163,24 +165,6 @@ export async function listComponentsSupabase(args?: {
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(toSummary);
   return { items, hasMore };
-}
-
-function getTimeCutoffIso(time: "all" | "trending" | "week" | "month" | "year") {
-  if (time === "all") return null;
-  const now = Date.now();
-  const oneHourMs = 60 * 60 * 1000;
-  switch (time) {
-    case "trending":
-      return new Date(now - 24 * oneHourMs).toISOString();
-    case "week":
-      return new Date(now - 7 * 24 * oneHourMs).toISOString();
-    case "month":
-      return new Date(now - 30 * 24 * oneHourMs).toISOString();
-    case "year":
-      return new Date(now - 365 * 24 * oneHourMs).toISOString();
-    default:
-      return null;
-  }
 }
 
 export async function getComponentBySlugSupabase(slug: string): Promise<ComponentDetail | null> {

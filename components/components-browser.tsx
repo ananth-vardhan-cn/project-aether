@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Icons } from "@/aether/components/ui/Icons";
+import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
@@ -33,26 +34,8 @@ const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
 ];
 
 const PAGE_SIZE = 30;
-type SortKey = "latest" | "views" | "downloads";
-type TimeKey = "all" | "trending" | "week" | "month" | "year";
-const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "latest", label: "Latest" },
-  { value: "views", label: "Most viewed" },
-  { value: "downloads", label: "Most downloaded" },
-];
-const TIME_OPTIONS: Array<{ value: TimeKey; label: string }> = [
-  { value: "all", label: "All time" },
-  { value: "trending", label: "24 hours" },
-  { value: "week", label: "Week" },
-  { value: "month", label: "Month" },
-  { value: "year", label: "Year" },
-];
-const TEMPLATE_ACCENTS = [
-  "bg-gradient-to-br from-[#2f20ff] via-[#3d27e8] to-[#1a1338]",
-  "bg-gradient-to-br from-[#2a1792] via-[#3421ab] to-[#17153d]",
-  "bg-gradient-to-br from-[#dce78f] via-[#cce46f] to-[#9eb94a]",
-  "bg-gradient-to-br from-[#1d2e57] via-[#24417a] to-[#19273f]",
-];
+type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
+type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
 export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
@@ -197,14 +180,14 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             <DropdownSelect
               value={sort}
               onChange={setSort}
-              options={SORT_OPTIONS}
+              options={BROWSER_SORT_OPTIONS}
               menuLabel="Sort"
               triggerClassName="h-10 min-w-[170px]"
             />
             <DropdownSelect
               value={time}
               onChange={setTime}
-              options={TIME_OPTIONS}
+              options={BROWSER_TIME_OPTIONS}
               menuLabel="Timeframe"
               triggerClassName="h-10 min-w-[170px]"
             />
@@ -217,50 +200,12 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
             >
               Publish
             </Button>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-border/80 bg-background p-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={useFramerStyleCards ? "default" : "ghost"}
-                  onClick={() => setUseFramerStyleCards(true)}
-                  aria-pressed={useFramerStyleCards}
-                >
-                  New style
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={useFramerStyleCards ? "ghost" : "default"}
-                  onClick={() => setUseFramerStyleCards(false)}
-                  aria-pressed={!useFramerStyleCards}
-                >
-                  Old style
-                </Button>
-              </div>
-              <div className="flex items-center gap-1 rounded-lg border border-border/80 bg-background p-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={!useAccentFrame ? "default" : "ghost"}
-                  onClick={() => setUseAccentFrame(false)}
-                  disabled={!useFramerStyleCards}
-                  aria-pressed={!useAccentFrame}
-                >
-                  Clean image
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={useAccentFrame ? "default" : "ghost"}
-                  onClick={() => setUseAccentFrame(true)}
-                  disabled={!useFramerStyleCards}
-                  aria-pressed={useAccentFrame}
-                >
-                  Accent frame
-                </Button>
-              </div>
-            </div>
+            <CardStyleToggle
+              useFramerStyleCards={useFramerStyleCards}
+              setUseFramerStyleCards={setUseFramerStyleCards}
+              useAccentFrame={useAccentFrame}
+              setUseAccentFrame={setUseAccentFrame}
+            />
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

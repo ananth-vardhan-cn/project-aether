@@ -8,6 +8,8 @@ import type {
   TemplateFileEntry,
   TemplateManifest,
 } from "@/lib/marketplace-types";
+import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
+import { getTimeCutoffIso } from "@/lib/listing-params";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
@@ -154,8 +156,8 @@ export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
-  sort?: "latest" | "views" | "downloads";
-  time?: "all" | "trending" | "week" | "month" | "year";
+  sort?: ListingSort;
+  time?: ListingTimeframe;
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
   const admin = getSupabaseAdminClient();
   const limit = Math.min(Math.max(Number(args?.limit || 24), 1), 100);
@@ -163,8 +165,8 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
-  const sort = args?.sort || "latest";
-  const time = args?.time || "all";
+  const sort = args?.sort ?? "latest";
+  const time = args?.time ?? "all";
   const timeCutoffIso = getTimeCutoffIso(time);
 
   const baseSelect =
@@ -257,24 +259,6 @@ export async function listMarketplaceTemplates(args?: {
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(toTemplateResponse);
   return { items, hasMore };
-}
-
-function getTimeCutoffIso(time: "all" | "trending" | "week" | "month" | "year") {
-  if (time === "all") return null;
-  const now = Date.now();
-  const oneHourMs = 60 * 60 * 1000;
-  switch (time) {
-    case "trending":
-      return new Date(now - 24 * oneHourMs).toISOString();
-    case "week":
-      return new Date(now - 7 * 24 * oneHourMs).toISOString();
-    case "month":
-      return new Date(now - 30 * 24 * oneHourMs).toISOString();
-    case "year":
-      return new Date(now - 365 * 24 * oneHourMs).toISOString();
-    default:
-      return null;
-  }
 }
 
 export async function getMarketplaceTemplateBySlug(slug: string): Promise<MarketplaceTemplate | null> {

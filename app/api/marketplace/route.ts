@@ -1,31 +1,19 @@
 import { NextResponse } from "next/server";
 
 import { listMarketplaceTemplates, createMarketplaceTemplateFromUpload } from "@/lib/marketplace-supabase";
+import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-const ALLOWED_TIMEFRAMES = ["all", "trending", "week", "month", "year"] as const;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
-  const sortRaw = String(url.searchParams.get("sort") ?? "latest").toLowerCase();
-  const sort = (["latest", "views", "downloads"].includes(sortRaw) ? sortRaw : "latest") as
-    | "latest"
-    | "views"
-    | "downloads";
-  const timeRaw = String(url.searchParams.get("time") ?? "all").toLowerCase();
-  const time = (ALLOWED_TIMEFRAMES.includes(timeRaw as (typeof ALLOWED_TIMEFRAMES)[number]) ? timeRaw : "all") as
-    | "all"
-    | "trending"
-    | "week"
-    | "month"
-    | "year";
-  const pageRaw = Number(url.searchParams.get("page") ?? "1");
-  const limitRaw = Number(url.searchParams.get("limit") ?? "24");
-  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
-  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 24;
+  const sort = parseListingSort(url.searchParams.get("sort"));
+  const time = parseListingTimeframe(url.searchParams.get("time"));
+  const page = parsePositiveInt(url.searchParams.get("page"), 1);
+  const limit = parsePositiveInt(url.searchParams.get("limit"), 24);
 
   const { items, hasMore } = await listMarketplaceTemplates({ q, page, limit, sort, time });
   return NextResponse.json(
