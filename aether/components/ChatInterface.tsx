@@ -55,6 +55,8 @@ interface ChatInterfaceProps {
     onApiKeysClick?: () => void;
     // Edit message
     onEditMessage?: (messageId: string, newContent: string) => void;
+    inputPlaceholder?: string;
+    quickPrompts?: string[];
 }
 
 const PLACEHOLDER_PROMPTS = [
@@ -94,6 +96,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
         configuredProviders = { gemini: true, anthropic: false, openai: false },
         onApiKeysClick,
         onEditMessage,
+        inputPlaceholder,
+        quickPrompts = [],
     } = props;
     const [input, setInput] = useState('');
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
@@ -208,7 +212,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
                                 value={input}
                                 onChange={setInput}
                                 onSend={(value, attachments) => handleSend(value, attachments)}
-                                placeholder={PLACEHOLDER_PROMPTS[placeholderIndex]}
+                                placeholder={inputPlaceholder || PLACEHOLDER_PROMPTS[placeholderIndex]}
                                 maxInputChars={MAX_INPUT_CHARS}
                                 maxContextChars={MAX_CONTEXT_CHARS}
                                 isLoading={isLoading}
@@ -791,11 +795,26 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
 
             {/* Input Area - Sticky at bottom */}
             <div className="sticky bottom-0 w-full p-4 pb-5 pt-6 mt-auto bg-background border-t border-border">
+                {quickPrompts.length > 0 ? (
+                    <div className="mb-3 flex flex-wrap gap-2">
+                        {quickPrompts.map((prompt) => (
+                            <button
+                                key={prompt}
+                                type="button"
+                                onClick={() => handleSend(prompt)}
+                                disabled={isLoading}
+                                className="h-7 rounded-full border border-border bg-card px-3 text-[11px] text-foreground hover:bg-muted disabled:opacity-50"
+                            >
+                                {prompt}
+                            </button>
+                        ))}
+                    </div>
+                ) : null}
                 <ChatInputBox
                     value={input}
                     onChange={setInput}
                     onSend={(value, attachments) => handleSend(value, attachments)}
-                    placeholder={PLACEHOLDER_PROMPTS[placeholderIndex]}
+                    placeholder={inputPlaceholder || PLACEHOLDER_PROMPTS[placeholderIndex]}
                     maxInputChars={MAX_INPUT_CHARS}
                     maxContextChars={MAX_CONTEXT_CHARS}
                     isLoading={isLoading}

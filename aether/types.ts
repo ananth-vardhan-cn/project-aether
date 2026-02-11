@@ -42,6 +42,7 @@ export interface File {
 
 export interface Project {
   id: string;
+  userId?: string;
   name: string;
   lastModified: number;
   files: File[];

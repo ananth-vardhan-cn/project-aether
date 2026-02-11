@@ -8,6 +8,10 @@ import { Button } from '@/components/ui/button';
 interface HeaderBarProps {
     currentProjectId: string | null;
     onHome?: () => void;
+    // Aura-like top options
+    currentPageLabel?: string;
+    onPagesClick?: () => void;
+    onCmsClick?: () => void;
     // Version history props
     showVersionHistory?: boolean;
     onVersionHistoryClick?: () => void;
@@ -21,6 +25,9 @@ interface HeaderBarProps {
 export const HeaderBar: React.FC<HeaderBarProps> = ({
     currentProjectId,
     onHome,
+    currentPageLabel = 'home',
+    onPagesClick,
+    onCmsClick,
     showVersionHistory = false,
     onVersionHistoryClick,
     onCloseVersionHistory,
@@ -76,37 +83,60 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             {/* Right: Projects + Version History */}
             <div className="flex items-center gap-0">
                 {currentProjectId && (
-                    <div className="inline-flex items-center gap-[2px] rounded-full border border-border bg-muted p-[3px] shadow-sm">
-                        <button
-                            type="button"
-                            onClick={onToggleProjects}
-                            className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1 ${
-                                showProjects
-                                    ? 'bg-background text-foreground shadow-sm'
-                                    : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
-                            }`}
-                            title="Projects"
-                        >
-                            <Icons.Layout size={14} />
-                            <span>Projects</span>
-                        </button>
-
-                        {onVersionHistoryClick ? (
+                    <>
+                        <div className="mr-2 inline-flex items-center gap-1">
                             <button
                                 type="button"
-                                onClick={showVersionHistory ? onCloseVersionHistory : onVersionHistoryClick}
-                                className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1 ${
-                                    showVersionHistory
+                                onClick={onPagesClick}
+                                className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-background/60 text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1"
+                                title={`Projects - ${currentPageLabel}`}
+                            >
+                                <span>{`Projects - ${currentPageLabel}`}</span>
+                                <Icons.ChevronDown size={12} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onCmsClick}
+                                className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-background/60 text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1"
+                                title="CMS"
+                            >
+                                <span>CMS</span>
+                                <Icons.ChevronDown size={12} />
+                            </button>
+                        </div>
+
+                        <div className="inline-flex items-center gap-[2px] rounded-full border border-border bg-muted p-[3px] shadow-sm">
+                            <button
+                                type="button"
+                                onClick={onToggleProjects}
+                                className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
+                                    showProjects
                                         ? 'bg-background text-foreground shadow-sm'
                                         : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
                                 }`}
-                                title={showVersionHistory ? 'Back to chat' : 'Version History'}
+                                title="Projects"
                             >
-                                <Icons.History size={14} />
-                                <span>History</span>
+                                <Icons.Layout size={14} />
+                                <span className="sr-only">Projects</span>
                             </button>
-                        ) : null}
-                    </div>
+
+                            {onVersionHistoryClick ? (
+                                <button
+                                    type="button"
+                                    onClick={showVersionHistory ? onCloseVersionHistory : onVersionHistoryClick}
+                                    className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
+                                        showVersionHistory
+                                            ? 'bg-background text-foreground shadow-sm'
+                                            : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                                    }`}
+                                    title={showVersionHistory ? 'Back to chat' : 'Version History'}
+                                >
+                                    <Icons.History size={14} />
+                                    <span className="sr-only">History</span>
+                                </button>
+                            ) : null}
+                        </div>
+                    </>
                 )}
 
             </div>

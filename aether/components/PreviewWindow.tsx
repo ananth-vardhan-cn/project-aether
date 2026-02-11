@@ -32,6 +32,12 @@ type ProjectVersion = import('../hooks/useProjectVersions').ProjectVersion;
 
 type PreviewMode = 'preview' | 'design' | 'code';
 type DeviceViewport = 'desktop' | 'tablet' | 'mobile';
+type PageTransitionSettings = {
+    type: string;
+    duration: string;
+    easing: string;
+    distance: string;
+};
 
 interface PreviewWindowProps {
     projectId?: string | null;
@@ -67,6 +73,10 @@ interface PreviewWindowProps {
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
     projects?: Project[];
+    activePageName?: string;
+    onActivePageChange?: (pageName: string) => void;
+    pageTransitions?: Record<string, PageTransitionSettings>;
+    runtimePageHtml?: string | null;
 }
 
 type SelectionPayload = {
@@ -164,6 +174,79 @@ function clampPreviewZoom(value: number) {
     return Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
 }
 
+type TransitionAxis = 'x' | 'y';
+type TransitionDirection = 1 | -1;
+type ResolvedTransitionType = {
+    base: 'instant' | 'fade' | 'slide' | 'scale' | 'wipe' | 'blur' | 'push';
+    axis: TransitionAxis;
+    direction: TransitionDirection;
+};
+
+function parseTransitionType(rawType: string): ResolvedTransitionType {
+    const normalized = String(rawType || '').trim().toLowerCase();
+    const isLeft = normalized.includes('left');
+    const isRight = normalized.includes('right');
+    const isUp = normalized.includes('up');
+    const axis: TransitionAxis = isLeft || isRight ? 'x' : 'y';
+    const direction: TransitionDirection = isLeft || isUp ? -1 : 1;
+
+    if (normalized.startsWith('slide')) return { base: 'slide', axis, direction };
+    if (normalized.startsWith('scale')) return { base: 'scale', axis, direction };
+    if (normalized.startsWith('wipe')) return { base: 'wipe', axis, direction };
+    if (normalized.startsWith('blur')) return { base: 'blur', axis, direction };
+    if (normalized.startsWith('push')) return { base: 'push', axis, direction };
+    if (normalized.startsWith('fade')) return { base: 'fade', axis: 'y', direction: 1 };
+    return { base: 'instant', axis: 'y', direction: 1 };
+}
+
+function parseNonNegativeInt(value: string, fallback: number) {
+    const parsed = Number.parseInt(String(value || '').trim(), 10);
+    if (!Number.isFinite(parsed) || Number.isNaN(parsed)) return fallback;
+    return Math.max(0, parsed);
+}
+
+function toCssEasing(easing: string) {
+    const normalized = String(easing || '').trim().toLowerCase();
+    if (normalized === 'ease in') return 'ease-in';
+    if (normalized === 'ease out') return 'ease-out';
+    if (normalized === 'linear') return 'linear';
+    return 'ease-in-out';
+}
+
+function getTransitionStartStyle(type: ResolvedTransitionType, distancePx: number): React.CSSProperties {
+    const offset = Math.max(0, distancePx) * type.direction;
+
+    if (type.base === 'instant') return {};
+    if (type.base === 'fade') return { opacity: 0 };
+    if (type.base === 'slide') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset}px)` }
+            : { opacity: 0, transform: `translateY(${offset}px)` };
+    }
+    if (type.base === 'scale') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset}px) scale(0.95)` }
+            : { opacity: 0, transform: `translateY(${offset}px) scale(0.95)` };
+    }
+    if (type.base === 'wipe') {
+        if (type.axis === 'x') {
+            return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' };
+        }
+        return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(100% 0 0 0)' : 'inset(0 0 100% 0)' };
+    }
+    if (type.base === 'blur') {
+        return type.axis === 'x'
+            ? { opacity: 0, filter: 'blur(12px)', transform: `translateX(${offset}px)` }
+            : { opacity: 0, filter: 'blur(12px)', transform: `translateY(${offset}px)` };
+    }
+    if (type.base === 'push') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset * 1.4}px)` }
+            : { opacity: 0, transform: `translateY(${offset * 1.4}px)` };
+    }
+    return {};
+}
+
 function buildFigmaImportScript(data: Record<string, unknown>) {
     const serialized = JSON.stringify(data);
     return `(() => {
@@ -221,6 +304,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     onSelectModel,
     configuredProviders,
     projects = [],
+    activePageName: controlledPageName,
+    onActivePageChange,
+    pageTransitions = {},
+    runtimePageHtml = null,
 }) => {
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const [selected, setSelected] = useState<SelectionPayload | null>(null);
@@ -234,6 +321,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const imageInputRef = useRef<HTMLInputElement | null>(null);
     const lastIframeHtmlRef = useRef<string>('');
     const [activePageName, setActivePageName] = useState<string>('');
+    const [pageTransitionPhase, setPageTransitionPhase] = useState<'idle' | 'enter-from' | 'enter-to'>('idle');
     const [frameHtml, setFrameHtml] = useState<string>('');
     const [frameNonce, setFrameNonce] = useState(0);
     const [showExportMenu, setShowExportMenu] = useState(false);
@@ -341,6 +429,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const [isResizingCodeSplit, setIsResizingCodeSplit] = useState(false);
     const [outerHtmlPayload, setOuterHtmlPayload] = useState<{ id: string; html: string } | null>(null);
     const [isOuterHtmlLoading, setIsOuterHtmlLoading] = useState(false);
+    const pageTransitionTimerRef = useRef<number | null>(null);
 
     const primaryHtmlFile = useMemo(() => findPrimaryHtml(files), [files]);
     const primaryHtmlName = primaryHtmlFile?.name || 'index.html';
@@ -491,6 +580,14 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [activePageName, htmlPages]);
 
     useEffect(() => {
+        if (!controlledPageName) return;
+        if (!htmlPages.includes(controlledPageName)) return;
+        if (activePageName === controlledPageName) return;
+        lastIframeHtmlRef.current = '';
+        setActivePageName(controlledPageName);
+    }, [activePageName, controlledPageName, htmlPages]);
+
+    useEffect(() => {
         setOuterHtmlPayload(null);
         setIsOuterHtmlLoading(false);
 
@@ -507,6 +604,82 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [activePageName, htmlPages]);
 
     const currentPageName = activePageName || primaryHtmlName || 'index.html';
+    useEffect(() => {
+        if (!onActivePageChange) return;
+        onActivePageChange(currentPageName);
+    }, [currentPageName, onActivePageChange]);
+    const currentPageTransition = pageTransitions[currentPageName] || {
+        type: 'Instant',
+        duration: '300',
+        easing: 'Ease In Out',
+        distance: '12',
+    };
+    const resolvedTransitionType = useMemo(
+        () => parseTransitionType(currentPageTransition.type),
+        [currentPageTransition.type]
+    );
+    const transitionDurationMs = useMemo(
+        () => parseNonNegativeInt(currentPageTransition.duration, 300),
+        [currentPageTransition.duration]
+    );
+    const transitionDistancePx = useMemo(
+        () => parseNonNegativeInt(currentPageTransition.distance, 12),
+        [currentPageTransition.distance]
+    );
+    const transitionEasingCss = useMemo(
+        () => toCssEasing(currentPageTransition.easing),
+        [currentPageTransition.easing]
+    );
+    const pageTransitionWrapperStyle = useMemo(() => {
+        const duration = transitionDurationMs;
+        const baseStart = getTransitionStartStyle(resolvedTransitionType, transitionDistancePx);
+        const shouldAnimate = resolvedTransitionType.base !== 'instant' && pageTransitionPhase !== 'idle' && duration > 0;
+        const style: React.CSSProperties = {
+            width: '100%',
+            height: '100%',
+            willChange: shouldAnimate ? 'opacity, transform, filter, clip-path' : undefined,
+        };
+        if (pageTransitionPhase === 'enter-from') {
+            Object.assign(style, baseStart);
+        } else if (pageTransitionPhase === 'enter-to') {
+            style.opacity = 1;
+            style.transform = 'translateX(0) translateY(0) scale(1)';
+            style.filter = 'blur(0)';
+            style.clipPath = 'inset(0 0 0 0)';
+            style.transition = `opacity ${duration}ms ${transitionEasingCss}, transform ${duration}ms ${transitionEasingCss}, filter ${duration}ms ${transitionEasingCss}, clip-path ${duration}ms ${transitionEasingCss}`;
+        }
+        return style;
+    }, [pageTransitionPhase, resolvedTransitionType, transitionDistancePx, transitionDurationMs, transitionEasingCss]);
+
+    useEffect(() => {
+        if (pageTransitionTimerRef.current != null) {
+            window.clearTimeout(pageTransitionTimerRef.current);
+            pageTransitionTimerRef.current = null;
+        }
+
+        if (resolvedTransitionType.base === 'instant' || transitionDurationMs <= 0) {
+            setPageTransitionPhase('idle');
+            return;
+        }
+
+        setPageTransitionPhase('enter-from');
+        const frameId = window.requestAnimationFrame(() => {
+            setPageTransitionPhase('enter-to');
+        });
+        pageTransitionTimerRef.current = window.setTimeout(() => {
+            setPageTransitionPhase('idle');
+            pageTransitionTimerRef.current = null;
+        }, transitionDurationMs + 34);
+
+        return () => {
+            window.cancelAnimationFrame(frameId);
+            if (pageTransitionTimerRef.current != null) {
+                window.clearTimeout(pageTransitionTimerRef.current);
+                pageTransitionTimerRef.current = null;
+            }
+        };
+    }, [currentPageName, projectId, resolvedTransitionType.base, transitionDurationMs]);
+
     const iframeKey = useMemo(() => {
         return `${projectId ?? 'project'}:${currentPageName}:${viewMode}:${frameNonce}`;
     }, [currentPageName, frameNonce, projectId, viewMode]);
@@ -529,10 +702,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [currentPageName, normalizedFiles]);
 
     useEffect(() => {
-        const nextHtml = currentPageHtml || previewCode || '';
+        const nextHtml = runtimePageHtml || currentPageHtml || previewCode || '';
         if (isDesignView && nextHtml === lastIframeHtmlRef.current) return;
         setFrameHtml(nextHtml);
-    }, [currentPageHtml, isDesignView, previewCode, projectId]);
+    }, [currentPageHtml, isDesignView, previewCode, projectId, runtimePageHtml]);
 
     useEffect(() => {
         setFrameNonce((prev) => prev + 1);
@@ -2848,15 +3021,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             </div> 
  
                             <div ref={setCodePreviewViewportEl} className="flex-1 min-h-0 bg-[#0c1216] overflow-hidden"> 
-                                <iframe 
-                                    key={iframeKey}
-                                    ref={iframeRef} 
-                                    srcDoc={srcDoc} 
-                                    sandbox="allow-scripts allow-forms allow-modals" 
-                                    style={previewZoomStyle}
-                                    className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                    title="Preview"
-                                />
+                                <div style={pageTransitionWrapperStyle}>
+                                    <iframe 
+                                        key={iframeKey}
+                                        ref={iframeRef} 
+                                        srcDoc={srcDoc} 
+                                        sandbox="allow-scripts allow-forms allow-modals" 
+                                        style={previewZoomStyle}
+                                        className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                        title="Preview"
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -2891,15 +3066,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 </>
                             ) : null}
                             {deviceViewport === 'desktop' ? (
-                                <iframe
-                                    key={iframeKey}
-                                    ref={iframeRef}
-                                    srcDoc={srcDoc}
-                                    sandbox="allow-scripts allow-forms allow-modals"
-                                    style={previewZoomStyle}
-                                    className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                    title="Preview"
-                                />
+                                <div style={pageTransitionWrapperStyle} className="h-full w-full">
+                                    <iframe
+                                        key={iframeKey}
+                                        ref={iframeRef}
+                                        srcDoc={srcDoc}
+                                        sandbox="allow-scripts allow-forms allow-modals"
+                                        style={previewZoomStyle}
+                                        className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                        title="Preview"
+                                    />
+                                </div>
                             ) : (
                                 <div className="absolute inset-0 bg-background flex items-center justify-center">
                                     <div
@@ -2911,15 +3088,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                             transformOrigin: 'center',
                                         }}
                                     >
-                                        <iframe
-                                            key={iframeKey}
-                                            ref={iframeRef}
-                                            srcDoc={srcDoc}
-                                            sandbox="allow-scripts allow-forms allow-modals"
-                                            style={previewZoomStyle}
-                                            className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                            title="Preview"
-                                        />
+                                        <div style={pageTransitionWrapperStyle} className="h-full w-full">
+                                            <iframe
+                                                key={iframeKey}
+                                                ref={iframeRef}
+                                                srcDoc={srcDoc}
+                                                sandbox="allow-scripts allow-forms allow-modals"
+                                                style={previewZoomStyle}
+                                                className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                                title="Preview"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             )}

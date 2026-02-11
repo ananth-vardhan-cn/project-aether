@@ -5,6 +5,7 @@ import { useProjects } from './useProjects';
 
 type UseProjectStoreArgs = {
     userId: string | undefined;
+    userEmail?: string | null;
     isAuthenticated: boolean;
 };
 
@@ -15,14 +16,15 @@ type UseProjectStoreReturn = {
     createProject: (project: Partial<Project>) => Promise<Project>;
     updateProject: (id: string, updates: Partial<Project>) => Promise<void>;
     deleteProject: (id: string) => Promise<void>;
+    refreshProjects: () => Promise<void>;
     shareProject: (id: string) => Promise<string>;
     unshareProject: (id: string) => Promise<void>;
     pinProject: (id: string) => Promise<void>;
     unpinProject: (id: string) => Promise<void>;
 };
 
-export function useProjectStore({ userId, isAuthenticated }: UseProjectStoreArgs): UseProjectStoreReturn {
-    const cloud = useProjects(userId);
+export function useProjectStore({ userId, userEmail, isAuthenticated }: UseProjectStoreArgs): UseProjectStoreReturn {
+    const cloud = useProjects(userId, userEmail);
     const local = useLocalProjects(!isAuthenticated);
 
     const active = useMemo(() => (isAuthenticated ? cloud : local), [cloud, isAuthenticated, local]);
@@ -64,6 +66,7 @@ export function useProjectStore({ userId, isAuthenticated }: UseProjectStoreArgs
         createProject,
         updateProject,
         deleteProject,
+        refreshProjects: active.refreshProjects,
         shareProject,
         unshareProject,
         pinProject,
