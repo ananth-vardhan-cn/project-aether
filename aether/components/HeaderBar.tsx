@@ -45,7 +45,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
     return (
         <div
-            className={`h-12 flex items-center justify-between px-3 shrink-0 transition-all z-50 ${
+            className={`h-11 flex items-center justify-between px-3 shrink-0 transition-all z-50 ${
                 transparent
                     ? 'bg-transparent border-transparent absolute top-0 left-0 right-0'
                     : 'bg-background/80 supports-[backdrop-filter]:bg-background/60 border-b backdrop-blur'
@@ -105,18 +105,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                             </button>
                         </div>
 
-                        <div className="inline-flex items-center gap-[2px] rounded-full border border-border bg-muted p-[3px] shadow-sm">
+                        <div className="inline-flex items-center gap-[1px] rounded-full border border-border bg-muted p-[2px] shadow-sm">
                             <button
                                 type="button"
                                 onClick={onToggleProjects}
-                                className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
+                                className={`px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
                                     showProjects
                                         ? 'bg-background text-foreground shadow-sm'
                                         : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
                                 }`}
                                 title="Projects"
                             >
-                                <Icons.Layout size={14} />
+                                <Icons.Layout size={12} />
                                 <span className="sr-only">Projects</span>
                             </button>
 
@@ -124,14 +124,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                                 <button
                                     type="button"
                                     onClick={showVersionHistory ? onCloseVersionHistory : onVersionHistoryClick}
-                                    className={`px-2 py-[4px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
+                                    className={`px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center justify-center ${
                                         showVersionHistory
                                             ? 'bg-background text-foreground shadow-sm'
                                             : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
                                     }`}
                                     title={showVersionHistory ? 'Back to chat' : 'Version History'}
                                 >
-                                    <Icons.History size={14} />
+                                    <Icons.History size={12} />
                                     <span className="sr-only">History</span>
                                 </button>
                             ) : null}

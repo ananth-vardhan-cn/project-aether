@@ -1,13 +1,36 @@
+export type TemplatePageMeta = {
+  name: string;
+  slug: string;
+};
+
+export type TemplateDetailSnapshot = {
+  summary: string;
+  keyFeatures: string[];
+  useCase: string;
+  creatorNote: string;
+  tags: string[];
+  pages: TemplatePageMeta[];
+};
+
 export type MarketplaceTemplate = {
   id: string;
+  createdBy?: string;
   slug: string;
   name: string;
   description?: string;
+  richDescription?: string;
   author?: string;
   authorAvatarUrl?: string;
   premium?: boolean;
   priceCents?: number | null;
   purchaseUrl?: string | null;
+  isPrivate?: boolean;
+  includeWatermark?: boolean;
+  shareSourceCode?: boolean;
+  publishSlug?: string | null;
+  seoPageSlug?: string | null;
+  detailSnapshot?: TemplateDetailSnapshot;
+  pages?: TemplatePageMeta[];
   viewsCount?: number;
   downloadsCount?: number;
   createdAt: string;

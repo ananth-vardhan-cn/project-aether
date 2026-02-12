@@ -22,9 +22,10 @@ import { type CmsFieldType, useCmsCollectionDetails } from './hooks/useCmsCollec
 import { type CmsInviteRole, useCmsInvites } from './hooks/useCmsInvites';
 import { useProjectPages } from './hooks/useProjectPages';
 import { useProjectStore } from './hooks/useProjectStore';
-import { pickPreferredCmsItem, renderCmsDynamicPage } from './lib/cmsRuntime';
+import { pickCmsItemBySlug, pickPreferredCmsItem, renderCmsDynamicPage } from './lib/cmsRuntime';
+import { isAdminEmailClient } from '@/lib/admin-access';
 import { getPreviewHtml, removeFile, setFileContent } from './lib/siteFiles';
-import { deleteProjectPageBySlug, fileNameToPageSlug, pageSlugToFileName, PROJECT_PAGE_LIMIT, upsertDynamicProjectPage, upsertProjectPagesFromFiles } from './lib/projectPagesSync';
+import { deleteProjectPageBySlug, fileNameToPageSlug, FREE_PROJECT_PAGE_LIMIT, pageSlugToFileName, PROJECT_PAGE_LIMIT, resolveProjectPageLimit, upsertDynamicProjectPage, upsertProjectPagesFromFiles } from './lib/projectPagesSync';
 import { getPromptLimits, sanitizePrompt } from './lib/sanitize';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -548,6 +549,7 @@ export default function App() {
     const [selectedDynamicCollectionId, setSelectedDynamicCollectionId] = useState('');
     const [selectedPageName, setSelectedPageName] = useState('index.html');
     const [headerMenuError, setHeaderMenuError] = useState<string | null>(null);
+    const [projectPageLimit, setProjectPageLimit] = useState<number>(PROJECT_PAGE_LIMIT);
     const [showCmsImportModal, setShowCmsImportModal] = useState(false);
     const [cmsImportSource, setCmsImportSource] = useState<CmsImportSource>('google_sheets');
     const [cmsImportLink, setCmsImportLink] = useState('');
@@ -620,6 +622,10 @@ export default function App() {
         () => user?.email?.split('@')[0] || 'Owner',
         [user?.email]
     );
+    const canAdminUploadContent = useMemo(
+        () => isAdminEmailClient(user?.email),
+        [user?.email]
+    );
     const canPreviewCmsImport = useMemo(() => {
         const hasData = String(cmsImportData || '').trim().length > 0;
         const hasLink = String(cmsImportLink || '').trim().length > 0;
@@ -670,6 +676,46 @@ export default function App() {
         const project = projects.find((entry) => entry.id === currentProjectId);
         return project?.userId || null;
     }, [currentProjectId, projects]);
+    const pageLimitProfileUserId = useMemo(
+        () => String(currentProjectOwnerId || user?.id || '').trim() || null,
+        [currentProjectOwnerId, user?.id]
+    );
+    useEffect(() => {
+        if (!isSupabaseConfigured) {
+            setProjectPageLimit(PROJECT_PAGE_LIMIT);
+            return;
+        }
+        if (!pageLimitProfileUserId) {
+            setProjectPageLimit(PROJECT_PAGE_LIMIT);
+            return;
+        }
+
+        let cancelled = false;
+        const loadProjectPageLimit = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('profiles')
+                    .select('subscription_tier,subscription_status')
+                    .eq('id', pageLimitProfileUserId)
+                    .maybeSingle();
+                if (error) throw error;
+
+                const record = (data || {}) as Record<string, unknown>;
+                const nextLimit = resolveProjectPageLimit(
+                    record['subscription_tier'],
+                    record['subscription_status']
+                );
+                if (!cancelled) setProjectPageLimit(nextLimit);
+            } catch {
+                if (!cancelled) setProjectPageLimit(FREE_PROJECT_PAGE_LIMIT);
+            }
+        };
+
+        void loadProjectPageLimit();
+        return () => {
+            cancelled = true;
+        };
+    }, [pageLimitProfileUserId]);
     const cmsAccessRole = useMemo<'owner' | CmsInviteRole | null>(() => {
         if (!currentProjectId || !user?.id) return null;
         if (currentProjectOwnerId && currentProjectOwnerId === user.id) return 'owner';
@@ -817,10 +863,30 @@ export default function App() {
         () => dynamicSeoFields.map((field) => ({ value: field.slug, label: `${field.name} (${field.slug})` })),
         [dynamicSeoFields]
     );
-    const dynamicPreviewItem = useMemo(
-        () => pickPreferredCmsItem(dynamicSeoItems),
-        [dynamicSeoItems]
-    );
+    const dynamicItemSlugOptions = useMemo(() => {
+        const seen = new Set<string>();
+        return dynamicSeoItems
+            .map((item) => {
+                const slug = slugifyItemValue(String(item.data?.slug || ''));
+                if (!slug || seen.has(slug)) return null;
+                seen.add(slug);
+                const title = String(item.data?.title || '').trim();
+                const status = item.isPublished ? 'Published' : 'Draft';
+                return {
+                    value: slug,
+                    label: title ? `${slug} (${title}, ${status})` : `${slug} (${status})`,
+                };
+            })
+            .filter((option): option is { value: string; label: string } => Boolean(option));
+    }, [dynamicSeoItems]);
+    const dynamicPreviewItem = useMemo(() => {
+        if (!selectedProjectPage?.isDynamicPage) return null;
+        const preferredItemSlug = String(selectedProjectPage.cmsItemSlug || selectedProjectPage.pageSlug || '').trim();
+        return pickCmsItemBySlug(dynamicSeoItems, preferredItemSlug, {
+            allowDraftFallback: true,
+            publishedOnly: false,
+        }) || pickPreferredCmsItem(dynamicSeoItems);
+    }, [dynamicSeoItems, selectedProjectPage?.cmsItemSlug, selectedProjectPage?.isDynamicPage, selectedProjectPage?.pageSlug]);
     const selectedPageTemplateHtml = useMemo(() => {
         const fromDraft = (visibleFiles || []).find((file) => file.name === selectedPageName)?.content;
         if (fromDraft) return fromDraft;
@@ -1154,8 +1220,8 @@ export default function App() {
             setHeaderMenuError('Enter a page name.');
             return;
         }
-        if (htmlPageFiles.length >= PROJECT_PAGE_LIMIT) {
-            setHeaderMenuError(`Page limit reached (${PROJECT_PAGE_LIMIT}).`);
+        if (htmlPageFiles.length >= projectPageLimit) {
+            setHeaderMenuError(`Page limit reached (${projectPageLimit}).`);
             return;
         }
 
@@ -1198,7 +1264,7 @@ export default function App() {
             const message = err instanceof Error ? err.message : 'Failed to create page.';
             setHeaderMenuError(message);
         }
-    }, [currentProject, currentProjectId, htmlPageFiles, newPageName, persistProjectFiles, previewingVersion, refreshProjectPages, updateProject, visibleFiles]);
+    }, [currentProject, currentProjectId, htmlPageFiles, newPageName, persistProjectFiles, previewingVersion, projectPageLimit, refreshProjectPages, updateProject, visibleFiles]);
 
     const handleStartRenamePage = useCallback((fileName: string) => {
         const normalized = String(fileName || '').trim();
@@ -1319,8 +1385,8 @@ export default function App() {
             setHeaderMenuError('Return to latest version before editing pages.');
             return;
         }
-        if (htmlPageFiles.length >= PROJECT_PAGE_LIMIT) {
-            setHeaderMenuError(`Page limit reached (${PROJECT_PAGE_LIMIT}).`);
+        if (htmlPageFiles.length >= projectPageLimit) {
+            setHeaderMenuError(`Page limit reached (${projectPageLimit}).`);
             return;
         }
 
@@ -1334,10 +1400,11 @@ export default function App() {
         const requestedName = String(options?.pageName || '').trim() || `${collection.name} Template`;
         const requestedSlug = fileNameToPageSlug(requestedName.endsWith('.html') ? requestedName : `${requestedName}.html`);
         const existingSlugs = new Set(htmlPageFiles.map((name) => fileNameToPageSlug(name)));
-        let uniqueSlug = requestedSlug || collection.slug || 'dynamic-page';
+        const baseSlug = fileNameToPageSlug(collection.slug || requestedSlug || 'dynamic-page');
+        let uniqueSlug = baseSlug;
         let suffix = 2;
         while (existingSlugs.has(uniqueSlug)) {
-            uniqueSlug = `${requestedSlug}-${suffix}`;
+            uniqueSlug = `${baseSlug}-${suffix}`;
             suffix += 1;
         }
 
@@ -1374,6 +1441,7 @@ export default function App() {
         htmlPageFiles,
         persistProjectFiles,
         previewingVersion,
+        projectPageLimit,
         refreshProjectPages,
         selectedDynamicCollectionId,
         visibleFiles,
@@ -1846,6 +1914,9 @@ export default function App() {
             setShowAuthModal(true);
             throw new Error('Sign in to upload images.');
         }
+        if (!canAdminUploadContent) {
+            throw new Error('Only admin accounts can upload images right now.');
+        }
         if (!isSupabaseConfigured) {
             throw new Error('Supabase is not configured.');
         }
@@ -1876,7 +1947,7 @@ export default function App() {
         }
 
         return publicUrl;
-    }, [user]);
+    }, [canAdminUploadContent, user]);
 
     const fetchCmsImportDataFromLink = useCallback(async () => {
         const link = String(cmsImportLink || '').trim();
@@ -2287,11 +2358,32 @@ export default function App() {
                     binding === 'seoCmsImageField'
                         ? (value || null)
                         : selectedProjectPage.seoCmsImageField,
+                cmsItemSlug: selectedProjectPage.cmsItemSlug,
             };
             await updatePageSeoBindings(selectedProjectPage.id, payload);
             setHeaderMenuError(null);
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to update SEO binding.';
+            setHeaderMenuError(message);
+        } finally {
+            setIsSavingSeoBindings(false);
+        }
+    }, [selectedProjectPage, updatePageSeoBindings]);
+
+    const handleUpdateDynamicItemSlug = useCallback(async (value: string) => {
+        if (!selectedProjectPage) return;
+        setIsSavingSeoBindings(true);
+        try {
+            await updatePageSeoBindings(selectedProjectPage.id, {
+                seoCmsTitleField: selectedProjectPage.seoCmsTitleField,
+                seoCmsDescriptionField: selectedProjectPage.seoCmsDescriptionField,
+                seoCmsKeywordsField: selectedProjectPage.seoCmsKeywordsField,
+                seoCmsImageField: selectedProjectPage.seoCmsImageField,
+                cmsItemSlug: value || null,
+            });
+            setHeaderMenuError(null);
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Failed to update dynamic item slug.';
             setHeaderMenuError(message);
         } finally {
             setIsSavingSeoBindings(false);
@@ -2966,9 +3058,13 @@ ${requestBody}
                 <PublishPanel
                     isOpen={showPublishPanel}
                     onClose={() => setShowPublishPanel(false)}
+                    projectId={currentProject.id}
                     defaultName={currentProject.name}
                     defaultAuthor={user?.email?.split('@')[0] || 'You'}
+                    defaultPageSlug={selectedPageSlug || 'home'}
+                    projectPages={projectPages.map((page) => ({ pageSlug: page.pageSlug, name: page.name }))}
                     files={previewingVersion?.files || currentProject.files || []}
+                    canPublish={Boolean(user?.id)}
                 />
             )}
 
@@ -2976,7 +3072,7 @@ ${requestBody}
                 isOpen={Boolean(cmsImagePickerTarget)}
                 anchorRect={cmsImagePickerAnchor}
                 onClose={closeCmsImagePicker}
-                canUpload={Boolean(user?.id)}
+                canUpload={Boolean(user?.id && canAdminUploadContent)}
                 onRequestSignIn={() => setShowAuthModal(true)}
                 onUploadFile={uploadCmsLibraryImageToSupabase}
                 onSelectImage={({ url }) => handleSelectCmsItemImage(url)}
@@ -3544,7 +3640,7 @@ ${requestBody}
                                             <div className="mt-2 px-1 text-[11px] text-muted-foreground">
                                                 {projectPagesLoading
                                                     ? 'Syncing pages...'
-                                                    : `${projectPages.length}/${PROJECT_PAGE_LIMIT} pages`}
+                                                    : `${projectPages.length}/${projectPageLimit} pages`}
                                             </div>
                                             {selectedPageSlug !== 'home' ? (
                                                 <div className="mt-3 rounded-xl border border-border bg-background px-2 py-2">
@@ -3628,6 +3724,20 @@ ${requestBody}
                                                     </div>
                                                     <div className="space-y-2">
                                                         <label className="block text-[11px] text-muted-foreground">
+                                                            Item Slug
+                                                            <select
+                                                                value={selectedProjectPage.cmsItemSlug || ''}
+                                                                onChange={(event) => void handleUpdateDynamicItemSlug(event.target.value)}
+                                                                disabled={isSavingSeoBindings}
+                                                                className="mt-1 h-8 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground outline-none"
+                                                            >
+                                                                <option value="">Auto (match page slug)</option>
+                                                                {dynamicItemSlugOptions.map((option) => (
+                                                                    <option key={`item-${option.value}`} value={option.value}>{option.label}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="block text-[11px] text-muted-foreground">
                                                             Title Field
                                                             <select
                                                                 value={selectedProjectPage.seoCmsTitleField || ''}
@@ -3685,7 +3795,7 @@ ${requestBody}
                                                         </label>
                                                     </div>
                                                     <div className="mt-2 text-[11px] text-muted-foreground">
-                                                        {isSavingSeoBindings ? 'Saving SEO bindings...' : 'Bindings are used for dynamic page metadata.'}
+                                                        {isSavingSeoBindings ? 'Saving dynamic settings...' : 'Item slug and bindings drive dynamic page metadata and rendering.'}
                                                     </div>
                                                 </div>
                                             ) : null}
@@ -4640,7 +4750,7 @@ ${requestBody}
                                 onPreviewError={handleCaptureError}
                                 onShareClick={() => setShowShareModal(true)}
                                 onPublishClick={() => setShowPublishPanel(true)}
-                                canPublish={Boolean((previewingVersion?.files || currentProject?.files || []).length)}
+                                canPublish={Boolean(user?.id) && Boolean((previewingVersion?.files || currentProject?.files || []).length)}
                                 isPublic={currentProject?.isPublic}
                                 previewingVersion={previewingVersion}
                                 onSendPrompt={handleSendMessage}

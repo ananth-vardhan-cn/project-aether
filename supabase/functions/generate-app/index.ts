@@ -123,16 +123,35 @@ For 3D: Use @react-three/fiber and @react-three/drei.
 7. Use consistent color scheme and typography throughout
 `;
 
+const SEO_SYSTEM_INSTRUCTION = `
+You generate concise, accurate SEO metadata for a single web page.
+
+Output JSON only with this exact shape:
+{
+  "title": "string",
+  "keywords": ["string", "string", "..."],
+  "description": "string"
+}
+
+Rules:
+- Title: 40-65 chars, clear and specific to page intent.
+- Keywords: 6-12 highly relevant phrases, no duplicates, no filler.
+- Description: 120-160 chars, specific, conversion-oriented, no keyword stuffing.
+- Use the provided project/page context; avoid generic placeholders.
+- Do not include markdown, prose, or code fences.
+`;
+
 type AIProvider = 'gemini' | 'anthropic' | 'openai';
 
 interface RequestBody {
   prompt: string;
-  currentFiles: Array<{ name: string; content: string; type: string }>;
+  currentFiles?: Array<{ name: string; content: string; type: string }>;
   sessionId?: string;
   provider: AIProvider;
   modelId: string;
   dryRun?: boolean;
   attachments?: ChatAttachment[];
+  taskType?: 'app_generation' | 'seo_suggestions';
 }
 
 type ChatAttachment = {
@@ -422,12 +441,13 @@ serve(async (req) => {
     // Parse request body
     const {
       prompt,
-      currentFiles,
+      currentFiles = [],
       sessionId,
       provider = 'gemini',
       modelId = 'gemini-3-flash-preview',
       dryRun = false,
       attachments = [],
+      taskType = 'app_generation',
     } = await req.json() as RequestBody;
 
     if (!prompt) {
@@ -543,6 +563,37 @@ serve(async (req) => {
       }
     }
     // ========== END SANITIZATION ==========
+
+    if (taskType === 'seo_suggestions') {
+      let fullText = '';
+      let totalTokens = 0;
+      const handleSeoChunk = (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
+        fullText += chunkText;
+        if (usageMetadata?.candidatesTokenCount) {
+          totalTokens = usageMetadata.candidatesTokenCount;
+        }
+      };
+
+      switch (provider) {
+        case 'gemini': {
+          const contents = sanitizedPrompt;
+          await generateWithGemini(apiKey, modelId, contents, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
+          break;
+        }
+        case 'anthropic':
+          await generateWithClaude(apiKey, modelId, sanitizedPrompt, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
+          break;
+        case 'openai':
+          await generateWithOpenAI(apiKey, modelId, sanitizedPrompt, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
+          break;
+      }
+
+      const seo = parseSeoSuggestionsResponse(fullText);
+      return new Response(
+        JSON.stringify({ seo, tokenCount: totalTokens }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // Track existing files for create vs update
     const existingFileNames = new Set(currentFiles?.map(f => f.name) || []);
@@ -773,4 +824,63 @@ function parseXmlResponse(text: string) {
   }
 
   return project;
+}
+
+function parseSeoSuggestionsResponse(text: string) {
+  const fallback = {
+    title: '',
+    keywords: '',
+    description: '',
+  };
+
+  const normalize = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const normalizeKeywords = (value: unknown) => {
+    if (Array.isArray(value)) {
+      const arr = value
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean);
+      return Array.from(new Set(arr)).join(', ');
+    }
+    if (typeof value === 'string') {
+      const arr = value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      return Array.from(new Set(arr)).join(', ');
+    }
+    return '';
+  };
+
+  const parseCandidate = (candidate: unknown) => {
+    if (!candidate || typeof candidate !== 'object') return null;
+    const row = candidate as Record<string, unknown>;
+    const title = normalize(row.title);
+    const keywords = normalizeKeywords(row.keywords);
+    const description = normalize(row.description);
+    if (!title && !keywords && !description) return null;
+    return {
+      title,
+      keywords,
+      description,
+    };
+  };
+
+  try {
+    const direct = parseCandidate(JSON.parse(text));
+    if (direct) return direct;
+  } catch {
+    // fallback parse below
+  }
+
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = parseCandidate(JSON.parse(jsonMatch[0]));
+      if (parsed) return parsed;
+    } catch {
+      // keep fallback
+    }
+  }
+
+  return fallback;
 }

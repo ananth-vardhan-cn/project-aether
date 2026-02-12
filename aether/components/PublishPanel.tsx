@@ -6,16 +6,34 @@ import { inlineProjectAssetsForSrcDoc } from '../lib/previewPipeline';
 
 /* eslint-disable @next/next/no-img-element */
 
-type PublishPanelProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    defaultName: string;
-    defaultAuthor: string;
-    files: ProjectFile[];
+type PublishTab = 'general' | 'seo';
+
+type SeoEntry = {
+    title: string;
+    keywords: string;
+    description: string;
+    faviconPath?: string;
 };
 
 type PublishResult = {
     slug: string;
+};
+
+type ProjectPageOption = {
+    pageSlug: string;
+    name: string;
+};
+
+type PublishPanelProps = {
+    isOpen: boolean;
+    onClose: () => void;
+    projectId: string;
+    defaultName: string;
+    defaultAuthor: string;
+    defaultPageSlug: string;
+    projectPages: ProjectPageOption[];
+    files: ProjectFile[];
+    canPublish: boolean;
 };
 
 const INLINE_ORIG_HREF_ATTR = 'data-aether-inline-orig-href';
@@ -29,7 +47,6 @@ const PUBLISH_INLINE_CONFIG = {
     inlineOrigHrefAttr: INLINE_ORIG_HREF_ATTR,
     inlineOrigSrcAttr: INLINE_ORIG_SRC_ATTR,
 } as const;
-
 
 async function getFreshAccessToken() {
     if (!isSupabaseConfigured) return null;
@@ -46,6 +63,14 @@ async function getFreshAccessToken() {
     }
 
     return session.access_token;
+}
+
+function slugify(value: string) {
+    return String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
 }
 
 function normalizeProjectFiles(files: ProjectFile[]) {
@@ -79,15 +104,6 @@ function stripInlineMetadata(html: string) {
     return '<!doctype html>\n' + doc.documentElement.outerHTML;
 }
 
-async function getImageDimensions(url: string) {
-    return new Promise<{ width: number; height: number }>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-        img.onerror = () => reject(new Error('Failed to load captured image.'));
-        img.src = url;
-    });
-}
-
 function buildPublishHtmlPayload(files: ProjectFile[], title: string) {
     const normalizedFiles = normalizeProjectFiles(files);
     const entry = pickEntryHtmlFile(normalizedFiles);
@@ -104,72 +120,143 @@ function buildPublishHtmlPayload(files: ProjectFile[], title: string) {
 export function PublishPanel({
     isOpen,
     onClose,
+    projectId,
     defaultName,
     defaultAuthor,
+    defaultPageSlug,
+    projectPages,
     files,
+    canPublish,
 }: PublishPanelProps) {
-    const [name, setName] = useState(defaultName);
+    const [activeTab, setActiveTab] = useState<PublishTab>('general');
+    const [publishSlug, setPublishSlug] = useState(slugify(defaultName) || 'my-project');
+    const [pageSlug, setPageSlug] = useState(defaultPageSlug || 'home');
+    const [title, setTitle] = useState(defaultName);
     const [author, setAuthor] = useState(defaultAuthor);
-    const [description, setDescription] = useState('');
+    const [seoByPage, setSeoByPage] = useState<Record<string, SeoEntry>>({});
+    const [isPrivate, setIsPrivate] = useState(false);
+    const [includeWatermark, setIncludeWatermark] = useState(true);
+    const [shareSourceCode, setShareSourceCode] = useState(true);
+    const [canUsePrivate, setCanUsePrivate] = useState(false);
     const [cover, setCover] = useState<File | null>(null);
-    const [screenshots, setScreenshots] = useState<File[]>([]);
+    const [existingCoverUrl, setExistingCoverUrl] = useState<string | null>(null);
+    const [faviconFile, setFaviconFile] = useState<File | null>(null);
+    const [slugCheckState, setSlugCheckState] = useState<'idle' | 'checking' | 'available' | 'taken' | 'error'>('idle');
+    const [slugCheckMessage, setSlugCheckMessage] = useState('');
+    const [isLoadingSettings, setIsLoadingSettings] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<PublishResult | null>(null);
-    const [coverMeta, setCoverMeta] = useState<{ sizeKb: number; width: number; height: number } | null>(null);
-
-    const coverUrl = useMemo(() => {
-        if (!cover) return null;
-        return URL.createObjectURL(cover);
-    }, [cover]);
 
     const panelRef = useRef<HTMLDivElement>(null);
+    const wasOpenRef = useRef(false);
+    const coverObjectUrl = useMemo(() => (cover ? URL.createObjectURL(cover) : null), [cover]);
+
+    const pageOptions = useMemo(() => {
+        const seen = new Set<string>();
+        const options: ProjectPageOption[] = [];
+        projectPages.forEach((page) => {
+            const slug = slugify(page.pageSlug || page.name || '');
+            if (!slug || seen.has(slug)) return;
+            seen.add(slug);
+            options.push({
+                pageSlug: slug,
+                name: page.name || page.pageSlug || slug,
+            });
+        });
+        if (!options.length) {
+            options.push({ pageSlug: slugify(defaultPageSlug || 'home') || 'home', name: 'Home' });
+        }
+        return options;
+    }, [defaultPageSlug, projectPages]);
 
     useEffect(() => {
-        if (!coverUrl || !cover) {
-            setCoverMeta(null);
+        if (!isOpen) {
+            wasOpenRef.current = false;
             return;
         }
-
-        let active = true;
-        getImageDimensions(coverUrl)
-            .then((dims) => {
-                if (!active) return;
-                setCoverMeta({
-                    sizeKb: Math.max(0.1, cover.size / 1024),
-                    width: dims.width,
-                    height: dims.height,
-                });
-            })
-            .catch(() => {
-                if (!active) return;
-                setCoverMeta(null);
-            });
-
-        return () => {
-            active = false;
-        };
-    }, [cover, coverUrl]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        setName(defaultName);
+        if (wasOpenRef.current) return;
+        wasOpenRef.current = true;
+        const normalizedDefaultPage = pageOptions.find((entry) => entry.pageSlug === slugify(defaultPageSlug || ''))?.pageSlug || pageOptions[0]?.pageSlug || 'home';
+        setPublishSlug(slugify(defaultName) || 'my-project');
+        setPageSlug(normalizedDefaultPage);
+        setTitle(defaultName);
         setAuthor(defaultAuthor);
-        setDescription('');
+        setSeoByPage({ [normalizedDefaultPage]: { title: '', keywords: '', description: '' } });
+        setIsPrivate(false);
+        setIncludeWatermark(true);
+        setShareSourceCode(true);
+        setCanUsePrivate(false);
         setCover(null);
-        setScreenshots([]);
+        setExistingCoverUrl(null);
+        setFaviconFile(null);
+        setSlugCheckState('idle');
+        setSlugCheckMessage('');
+        setIsLoadingSettings(false);
         setIsPublishing(false);
         setError(null);
         setResult(null);
-
-        // Focus the panel so ESC feels natural
         setTimeout(() => panelRef.current?.focus(), 0);
-    }, [defaultAuthor, defaultName, isOpen]);
+    }, [defaultAuthor, defaultName, defaultPageSlug, isOpen, pageOptions]);
+
+    useEffect(() => {
+        if (!isOpen || !projectId) return;
+        let active = true;
+        const run = async () => {
+            setIsLoadingSettings(true);
+            try {
+                const accessToken = await getFreshAccessToken();
+                if (!accessToken) return;
+                const params = new URLSearchParams({
+                    intent: 'studio-settings',
+                    projectId,
+                    defaultTitle: defaultName,
+                    defaultPageSlug: defaultPageSlug || 'home',
+                });
+                const response = await fetch(`/api/marketplace?${params.toString()}`, {
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                    cache: 'no-store',
+                });
+                const payload = (await response.json().catch(() => null)) as null | {
+                    settings?: {
+                        publishSlug?: string;
+                        title?: string;
+                        pageSlug?: string;
+                        seoByPage?: Record<string, SeoEntry>;
+                        isPrivate?: boolean;
+                        includeWatermark?: boolean;
+                        shareSourceCode?: boolean;
+                        canUsePrivate?: boolean;
+                        previewImageUrl?: string;
+                    };
+                };
+                if (!response.ok || !payload?.settings || !active) return;
+                const settings = payload.settings;
+                const normalizedPage = slugify(settings.pageSlug || '') || pageOptions[0]?.pageSlug || 'home';
+                setPublishSlug(slugify(settings.publishSlug || '') || slugify(defaultName) || 'my-project');
+                setTitle(String(settings.title || defaultName));
+                setPageSlug(normalizedPage);
+                setSeoByPage({
+                    ...(settings.seoByPage || {}),
+                    [normalizedPage]: (settings.seoByPage || {})[normalizedPage] || { title: '', keywords: '', description: '' },
+                });
+                setCanUsePrivate(Boolean(settings.canUsePrivate));
+                setIsPrivate(Boolean(settings.canUsePrivate && settings.isPrivate));
+                setIncludeWatermark(settings.includeWatermark !== false);
+                setShareSourceCode(settings.shareSourceCode !== false);
+                setExistingCoverUrl(settings.previewImageUrl || null);
+            } finally {
+                if (active) setIsLoadingSettings(false);
+            }
+        };
+        void run();
+        return () => {
+            active = false;
+        };
+    }, [defaultName, defaultPageSlug, isOpen, pageOptions, projectId]);
 
     useEffect(() => {
         if (!isOpen) return;
-
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') onClose();
         };
@@ -177,72 +264,128 @@ export function PublishPanel({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isOpen, onClose]);
 
-    const canPublish = Boolean(files?.length) && Boolean(cover) && !isPublishing;
+    useEffect(() => {
+        return () => {
+            if (coverObjectUrl) URL.revokeObjectURL(coverObjectUrl);
+        };
+    }, [coverObjectUrl]);
 
-    const marketplaceUrl = useMemo(() => {
-        if (!result) return null;
-        return `/marketplace/${result.slug}`;
-    }, [result]);
+    const currentSeo = seoByPage[pageSlug] || { title: '', keywords: '', description: '' };
+    const previewUrl = coverObjectUrl || existingCoverUrl;
+    const canSubmit = canPublish && Boolean(files?.length) && Boolean(previewUrl) && !isPublishing;
+    const marketplaceUrl = result ? `/marketplace/${result.slug}` : null;
+
+    const updateCurrentSeo = (updates: Partial<SeoEntry>) => {
+        setSeoByPage((prev) => ({
+            ...prev,
+            [pageSlug]: {
+                ...(prev[pageSlug] || { title: '', keywords: '', description: '' }),
+                ...updates,
+            },
+        }));
+    };
+
+    const checkSlugAvailability = async () => {
+        setSlugCheckState('checking');
+        setSlugCheckMessage('');
+        try {
+            const normalized = slugify(publishSlug);
+            if (!normalized) {
+                setSlugCheckState('error');
+                setSlugCheckMessage('Enter a URL slug first.');
+                return false;
+            }
+            const accessToken = await getFreshAccessToken();
+            if (!accessToken) {
+                setSlugCheckState('error');
+                setSlugCheckMessage('Sign in to check URL availability.');
+                return false;
+            }
+            const params = new URLSearchParams({ intent: 'slug-check', slug: normalized, projectId });
+            const response = await fetch(`/api/marketplace?${params.toString()}`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                cache: 'no-store',
+            });
+            const payload = (await response.json().catch(() => null)) as null | { available?: boolean; error?: string };
+            if (!response.ok) {
+                setSlugCheckState('error');
+                setSlugCheckMessage(payload?.error || 'Could not validate URL.');
+                return false;
+            }
+            if (payload?.available) {
+                setSlugCheckState('available');
+                setSlugCheckMessage('Available');
+                setPublishSlug(normalized);
+                return true;
+            }
+            setSlugCheckState('taken');
+            setSlugCheckMessage('Already taken');
+            return false;
+        } catch {
+            setSlugCheckState('error');
+            setSlugCheckMessage('Could not validate URL.');
+            return false;
+        }
+    };
 
     const handlePublish = async () => {
         setError(null);
-        if (!files?.length) {
-            setError('No project files available to publish yet.');
+        if (!canSubmit) {
+            setError('Complete required fields before publishing.');
             return;
         }
-        if (!cover) {
-            setError('Preview image is required.');
+        if (!title.trim()) {
+            setError('Title is required.');
+            return;
+        }
+        const slugOk = slugCheckState === 'available' ? true : await checkSlugAvailability();
+        if (!slugOk) {
+            setError('Use an available URL before publishing.');
+            return;
+        }
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken) {
+            setError('Sign in to publish.');
             return;
         }
 
         setIsPublishing(true);
         try {
-            const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, name);
+            const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, title);
             const htmlFile = new File([publishHtml], htmlFileName, { type: 'text/html' });
-
             const formData = new FormData();
+            formData.append('publish_source', 'studio');
+            formData.append('project_id', projectId);
             formData.append('file', htmlFile);
-            formData.append('name', name.trim());
+            formData.append('title', title.trim());
             formData.append('author', author.trim());
-            formData.append('description', description.trim());
-            formData.append('cover', cover);
-            screenshots.slice(0, 2).forEach((shot) => formData.append('screenshots', shot));
-
-            const accessToken = await getFreshAccessToken();
-            if (!accessToken) {
-                throw new Error('Sign in to publish.');
+            formData.append('publish_slug', slugify(publishSlug));
+            formData.append('page_slug', pageSlug);
+            formData.append('seo_by_page', JSON.stringify(seoByPage));
+            formData.append('is_private', String(canUsePrivate ? isPrivate : false));
+            formData.append('include_watermark', String(includeWatermark));
+            formData.append('share_source_code', String(shareSourceCode));
+            if (cover) formData.append('cover', cover);
+            if (faviconFile) {
+                formData.append('seo_favicon', faviconFile);
+                formData.append('seo_favicon_page_slug', pageSlug);
             }
 
-            const controller = new AbortController();
-            const timeoutId = window.setTimeout(() => controller.abort(), 2 * 60 * 1000);
             const response = await fetch('/api/marketplace', {
                 method: 'POST',
                 body: formData,
-                signal: controller.signal,
-                headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                },
-            }).finally(() => window.clearTimeout(timeoutId));
+                headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            const payload = (await response.json().catch(() => null)) as null | { error?: string; item?: { slug?: string } };
+            if (!response.ok) throw new Error(payload?.error || 'Failed to publish.');
 
-            const payload = (await response.json().catch(() => ({}))) as {
-                error?: string;
-                item?: { slug?: string };
-            };
-            if (!response.ok) {
-                throw new Error(payload?.error || 'Failed to publish.');
-            }
-
-            const slug = payload?.item?.slug;
-            if (!slug) {
-                throw new Error('Publish succeeded but no slug was returned.');
-            }
+            const slug = String(payload?.item?.slug || '').trim();
+            if (!slug) throw new Error('Publish succeeded but no listing slug was returned.');
             setResult({ slug });
+            setSlugCheckState('available');
+            setSlugCheckMessage('Available');
             window.dispatchEvent(new CustomEvent('marketplace:templatesUpdated'));
         } catch (err: unknown) {
-            if (err instanceof DOMException && err.name === 'AbortError') {
-                setError('Publish timed out. Try again.');
-                return;
-            }
             setError(err instanceof Error ? err.message : 'Failed to publish.');
         } finally {
             setIsPublishing(false);
@@ -251,212 +394,102 @@ export function PublishPanel({
 
     if (!isOpen) return null;
 
-    return ( 
-        <div className="fixed inset-0 z-[120]"> 
-            <div 
-                className="absolute inset-0 bg-black/70 backdrop-blur-sm" 
-                onClick={onClose} 
-            /> 
-            <div 
-                ref={panelRef} 
-                tabIndex={-1} 
-                className="absolute right-0 top-0 h-full w-full max-w-[420px] glass-strong border-l border-border glass-shadow flex flex-col outline-none text-foreground" 
-            > 
-                <div className="shrink-0 border-b border-border p-4"> 
-                    <div className="flex items-start justify-between gap-3"> 
-                        <div> 
-                            <p className="text-sm font-semibold text-foreground">Publish to marketplace</p> 
-                            <p className="text-xs text-muted-foreground mt-1"> 
-                                Publish a single HTML file to the marketplace. Linked CSS/JS will be inlined automatically. 
-                            </p> 
-                        </div> 
-                        <button 
-                            onClick={onClose} 
-                            className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-full micro" 
-                            title="Close" 
-                        > 
-                            <Icons.X size={18} /> 
-                        </button> 
-                    </div> 
-                </div> 
-
-                <div className="flex-1 overflow-y-auto p-4 space-y-5"> 
-                    {result && marketplaceUrl ? ( 
-                        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm"> 
-                            <p className="text-sm text-foreground font-semibold">Published!</p> 
-                            <a 
-                                href={marketplaceUrl} 
-                                className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline" 
-                            > 
-                                Open marketplace listing <Icons.ExternalLink size={16} /> 
-                            </a> 
-                        </div> 
-                    ) : null} 
- 
-                    {error ? ( 
-                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200"> 
-                            {error} 
-                        </div> 
-                    ) : null} 
- 
-                    <div> 
-                        <label className="block text-xs font-semibold text-muted-foreground mb-2">Title</label> 
-                        <input 
-                            value={name} 
-                            onChange={(e) => setName(e.target.value)} 
-                            className="w-full px-4 py-3 bg-background border border-border rounded-2xl text-foreground placeholder:text-muted-foreground micro focus:outline-none focus:ring-2 focus:ring-primary/25" 
-                            placeholder="Template title" 
-                        /> 
-                    </div> 
-
-                    <div className="grid gap-4 grid-cols-2">
+    return (
+        <div className="fixed inset-0 z-[120]">
+            <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+            <div ref={panelRef} tabIndex={-1} className="absolute right-0 top-0 h-full w-full max-w-[420px] border-l border-border bg-[#0f1115] text-foreground flex flex-col outline-none">
+                <div className="shrink-0 border-b border-border p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
                         <div>
-                            <label className="block text-xs font-semibold text-muted-foreground mb-2">Author</label> 
-                            <input 
-                                value={author} 
-                                onChange={(e) => setAuthor(e.target.value)} 
-                                className="w-full px-4 py-3 bg-background border border-border rounded-2xl text-foreground placeholder:text-muted-foreground micro focus:outline-none focus:ring-2 focus:ring-primary/25" 
-                                placeholder="Your name" 
-                            /> 
+                            <p className="text-sm font-semibold">SHARE YOUR DESIGN</p>
+                            <p className="text-xs text-muted-foreground mt-1">This will publish your website and make it shareable via a public URL.</p>
                         </div>
-                        <div>
-                            <label className="block text-xs font-semibold text-muted-foreground mb-2">Description</label> 
-                            <input 
-                                value={description} 
-                                onChange={(e) => setDescription(e.target.value)} 
-                                className="w-full px-4 py-3 bg-background border border-border rounded-2xl text-foreground placeholder:text-muted-foreground micro focus:outline-none focus:ring-2 focus:ring-primary/25" 
-                                placeholder="Short summary" 
-                            /> 
-                        </div>
+                        <button onClick={onClose} className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-full" title="Close">
+                            <Icons.X size={16} />
+                        </button>
                     </div>
+                    <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                            <input value={publishSlug} onChange={(e) => { setPublishSlug(e.target.value); setSlugCheckState('idle'); setSlugCheckMessage(''); }} className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="my-project" />
+                            <button type="button" onClick={() => void checkSlugAvailability()} disabled={slugCheckState === 'checking'} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted/80 disabled:opacity-50">
+                                {slugCheckState === 'checking' ? 'Checking...' : 'Check'}
+                            </button>
+                            <span className="text-xs text-muted-foreground">.aether.build</span>
+                        </div>
+                        {slugCheckMessage ? <p className={`text-xs ${slugCheckState === 'available' ? 'text-emerald-400' : slugCheckState === 'taken' ? 'text-amber-400' : 'text-red-300'}`}>{slugCheckMessage}</p> : null}
+                    </div>
+                    <div className="flex items-center gap-2 text-sm">
+                        <button type="button" onClick={() => setActiveTab('general')} className={`px-2 py-1 border-b-2 ${activeTab === 'general' ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>General</button>
+                        <button type="button" onClick={() => setActiveTab('seo')} className={`px-2 py-1 border-b-2 ${activeTab === 'seo' ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>SEO</button>
+                    </div>
+                </div>
 
-                    {/* Preview image section */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {isLoadingSettings ? <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Loading publish settings...</div> : null}
+                    {result && marketplaceUrl ? <a href={marketplaceUrl} className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 block text-xs text-emerald-200 hover:underline">Published. Open listing.</a> : null}
+                    {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div> : null}
+
                     <div>
-                        <div className="flex items-center justify-between gap-3">
-                            <div> 
-                                <p className="text-xs font-semibold text-foreground">Preview image (required)</p> 
-                                <p className="text-[11px] text-muted-foreground mt-1">Upload a preview image to publish.</p> 
-                            </div> 
-                        </div> 
- 
-                        <div className="mt-3 rounded-2xl border border-border bg-card overflow-hidden shadow-sm"> 
-                            {coverUrl ? ( 
-                                <div> 
-                                    <img src={coverUrl} alt="Preview" className="w-full h-auto block" /> 
-                                    <div className="flex items-center justify-between px-3 py-2 border-t border-border text-[11px] text-muted-foreground"> 
-                                        <span> 
-                                            Size: {coverMeta ? `${coverMeta.sizeKb.toFixed(1)} KB` : '—'} 
-                                        </span> 
-                                        <span> 
-                                            Resolution: {coverMeta ? `${coverMeta.width}x${coverMeta.height}` : '—'} 
-                                        </span> 
-                                    </div> 
-                                    <button 
-                                        type="button" 
-                                        onClick={() => setCover(null)} 
-                                        className="w-full px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/80 micro border-t border-border" 
-                                    > 
-                                        Remove 
-                                    </button> 
-                                </div> 
-                            ) : ( 
-                                <div className="p-4"> 
-                                    <div className="flex items-center justify-between"> 
-                                        <div className="text-sm text-muted-foreground"> 
-                                            No preview uploaded yet.
-                                        </div> 
-                                        <label className="px-4 py-2 rounded-full bg-background border border-border text-sm font-medium text-foreground hover:bg-muted/80 cursor-pointer micro shadow-sm"> 
-                                            Upload 
-                                            <input 
-                                                type="file" 
-                                                accept="image/png,image/jpeg,image/webp,image/gif"
-                                                className="hidden"
-                                                onChange={(e) => {
-                                                    const file = e.target.files?.[0] ?? null;
-                                                    setCover(file);
-                                                    e.target.value = '';
-                                                }}
-                                            />
-                                        </label>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-2">Page</label>
+                        <select value={pageSlug} onChange={(e) => setPageSlug(slugify(e.target.value) || pageOptions[0]?.pageSlug || 'home')} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                            {pageOptions.map((option) => <option key={option.pageSlug} value={option.pageSlug}>{option.name}</option>)}
+                        </select>
                     </div>
 
-                    {/* Extra screenshots section */}
-                    <div> 
-                        <div className="flex items-center justify-between gap-3"> 
-                            <div> 
-                                <p className="text-xs font-semibold text-foreground">Extra screenshots (optional)</p> 
-                                <p className="text-[11px] text-muted-foreground mt-1">Upload up to 2 additional images.</p> 
-                            </div> 
-                            <label className="px-4 py-2 rounded-full bg-background border border-border text-sm font-medium text-foreground hover:bg-muted/80 cursor-pointer micro shadow-sm"> 
-                                Upload 
-                                <input 
-                                    type="file" 
-                                    accept="image/png,image/jpeg,image/webp,image/gif"
-                                    multiple
-                                    className="hidden"
-                                    onChange={(e) => {
-                                        const picked = Array.from(e.target.files ?? []);
-                                        const merged = [...screenshots, ...picked].slice(0, 2);
-                                        setScreenshots(merged);
-                                        e.target.value = '';
-                                    }}
-                                />
-                            </label>
-                        </div>
- 
-                        {screenshots.length ? ( 
-                            <div className="mt-3 grid grid-cols-2 gap-2"> 
-                                {screenshots.map((shot, idx) => ( 
-                                    <div key={`${shot.name}-${idx}`} className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm"> 
-                                        <img 
-                                            src={URL.createObjectURL(shot)} 
-                                            alt={`Screenshot ${idx + 1}`} 
-                                            className="w-full h-28 object-cover" 
-                                        /> 
-                                        <button 
-                                            type="button" 
-                                            onClick={() => setScreenshots((prev) => prev.filter((_, i) => i !== idx))} 
-                                            className="w-full px-3 py-2 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/80 micro" 
-                                        > 
-                                            Remove 
-                                        </button> 
-                                    </div> 
-                                ))} 
-                            </div> 
-                        ) : ( 
-                            <p className="mt-3 text-xs text-muted-foreground">No extra screenshots.</p> 
-                        )} 
-                    </div> 
-                </div> 
- 
-                <div className="shrink-0 border-t border-border p-4 flex items-center justify-between gap-3"> 
-                    <button 
-                        onClick={onClose} 
-                        className="px-4 py-2 rounded-full border border-border bg-background text-foreground shadow-sm micro hover:bg-muted/80" 
-                    > 
-                        Cancel 
-                    </button> 
-                    <button 
-                        onClick={handlePublish} 
-                        disabled={!canPublish} 
-                        className="px-4 py-2 rounded-full bg-primary text-primary-foreground font-medium hover:bg-primary/90 micro disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm active:scale-[0.98]" 
-                        title={!files?.length ? 'Generate a project first' : undefined} 
-                    > 
-                        {isPublishing ? (
-                            <>
-                                <Icons.Loader2 size={16} className="animate-spin" />
-                                Publishing...
-                            </>
-                        ) : (
-                            <>
-                                <Icons.Box size={16} />
-                                Publish
-                            </>
-                        )}
+                    {activeTab === 'general' ? (
+                        <>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Title</label>
+                                <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Preview Image (Required)</label>
+                                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { const file = e.target.files?.[0] ?? null; setCover(file); if (file) setExistingCoverUrl(null); e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
+                                {previewUrl ? <img src={previewUrl} alt="Preview" className="mt-2 w-full rounded-lg border border-border" /> : null}
+                            </div>
+                        </>
+                    ) : null}
+
+                    {activeTab === 'seo' ? (
+                        <>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Title</label>
+                                <input value={currentSeo.title} onChange={(e) => updateCurrentSeo({ title: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Keywords</label>
+                                <input value={currentSeo.keywords} onChange={(e) => updateCurrentSeo({ keywords: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Description</label>
+                                <textarea value={currentSeo.description} onChange={(e) => updateCurrentSeo({ description: e.target.value })} className="w-full min-h-[90px] rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Favicon</label>
+                                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { setFaviconFile(e.target.files?.[0] ?? null); e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
+                            </div>
+                        </>
+                    ) : null}
+
+                    <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                        <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={isPrivate} disabled={!canUsePrivate} onChange={(e) => setIsPrivate(e.target.checked)} />
+                            <span className={!canUsePrivate ? 'text-muted-foreground' : 'text-foreground'}>Make this private {!canUsePrivate ? '(PRO)' : ''}</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={includeWatermark} onChange={(e) => setIncludeWatermark(e.target.checked)} />
+                            <span>Include Aura watermark</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={shareSourceCode} onChange={(e) => setShareSourceCode(e.target.checked)} />
+                            <span>Share source code (Remixable)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div className="shrink-0 border-t border-border p-4">
+                    <button onClick={handlePublish} disabled={!canSubmit} className="w-full rounded-lg bg-primary py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2">
+                        {isPublishing ? <><Icons.Loader2 size={15} className="animate-spin" />Publishing...</> : <><Icons.Globe size={15} />Publish</>}
                     </button>
                 </div>
             </div>

@@ -1,7 +1,20 @@
 import { File } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
 
+export const FREE_PROJECT_PAGE_LIMIT = 2;
 export const PROJECT_PAGE_LIMIT = 100;
+const PRO_TIERS = new Set(['pro', 'max', 'ultra', 'elite']);
+
+function asLowerString(value: unknown) {
+    return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+export function resolveProjectPageLimit(subscriptionTier?: unknown, subscriptionStatus?: unknown) {
+    const tier = asLowerString(subscriptionTier);
+    const status = asLowerString(subscriptionStatus);
+    const isPaidActive = status === 'active' && PRO_TIERS.has(tier);
+    return isPaidActive ? PROJECT_PAGE_LIMIT : FREE_PROJECT_PAGE_LIMIT;
+}
 
 function normalizeSlug(input: string) {
     return input

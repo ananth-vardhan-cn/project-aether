@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { pickPreferredCmsItem, renderCmsDynamicPage } from "@/aether/lib/cmsRuntime";
+import { pickCmsItemBySlug, pickPreferredCmsItem, renderCmsDynamicPage } from "@/aether/lib/cmsRuntime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,11 +36,61 @@ function fileNameToPageSlug(fileName: string) {
   return normalizePageSlug(raw.replace(/\.(html|htm)$/i, ""));
 }
 
+function normalizeRequestedPath(input: string) {
+  const value = String(input || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\\/g, "/")
+    .replace(/[#?].*$/, "")
+    .replace(/^\/+|\/+$/g, "");
+  return value;
+}
+
+function requestedPathSegments(input: string) {
+  return normalizeRequestedPath(input)
+    .split("/")
+    .map((part) => normalizePageSlug(part).replace(/\//g, "-"))
+    .filter(Boolean);
+}
+
+function normalizeItemSlug(input: string) {
+  return String(input || "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function buildShareCanonicalUrl(
+  request: Request,
+  shareId: string,
+  pathSegments: string[]
+) {
+  const envSite = String(process.env.NEXT_PUBLIC_SITE_URL || "").trim();
+  if (envSite) {
+    const base = envSite.replace(/\/+$/, "");
+    const tail = pathSegments.length > 0 ? `/${pathSegments.join("/")}` : "";
+    return `${base}/share/${encodeURIComponent(shareId)}${tail}`;
+  }
+
+  try {
+    const requestUrl = new URL(request.url);
+    const origin = `${requestUrl.protocol}//${requestUrl.host}`;
+    const tail = pathSegments.length > 0 ? `/${pathSegments.join("/")}` : "";
+    return `${origin}/share/${encodeURIComponent(shareId)}${tail}`;
+  } catch {
+    return "";
+  }
+}
+
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ shareId: string }> }
 ) {
   const { shareId } = await params;
+  const routeSegments = requestedPathSegments(new URL(request.url).searchParams.get("path") || "");
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey =
@@ -82,7 +132,7 @@ export async function GET(
   const { data: pageRows, error: pageError } = await admin
     .from("project_pages")
     .select(
-      "page_slug, code, sort_order, updated_at, is_dynamic_page, cms_collection_id, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field"
+      "page_slug, code, sort_order, updated_at, is_dynamic_page, cms_collection_id, cms_item_slug, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field"
     )
     .eq("project_id", data.id)
     .order("sort_order", { ascending: true })
@@ -93,6 +143,7 @@ export async function GET(
   }
 
   let finalFiles = legacyFiles;
+  let resolvedPreviewHtml: string | null = null;
   if (Array.isArray(pageRows) && pageRows.length > 0) {
     const dynamicCollectionIds = Array.from(
       new Set(
@@ -103,11 +154,26 @@ export async function GET(
     );
 
     const collectionItemsMap = new Map<string, Array<{ data: Record<string, unknown>; is_published: boolean }>>();
+    const collectionSlugById = new Map<string, string>();
     if (dynamicCollectionIds.length > 0) {
+      const { data: collectionRows, error: collectionError } = await admin
+        .from("cms_collections")
+        .select("id, slug")
+        .in("id", dynamicCollectionIds);
+      if (collectionError) {
+        return NextResponse.json({ error: collectionError.message }, { status: 500 });
+      }
+      for (const row of collectionRows || []) {
+        const id = String(row.id || "");
+        if (!id) continue;
+        collectionSlugById.set(id, normalizePageSlug(String(row.slug || "")));
+      }
+
       const { data: itemRows, error: itemError } = await admin
         .from("cms_items")
         .select("collection_id, data, is_published, updated_at")
         .in("collection_id", dynamicCollectionIds)
+        .eq("is_published", true)
         .order("updated_at", { ascending: false });
       if (itemError) {
         return NextResponse.json({ error: itemError.message }, { status: 500 });
@@ -147,7 +213,24 @@ export async function GET(
       let html = String(row.code || legacy?.content || "");
       if (row.is_dynamic_page && row.cms_collection_id) {
         const collectionId = String(row.cms_collection_id);
-        const item = pickPreferredCmsItem(collectionItemsMap.get(collectionId) || []);
+        const collectionSlug = collectionSlugById.get(collectionId) || "";
+        const explicitItemSlug = normalizeItemSlug(String(row.cms_item_slug || ""));
+        const routePrimary = routeSegments[0] || "";
+        const routeItem = routeSegments.length >= 2 ? normalizeItemSlug(routeSegments[1]) : "";
+        const routeItemSlug =
+          routeItem && (routePrimary === slug || (collectionSlug && routePrimary === collectionSlug))
+            ? routeItem
+            : "";
+        const selectedItemSlug = explicitItemSlug || routeItemSlug || slug;
+
+        const item = pickCmsItemBySlug(
+          collectionItemsMap.get(collectionId) || [],
+          selectedItemSlug,
+          { publishedOnly: true, allowDraftFallback: false }
+        ) || pickPreferredCmsItem(collectionItemsMap.get(collectionId) || [], {
+          publishedOnly: true,
+          allowDraftFallback: false,
+        });
         const itemData = (item?.data as Record<string, unknown> | undefined) || null;
         if (itemData) {
           html = renderCmsDynamicPage({
@@ -158,9 +241,25 @@ export async function GET(
               descriptionField: row.seo_cms_description_field ? String(row.seo_cms_description_field) : null,
               keywordsField: row.seo_cms_keywords_field ? String(row.seo_cms_keywords_field) : null,
               imageField: row.seo_cms_image_field ? String(row.seo_cms_image_field) : null,
+              canonicalUrl: buildShareCanonicalUrl(
+                request,
+                shareId,
+                collectionSlug && normalizeItemSlug(String(itemData.slug || ""))
+                  ? [collectionSlug, normalizeItemSlug(String(itemData.slug || ""))]
+                  : (slug === "home" ? [] : [slug])
+              ),
             },
           });
         }
+
+        const dynamicRouteMatch =
+          routeSegments.length > 0 &&
+          (routePrimary === slug || (collectionSlug && routePrimary === collectionSlug));
+        if (!resolvedPreviewHtml && dynamicRouteMatch) {
+          resolvedPreviewHtml = html;
+        }
+      } else if (!resolvedPreviewHtml && routeSegments.length > 0 && routeSegments[0] === slug) {
+        resolvedPreviewHtml = html;
       }
 
       htmlFiles.push({
@@ -183,6 +282,13 @@ export async function GET(
   }
 
   const previewCode =
+    resolvedPreviewHtml ||
+    (routeSegments.length > 0
+      ? finalFiles.find((file) => fileNameToPageSlug(file.name) === routeSegments[0])?.content
+      : null) ||
+    (Array.isArray(pageRows) && pageRows.length > 0
+      ? finalFiles.find((file) => file.name.toLowerCase() === "index.html")?.content
+      : null) ||
     finalFiles.find((file) => file.name.toLowerCase() === "index.html")?.content ||
     finalFiles.find((file) => /\.(html?|HTML?)$/.test(file.name))?.content ||
     (data.preview_code ?? "");

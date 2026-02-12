@@ -9,6 +9,7 @@ export type ProjectPage = {
     code: string;
     isDynamicPage: boolean;
     cmsCollectionId: string | null;
+    cmsItemSlug: string | null;
     seoCmsTitleField: string | null;
     seoCmsDescriptionField: string | null;
     seoCmsKeywordsField: string | null;
@@ -26,6 +27,7 @@ type UpdatePageSeoBindingsInput = {
     seoCmsDescriptionField?: string | null;
     seoCmsKeywordsField?: string | null;
     seoCmsImageField?: string | null;
+    cmsItemSlug?: string | null;
 };
 
 type UpdatePageTransitionInput = {
@@ -54,6 +56,7 @@ const rowToProjectPage = (row: Record<string, unknown>): ProjectPage => ({
     code: String(row.code || ''),
     isDynamicPage: Boolean(row.is_dynamic_page),
     cmsCollectionId: row.cms_collection_id ? String(row.cms_collection_id) : null,
+    cmsItemSlug: row.cms_item_slug ? String(row.cms_item_slug) : null,
     seoCmsTitleField: row.seo_cms_title_field ? String(row.seo_cms_title_field) : null,
     seoCmsDescriptionField: row.seo_cms_description_field ? String(row.seo_cms_description_field) : null,
     seoCmsKeywordsField: row.seo_cms_keywords_field ? String(row.seo_cms_keywords_field) : null,
@@ -90,7 +93,7 @@ export function useProjectPages(projectId: string | null): UseProjectPagesResult
             const { data, error: fetchError } = await supabase
                 .from('project_pages')
                 .select(
-                    'id, project_id, name, page_slug, code, is_dynamic_page, cms_collection_id, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field, transition_type, transition_duration_ms, transition_easing, transition_distance, sort_order, updated_at'
+                    'id, project_id, name, page_slug, code, is_dynamic_page, cms_collection_id, cms_item_slug, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field, transition_type, transition_duration_ms, transition_easing, transition_distance, sort_order, updated_at'
                 )
                 .eq('project_id', projectId)
                 .order('sort_order', { ascending: true })
@@ -116,12 +119,15 @@ export function useProjectPages(projectId: string | null): UseProjectPagesResult
         const id = String(pageId || '').trim();
         if (!id) return;
 
-        const payload = {
+        const payload: Record<string, string | null> = {
             seo_cms_title_field: updates.seoCmsTitleField ?? null,
             seo_cms_description_field: updates.seoCmsDescriptionField ?? null,
             seo_cms_keywords_field: updates.seoCmsKeywordsField ?? null,
             seo_cms_image_field: updates.seoCmsImageField ?? null,
         };
+        if (updates.cmsItemSlug !== undefined) {
+            payload.cms_item_slug = updates.cmsItemSlug ?? null;
+        }
 
         const { error: updateError } = await supabase
             .from('project_pages')
@@ -138,6 +144,7 @@ export function useProjectPages(projectId: string | null): UseProjectPagesResult
                         seoCmsDescriptionField: updates.seoCmsDescriptionField ?? null,
                         seoCmsKeywordsField: updates.seoCmsKeywordsField ?? null,
                         seoCmsImageField: updates.seoCmsImageField ?? null,
+                        cmsItemSlug: updates.cmsItemSlug !== undefined ? (updates.cmsItemSlug ?? null) : page.cmsItemSlug,
                     }
                     : page
             )

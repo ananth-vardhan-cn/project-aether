@@ -5,11 +5,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImageAsset, ImageRatio } from "@/lib/images-data";
 import { imageAssets } from "@/lib/images-data";
+import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChevronDownIcon } from "lucide-react";
+import { isAdminEmailClient } from "@/lib/admin-access";
 
 type TimeFilter = "all" | "trending" | "week" | "month" | "year";
 type SortMode = "popular" | "recent";
@@ -77,7 +80,15 @@ const ratioLabel: Record<ImageRatio, string> = {
   square: "Square",
 };
 
+const getAssetViews = (asset: ImageAsset) =>
+  Math.max(0, Math.round(asset.popularity * 42));
+
+const getAssetDownloads = (asset: ImageAsset) =>
+  Math.max(0, Math.round(asset.popularity * 14));
+
 export function ImagesBrowser() {
+  const { user } = useAuth();
+  const canAdminUploadImages = isAdminEmailClient(user?.email);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortMode>("popular");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
@@ -158,6 +169,7 @@ export function ImagesBrowser() {
   }, []);
 
   const handleUpload = async (files: File[]) => {
+    if (!canAdminUploadImages) return;
     const pending = await Promise.all(
       files.map(async (file) => {
         const objectUrl = URL.createObjectURL(file);
@@ -183,6 +195,10 @@ export function ImagesBrowser() {
   };
 
   const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canAdminUploadImages) {
+      event.target.value = "";
+      return;
+    }
     const files = Array.from(event.target.files ?? []);
     if (!files.length) return;
     void handleUpload(files);
@@ -302,13 +318,15 @@ export function ImagesBrowser() {
             value={ratioFilter}
             onChange={setRatioFilter}
           />
-          <Button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="rounded-full shadow-sm"
-          >
-            Upload
-          </Button>
+          {canAdminUploadImages ? (
+            <Button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="rounded-full shadow-sm"
+            >
+              Upload
+            </Button>
+          ) : null}
           <input
             ref={inputRef}
             type="file"
@@ -417,17 +435,27 @@ export function ImagesBrowser() {
                   className="h-auto w-full"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-                <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-4 py-3 text-xs text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 px-4 py-3 text-xs text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-white">
                       {asset.title}
                     </div>
-                    <div className="mt-0.5 truncate text-[11px] text-white/70">
-                      {asset.tags.slice(0, 3).join(" · ")}
+                    <div className="mt-1 flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[10px] font-semibold text-white">
+                          {(asset.owner === "me" ? "You" : "Aether").slice(0, 1)}
+                        </span>
+                        <span className="truncate text-[11px] text-white/75">
+                          {asset.owner === "me" ? "You" : "Aether"}
+                        </span>
+                      </div>
+                      <EngagementMetrics
+                        views={getAssetViews(asset)}
+                        downloads={getAssetDownloads(asset)}
+                        tone="onMedia"
+                        showZero
+                      />
                     </div>
-                  </div>
-                  <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80">
-                    {asset.ratio}
                   </div>
                 </figcaption>
               </div>
@@ -472,7 +500,7 @@ export function ImagesBrowser() {
                   className="rounded-full border border-white/10 bg-black/40 p-2 text-white/80 hover:text-white"
                   aria-label="Close"
                 >
-                  ✕
+                  âœ•
                 </button>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
@@ -494,7 +522,7 @@ export function ImagesBrowser() {
                   <span>Size</span>
                   <span className="text-white/80">
                     {activeAsset.width && activeAsset.height
-                      ? `${activeAsset.width} × ${activeAsset.height}`
+                      ? `${activeAsset.width} Ã— ${activeAsset.height}`
                       : "Unknown"}
                   </span>
                 </div>

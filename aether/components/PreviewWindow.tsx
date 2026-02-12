@@ -17,6 +17,7 @@ import { DesignPanel, type TextLayer } from './preview/DesignPanel';
 import { LayersPanel, type LayerNode } from './preview/LayersPanel';
 import { SelectionToolsModal, type ColorsReport, type FontsReport } from './SelectionToolsModal';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
+import { isAdminEmailClient } from '@/lib/admin-access';
 import {
     annotateHtmlForCodeMapping,
     editorLanguageForFileName,
@@ -509,7 +510,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const codePreviewViewportSize = useElementSize(codePreviewViewportEl);
 
     const editable = Boolean(onFilesChange) && !previewingVersion;
-    const canUploadImages = Boolean(user) && editable && Boolean(projectId);
+    const canAdminUploadImages = useMemo(() => isAdminEmailClient(user?.email), [user?.email]);
+    const canUploadImages = Boolean(user) && canAdminUploadImages && editable && Boolean(projectId);
 
     const normalizedFiles = useMemo(() => {
         const mapped = files.map((f) => ({
@@ -1998,6 +2000,9 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             onAuthClick?.();
             throw new Error('Sign in to upload images.');
         }
+        if (!canAdminUploadImages) {
+            throw new Error('Only admin accounts can upload images right now.');
+        }
 
         if (!editable) {
             throw new Error('Editing is disabled right now.');
@@ -2040,12 +2045,15 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
 
         return publicUrl;
-    }, [editable, onAuthClick, projectId, user]);
+    }, [canAdminUploadImages, editable, onAuthClick, projectId, user]);
 
     const uploadLibraryImageToSupabase = useCallback(async (file: globalThis.File) => {
         if (!user) {
             onAuthClick?.();
             throw new Error('Sign in to upload images.');
+        }
+        if (!canAdminUploadImages) {
+            throw new Error('Only admin accounts can upload images right now.');
         }
 
         if (!isSupabaseConfigured) {
@@ -2081,7 +2089,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
 
         return publicUrl;
-    }, [onAuthClick, user]);
+    }, [canAdminUploadImages, onAuthClick, user]);
 
     const handleImageFileChange = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0] ?? null;
@@ -2253,19 +2261,25 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [currentPageName, projectTitle]);
 
     const topButton =
-        'px-2.5 py-[5px] rounded-full border border-border bg-background/80 text-foreground ' +
-        'hover:bg-muted micro active:scale-[0.98] ' +
-        'text-xs font-medium flex items-center gap-1.5 whitespace-nowrap';
+        'px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground ' +
+        'hover:text-foreground hover:bg-background/60 micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center gap-1 whitespace-nowrap';
+
+    const topRectButton =
+        'px-2 py-[4px] rounded-lg border border-border bg-background text-foreground shadow-sm ' +
+        'hover:bg-background micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center gap-1 whitespace-nowrap';
 
     const topIconButton =
-        'p-[7px] rounded-full border border-border bg-background/80 text-foreground ' +
-        'hover:bg-muted micro active:scale-[0.98] inline-flex items-center justify-center';
+        'px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground ' +
+        'hover:text-foreground hover:bg-background/60 micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center justify-center';
 
     const viewTabsWrap =
-        'flex items-center gap-[2px] rounded-full border border-border bg-muted p-[3px] shadow-sm shrink-0';
+        'flex items-center gap-[1px] rounded-full border border-border bg-muted p-[2px] shadow-sm shrink-0';
 
     const viewTab =
-        'px-2.5 py-[5px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap active:scale-[0.98] inline-flex items-center gap-1.5';
+        'px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap active:scale-[0.98] inline-flex items-center gap-1';
 
     const viewTabActive =
         'bg-background text-foreground shadow-sm';
@@ -2274,8 +2288,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         'text-muted-foreground hover:text-foreground hover:bg-background/60';
 
     const viewIconTab =
-        'px-2.5 py-[5px] rounded-full text-xs font-semibold leading-none tracking-tight micro active:scale-[0.98] inline-flex items-center justify-center';
- 
+        'px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro active:scale-[0.98] inline-flex items-center justify-center';
+
     return ( 
         <div className="h-full flex flex-col bg-background border-l border-border"> 
             <div className="shrink-0 border-b border-border bg-background/80 backdrop-blur relative z-30 px-3 py-2 space-y-2"> 
@@ -2286,7 +2300,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             className={topIconButton} 
                             title={isSidebarHidden ? 'Show sidebar' : 'Hide sidebar'} 
                         > 
-                            {isSidebarHidden ? <Icons.PanelLeftOpen size={16} /> : <Icons.PanelLeftClose size={16} />} 
+                            {isSidebarHidden ? <Icons.PanelLeftOpen size={14} /> : <Icons.PanelLeftClose size={14} />} 
                         </button> 
  
                         <div className={viewTabsWrap}>
@@ -2328,8 +2342,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Fonts"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Type size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Fonts</span>
+                                <Icons.Type size={12} className="shrink-0" />
+                                <span>Fonts</span>
                             </button>
                             <button
                                 onClick={() => {
@@ -2348,8 +2362,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Colors"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Paintbrush size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Colors</span>
+                                <Icons.Paintbrush size={12} className="shrink-0" />
+                                <span>Colors</span>
                             </button>
                             <button
                                 onClick={() => {
@@ -2368,8 +2382,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Assets"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Image size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Assets</span>
+                                <Icons.Image size={12} className="shrink-0" />
+                                <span>Assets</span>
                             </button>
                         </div>
 
@@ -2380,7 +2394,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Desktop"
                                 aria-label="Desktop"
                             >
-                                <Icons.Monitor size={16} />
+                                <Icons.Monitor size={12} />
                             </button>
                             <button
                                 onClick={deviceViewport === 'tablet' ? undefined : () => setDeviceViewport('tablet')}
@@ -2388,7 +2402,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Tablet"
                                 aria-label="Tablet"
                             >
-                                <Icons.Tablet size={16} />
+                                <Icons.Tablet size={12} />
                             </button>
                             <button
                                 onClick={deviceViewport === 'mobile' ? undefined : () => setDeviceViewport('mobile')}
@@ -2396,28 +2410,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Mobile"
                                 aria-label="Mobile"
                             >
-                                <Icons.Smartphone size={16} />
+                                <Icons.Smartphone size={12} />
                             </button>
                         </div>
- 
-                        {previewingVersion && ( 
-                            <div className="ml-2 flex items-center gap-2 text-xs text-muted-foreground"> 
-                                <span className="px-3 py-[5px] rounded-full border border-white/30 dark:border-white/15 bg-white/35 dark:bg-white/10 text-black/70 dark:text-white/70 shadow-sm whitespace-nowrap"> 
-                                    Viewing v{previewingVersion.versionNumber} 
-                                </span> 
-                                <button onClick={onRestoreVersion} className={topButton} title="Restore this version"> 
-                                    <Icons.Check size={16} /> 
-                                    Restore
-                                </button>
-                                <button onClick={onBackToLatest} className={topButton} title="Back to latest">
-                                    <Icons.ChevronRight size={16} />
-                                    Latest
-                                </button>
-                            </div>
-                        )}
-                    </div>
- 
-                    <div className="flex items-center gap-1.5">
+
                         <div className={viewTabsWrap} aria-label="Edit actions">
                             <button
                                 onClick={() => {
@@ -2441,7 +2437,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={canUndo ? 'Undo' : 'Nothing to undo'}
                                 aria-label="Undo"
                             >
-                                <Icons.Undo size={16} />
+                                <Icons.Undo size={14} />
                             </button>
 
                             <button
@@ -2450,7 +2446,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={canRedo ? 'Redo' : 'Nothing to redo'}
                                 aria-label="Redo"
                             >
-                                <Icons.Redo size={16} />
+                                <Icons.Redo size={14} />
                             </button>
 
                             <button
@@ -2469,10 +2465,28 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={editable && isDirty && onCancelChanges ? 'Discard changes' : 'No unsaved changes'}
                                 aria-label="Discard changes"
                             >
-                                <Icons.X size={16} />
+                                <Icons.X size={14} />
                             </button>
                         </div>
-  
+ 
+                        {previewingVersion && ( 
+                            <div className="ml-2 flex items-center gap-2 text-xs text-muted-foreground"> 
+                                <span className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center">
+                                    Viewing v{previewingVersion.versionNumber} 
+                                </span> 
+                                <button onClick={onRestoreVersion} className={topButton} title="Restore this version"> 
+                                    <Icons.Check size={14} /> 
+                                    Restore
+                                </button>
+                                <button onClick={onBackToLatest} className={topButton} title="Back to latest">
+                                    <Icons.ChevronRight size={14} />
+                                    Latest
+                                </button>
+                            </div>
+                        )}
+                    </div>
+ 
+                    <div className="flex items-center gap-1.5">
                         {isCodeView ? (
                             <button
                                 type="button"
@@ -2480,21 +2494,21 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 className={topIconButton}
                                 title="Code snippets"
                             >
-                                <Icons.FileCode size={16} />
+                                <Icons.FileCode size={14} />
                             </button>
                         ) : null}
 
                         <button onClick={onShareClick} className={topIconButton} title="Share">
-                            <Icons.Share size={16} />
+                            <Icons.Share size={14} />
                         </button>
 
                         <div ref={exportMenuRef} className="relative">
                             <button
                                 onClick={() => setShowExportMenu((prev) => !prev)}
-                                className={`${topButton} ${exporting ? 'opacity-60 pointer-events-none' : ''}`}
+                                className={`${topRectButton} ${exporting ? 'opacity-60 pointer-events-none' : ''}`}
                                 title="Export"
                             >
-                                {exporting ? <Icons.Loader2 size={16} className="animate-spin" /> : <Icons.Download size={16} />}
+                                {exporting ? <Icons.Loader2 size={14} className="animate-spin" /> : <Icons.Download size={14} />}
                                 Export
                             </button>
 
@@ -2550,18 +2564,20 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                         )}
                     </div>
 
-                    <button
-                        onClick={onPublishClick}
-                        className={`${topButton} ${canPublish ? '' : 'opacity-40 pointer-events-none'}`}
-                        title={isPublic ? 'Manage publish' : 'Publish'}
-                    >
-                        <Icons.Globe size={16} />
-                        {isPublic ? 'Published' : 'Publish'}
-                    </button>
+                    {canPublish ? (
+                        <button
+                            onClick={onPublishClick}
+                            className={topRectButton}
+                            title={isPublic ? 'Manage publish' : 'Publish'}
+                        >
+                            <Icons.Globe size={14} />
+                            {isPublic ? 'Published' : 'Publish'}
+                        </button>
+                    ) : null}
 
                     {!user ? (
                         <button onClick={onAuthClick} className={topIconButton} title="Sign in">
-                            <Icons.User size={16} />
+                            <Icons.User size={14} />
                         </button>
                     ) : (
                         <>
@@ -2629,7 +2645,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             onApplyBackground={handleApplyBackground}
                             onRemoveBackground={handleRemoveBackground}
                             pageHtml={currentPageHtml ?? ''}
-                            canUploadBackgroundImage={Boolean(user)}
+                            canUploadBackgroundImage={Boolean(user) && canAdminUploadImages}
                             onUploadLibraryImage={uploadLibraryImageToSupabase}
                             onRequestSignIn={onAuthClick}
                             onDragStart={(event) => {
@@ -2706,7 +2722,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                         onApplyBackground={handleApplyBackground}
                         onRemoveBackground={handleRemoveBackground}
                         pageHtml={currentPageHtml ?? ''}
-                        canUploadBackgroundImage={Boolean(user)}
+                        canUploadBackgroundImage={Boolean(user) && canAdminUploadImages}
                         onUploadLibraryImage={uploadLibraryImageToSupabase}
                         onRequestSignIn={onAuthClick}
                         onDragStart={(event) => {
