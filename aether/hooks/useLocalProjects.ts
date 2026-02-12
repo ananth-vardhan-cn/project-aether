@@ -10,6 +10,7 @@ type UseLocalProjectsReturn = {
     createProject: (project: Partial<Project>) => Promise<Project>;
     updateProject: (id: string, updates: Partial<Project>) => Promise<void>;
     deleteProject: (id: string) => Promise<void>;
+    refreshProjects: () => Promise<void>;
     pinProject: (id: string) => Promise<void>;
     unpinProject: (id: string) => Promise<void>;
 };
@@ -80,6 +81,23 @@ export function useLocalProjects(enabled: boolean): UseLocalProjectsReturn {
         setProjects((prev) => prev.filter((p) => p.id !== id));
     }, []);
 
+    const refreshProjects = useCallback(async () => {
+        if (!enabled) return;
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) {
+                setProjects([]);
+                return;
+            }
+            const parsed: unknown = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                setProjects(parsed as Project[]);
+            }
+        } catch (err) {
+            console.error('Failed to refresh local projects.', err);
+        }
+    }, [enabled]);
+
     const pinProject = useCallback(async (id: string) => {
         const pinnedAt = Date.now();
         setProjects((prev) =>
@@ -100,6 +118,7 @@ export function useLocalProjects(enabled: boolean): UseLocalProjectsReturn {
         createProject,
         updateProject,
         deleteProject,
+        refreshProjects,
         pinProject,
         unpinProject,
     };

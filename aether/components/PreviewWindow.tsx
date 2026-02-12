@@ -17,6 +17,7 @@ import { DesignPanel, type TextLayer } from './preview/DesignPanel';
 import { LayersPanel, type LayerNode } from './preview/LayersPanel';
 import { SelectionToolsModal, type ColorsReport, type FontsReport } from './SelectionToolsModal';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
+import { isAdminEmailClient } from '@/lib/admin-access';
 import {
     annotateHtmlForCodeMapping,
     editorLanguageForFileName,
@@ -32,6 +33,12 @@ type ProjectVersion = import('../hooks/useProjectVersions').ProjectVersion;
 
 type PreviewMode = 'preview' | 'design' | 'code';
 type DeviceViewport = 'desktop' | 'tablet' | 'mobile';
+type PageTransitionSettings = {
+    type: string;
+    duration: string;
+    easing: string;
+    distance: string;
+};
 
 interface PreviewWindowProps {
     projectId?: string | null;
@@ -67,6 +74,10 @@ interface PreviewWindowProps {
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
     projects?: Project[];
+    activePageName?: string;
+    onActivePageChange?: (pageName: string) => void;
+    pageTransitions?: Record<string, PageTransitionSettings>;
+    runtimePageHtml?: string | null;
 }
 
 type SelectionPayload = {
@@ -164,6 +175,79 @@ function clampPreviewZoom(value: number) {
     return Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
 }
 
+type TransitionAxis = 'x' | 'y';
+type TransitionDirection = 1 | -1;
+type ResolvedTransitionType = {
+    base: 'instant' | 'fade' | 'slide' | 'scale' | 'wipe' | 'blur' | 'push';
+    axis: TransitionAxis;
+    direction: TransitionDirection;
+};
+
+function parseTransitionType(rawType: string): ResolvedTransitionType {
+    const normalized = String(rawType || '').trim().toLowerCase();
+    const isLeft = normalized.includes('left');
+    const isRight = normalized.includes('right');
+    const isUp = normalized.includes('up');
+    const axis: TransitionAxis = isLeft || isRight ? 'x' : 'y';
+    const direction: TransitionDirection = isLeft || isUp ? -1 : 1;
+
+    if (normalized.startsWith('slide')) return { base: 'slide', axis, direction };
+    if (normalized.startsWith('scale')) return { base: 'scale', axis, direction };
+    if (normalized.startsWith('wipe')) return { base: 'wipe', axis, direction };
+    if (normalized.startsWith('blur')) return { base: 'blur', axis, direction };
+    if (normalized.startsWith('push')) return { base: 'push', axis, direction };
+    if (normalized.startsWith('fade')) return { base: 'fade', axis: 'y', direction: 1 };
+    return { base: 'instant', axis: 'y', direction: 1 };
+}
+
+function parseNonNegativeInt(value: string, fallback: number) {
+    const parsed = Number.parseInt(String(value || '').trim(), 10);
+    if (!Number.isFinite(parsed) || Number.isNaN(parsed)) return fallback;
+    return Math.max(0, parsed);
+}
+
+function toCssEasing(easing: string) {
+    const normalized = String(easing || '').trim().toLowerCase();
+    if (normalized === 'ease in') return 'ease-in';
+    if (normalized === 'ease out') return 'ease-out';
+    if (normalized === 'linear') return 'linear';
+    return 'ease-in-out';
+}
+
+function getTransitionStartStyle(type: ResolvedTransitionType, distancePx: number): React.CSSProperties {
+    const offset = Math.max(0, distancePx) * type.direction;
+
+    if (type.base === 'instant') return {};
+    if (type.base === 'fade') return { opacity: 0 };
+    if (type.base === 'slide') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset}px)` }
+            : { opacity: 0, transform: `translateY(${offset}px)` };
+    }
+    if (type.base === 'scale') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset}px) scale(0.95)` }
+            : { opacity: 0, transform: `translateY(${offset}px) scale(0.95)` };
+    }
+    if (type.base === 'wipe') {
+        if (type.axis === 'x') {
+            return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' };
+        }
+        return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(100% 0 0 0)' : 'inset(0 0 100% 0)' };
+    }
+    if (type.base === 'blur') {
+        return type.axis === 'x'
+            ? { opacity: 0, filter: 'blur(12px)', transform: `translateX(${offset}px)` }
+            : { opacity: 0, filter: 'blur(12px)', transform: `translateY(${offset}px)` };
+    }
+    if (type.base === 'push') {
+        return type.axis === 'x'
+            ? { opacity: 0, transform: `translateX(${offset * 1.4}px)` }
+            : { opacity: 0, transform: `translateY(${offset * 1.4}px)` };
+    }
+    return {};
+}
+
 function buildFigmaImportScript(data: Record<string, unknown>) {
     const serialized = JSON.stringify(data);
     return `(() => {
@@ -221,6 +305,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     onSelectModel,
     configuredProviders,
     projects = [],
+    activePageName: controlledPageName,
+    onActivePageChange,
+    pageTransitions = {},
+    runtimePageHtml = null,
 }) => {
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const [selected, setSelected] = useState<SelectionPayload | null>(null);
@@ -234,6 +322,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const imageInputRef = useRef<HTMLInputElement | null>(null);
     const lastIframeHtmlRef = useRef<string>('');
     const [activePageName, setActivePageName] = useState<string>('');
+    const [pageTransitionPhase, setPageTransitionPhase] = useState<'idle' | 'enter-from' | 'enter-to'>('idle');
     const [frameHtml, setFrameHtml] = useState<string>('');
     const [frameNonce, setFrameNonce] = useState(0);
     const [showExportMenu, setShowExportMenu] = useState(false);
@@ -341,6 +430,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const [isResizingCodeSplit, setIsResizingCodeSplit] = useState(false);
     const [outerHtmlPayload, setOuterHtmlPayload] = useState<{ id: string; html: string } | null>(null);
     const [isOuterHtmlLoading, setIsOuterHtmlLoading] = useState(false);
+    const pageTransitionTimerRef = useRef<number | null>(null);
 
     const primaryHtmlFile = useMemo(() => findPrimaryHtml(files), [files]);
     const primaryHtmlName = primaryHtmlFile?.name || 'index.html';
@@ -420,7 +510,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const codePreviewViewportSize = useElementSize(codePreviewViewportEl);
 
     const editable = Boolean(onFilesChange) && !previewingVersion;
-    const canUploadImages = Boolean(user) && editable && Boolean(projectId);
+    const canAdminUploadImages = useMemo(() => isAdminEmailClient(user?.email), [user?.email]);
+    const canUploadImages = Boolean(user) && canAdminUploadImages && editable && Boolean(projectId);
 
     const normalizedFiles = useMemo(() => {
         const mapped = files.map((f) => ({
@@ -491,6 +582,14 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [activePageName, htmlPages]);
 
     useEffect(() => {
+        if (!controlledPageName) return;
+        if (!htmlPages.includes(controlledPageName)) return;
+        if (activePageName === controlledPageName) return;
+        lastIframeHtmlRef.current = '';
+        setActivePageName(controlledPageName);
+    }, [activePageName, controlledPageName, htmlPages]);
+
+    useEffect(() => {
         setOuterHtmlPayload(null);
         setIsOuterHtmlLoading(false);
 
@@ -507,6 +606,82 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [activePageName, htmlPages]);
 
     const currentPageName = activePageName || primaryHtmlName || 'index.html';
+    useEffect(() => {
+        if (!onActivePageChange) return;
+        onActivePageChange(currentPageName);
+    }, [currentPageName, onActivePageChange]);
+    const currentPageTransition = pageTransitions[currentPageName] || {
+        type: 'Instant',
+        duration: '300',
+        easing: 'Ease In Out',
+        distance: '12',
+    };
+    const resolvedTransitionType = useMemo(
+        () => parseTransitionType(currentPageTransition.type),
+        [currentPageTransition.type]
+    );
+    const transitionDurationMs = useMemo(
+        () => parseNonNegativeInt(currentPageTransition.duration, 300),
+        [currentPageTransition.duration]
+    );
+    const transitionDistancePx = useMemo(
+        () => parseNonNegativeInt(currentPageTransition.distance, 12),
+        [currentPageTransition.distance]
+    );
+    const transitionEasingCss = useMemo(
+        () => toCssEasing(currentPageTransition.easing),
+        [currentPageTransition.easing]
+    );
+    const pageTransitionWrapperStyle = useMemo(() => {
+        const duration = transitionDurationMs;
+        const baseStart = getTransitionStartStyle(resolvedTransitionType, transitionDistancePx);
+        const shouldAnimate = resolvedTransitionType.base !== 'instant' && pageTransitionPhase !== 'idle' && duration > 0;
+        const style: React.CSSProperties = {
+            width: '100%',
+            height: '100%',
+            willChange: shouldAnimate ? 'opacity, transform, filter, clip-path' : undefined,
+        };
+        if (pageTransitionPhase === 'enter-from') {
+            Object.assign(style, baseStart);
+        } else if (pageTransitionPhase === 'enter-to') {
+            style.opacity = 1;
+            style.transform = 'translateX(0) translateY(0) scale(1)';
+            style.filter = 'blur(0)';
+            style.clipPath = 'inset(0 0 0 0)';
+            style.transition = `opacity ${duration}ms ${transitionEasingCss}, transform ${duration}ms ${transitionEasingCss}, filter ${duration}ms ${transitionEasingCss}, clip-path ${duration}ms ${transitionEasingCss}`;
+        }
+        return style;
+    }, [pageTransitionPhase, resolvedTransitionType, transitionDistancePx, transitionDurationMs, transitionEasingCss]);
+
+    useEffect(() => {
+        if (pageTransitionTimerRef.current != null) {
+            window.clearTimeout(pageTransitionTimerRef.current);
+            pageTransitionTimerRef.current = null;
+        }
+
+        if (resolvedTransitionType.base === 'instant' || transitionDurationMs <= 0) {
+            setPageTransitionPhase('idle');
+            return;
+        }
+
+        setPageTransitionPhase('enter-from');
+        const frameId = window.requestAnimationFrame(() => {
+            setPageTransitionPhase('enter-to');
+        });
+        pageTransitionTimerRef.current = window.setTimeout(() => {
+            setPageTransitionPhase('idle');
+            pageTransitionTimerRef.current = null;
+        }, transitionDurationMs + 34);
+
+        return () => {
+            window.cancelAnimationFrame(frameId);
+            if (pageTransitionTimerRef.current != null) {
+                window.clearTimeout(pageTransitionTimerRef.current);
+                pageTransitionTimerRef.current = null;
+            }
+        };
+    }, [currentPageName, projectId, resolvedTransitionType.base, transitionDurationMs]);
+
     const iframeKey = useMemo(() => {
         return `${projectId ?? 'project'}:${currentPageName}:${viewMode}:${frameNonce}`;
     }, [currentPageName, frameNonce, projectId, viewMode]);
@@ -529,10 +704,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [currentPageName, normalizedFiles]);
 
     useEffect(() => {
-        const nextHtml = currentPageHtml || previewCode || '';
+        const nextHtml = runtimePageHtml || currentPageHtml || previewCode || '';
         if (isDesignView && nextHtml === lastIframeHtmlRef.current) return;
         setFrameHtml(nextHtml);
-    }, [currentPageHtml, isDesignView, previewCode, projectId]);
+    }, [currentPageHtml, isDesignView, previewCode, projectId, runtimePageHtml]);
 
     useEffect(() => {
         setFrameNonce((prev) => prev + 1);
@@ -1825,6 +2000,9 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             onAuthClick?.();
             throw new Error('Sign in to upload images.');
         }
+        if (!canAdminUploadImages) {
+            throw new Error('Only admin accounts can upload images right now.');
+        }
 
         if (!editable) {
             throw new Error('Editing is disabled right now.');
@@ -1867,12 +2045,15 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
 
         return publicUrl;
-    }, [editable, onAuthClick, projectId, user]);
+    }, [canAdminUploadImages, editable, onAuthClick, projectId, user]);
 
     const uploadLibraryImageToSupabase = useCallback(async (file: globalThis.File) => {
         if (!user) {
             onAuthClick?.();
             throw new Error('Sign in to upload images.');
+        }
+        if (!canAdminUploadImages) {
+            throw new Error('Only admin accounts can upload images right now.');
         }
 
         if (!isSupabaseConfigured) {
@@ -1908,7 +2089,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
 
         return publicUrl;
-    }, [onAuthClick, user]);
+    }, [canAdminUploadImages, onAuthClick, user]);
 
     const handleImageFileChange = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0] ?? null;
@@ -2080,19 +2261,25 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [currentPageName, projectTitle]);
 
     const topButton =
-        'px-2.5 py-[5px] rounded-full border border-border bg-background/80 text-foreground ' +
-        'hover:bg-muted micro active:scale-[0.98] ' +
-        'text-xs font-medium flex items-center gap-1.5 whitespace-nowrap';
+        'px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground ' +
+        'hover:text-foreground hover:bg-background/60 micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center gap-1 whitespace-nowrap';
+
+    const topRectButton =
+        'px-2 py-[4px] rounded-lg border border-border bg-background text-foreground shadow-sm ' +
+        'hover:bg-background micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center gap-1 whitespace-nowrap';
 
     const topIconButton =
-        'p-[7px] rounded-full border border-border bg-background/80 text-foreground ' +
-        'hover:bg-muted micro active:scale-[0.98] inline-flex items-center justify-center';
+        'px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground ' +
+        'hover:text-foreground hover:bg-background/60 micro active:scale-[0.98] ' +
+        'text-xs font-semibold leading-none tracking-tight inline-flex items-center justify-center';
 
     const viewTabsWrap =
-        'flex items-center gap-[2px] rounded-full border border-border bg-muted p-[3px] shadow-sm shrink-0';
+        'flex items-center gap-[1px] rounded-full border border-border bg-muted p-[2px] shadow-sm shrink-0';
 
     const viewTab =
-        'px-2.5 py-[5px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap active:scale-[0.98] inline-flex items-center gap-1.5';
+        'px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap active:scale-[0.98] inline-flex items-center gap-1';
 
     const viewTabActive =
         'bg-background text-foreground shadow-sm';
@@ -2101,8 +2288,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         'text-muted-foreground hover:text-foreground hover:bg-background/60';
 
     const viewIconTab =
-        'px-2.5 py-[5px] rounded-full text-xs font-semibold leading-none tracking-tight micro active:scale-[0.98] inline-flex items-center justify-center';
- 
+        'px-2 py-[3px] rounded-full text-xs font-semibold leading-none tracking-tight micro active:scale-[0.98] inline-flex items-center justify-center';
+
     return ( 
         <div className="h-full flex flex-col bg-background border-l border-border"> 
             <div className="shrink-0 border-b border-border bg-background/80 backdrop-blur relative z-30 px-3 py-2 space-y-2"> 
@@ -2113,7 +2300,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             className={topIconButton} 
                             title={isSidebarHidden ? 'Show sidebar' : 'Hide sidebar'} 
                         > 
-                            {isSidebarHidden ? <Icons.PanelLeftOpen size={16} /> : <Icons.PanelLeftClose size={16} />} 
+                            {isSidebarHidden ? <Icons.PanelLeftOpen size={14} /> : <Icons.PanelLeftClose size={14} />} 
                         </button> 
  
                         <div className={viewTabsWrap}>
@@ -2155,8 +2342,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Fonts"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Type size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Fonts</span>
+                                <Icons.Type size={12} className="shrink-0" />
+                                <span>Fonts</span>
                             </button>
                             <button
                                 onClick={() => {
@@ -2175,8 +2362,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Colors"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Paintbrush size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Colors</span>
+                                <Icons.Paintbrush size={12} className="shrink-0" />
+                                <span>Colors</span>
                             </button>
                             <button
                                 onClick={() => {
@@ -2195,8 +2382,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Assets"
                                 data-selection-tool-trigger="true"
                             >
-                                <Icons.Image size={14} className="shrink-0" />
-                                <span className="hidden xl:inline">Assets</span>
+                                <Icons.Image size={12} className="shrink-0" />
+                                <span>Assets</span>
                             </button>
                         </div>
 
@@ -2207,7 +2394,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Desktop"
                                 aria-label="Desktop"
                             >
-                                <Icons.Monitor size={16} />
+                                <Icons.Monitor size={12} />
                             </button>
                             <button
                                 onClick={deviceViewport === 'tablet' ? undefined : () => setDeviceViewport('tablet')}
@@ -2215,7 +2402,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Tablet"
                                 aria-label="Tablet"
                             >
-                                <Icons.Tablet size={16} />
+                                <Icons.Tablet size={12} />
                             </button>
                             <button
                                 onClick={deviceViewport === 'mobile' ? undefined : () => setDeviceViewport('mobile')}
@@ -2223,28 +2410,10 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title="Mobile"
                                 aria-label="Mobile"
                             >
-                                <Icons.Smartphone size={16} />
+                                <Icons.Smartphone size={12} />
                             </button>
                         </div>
- 
-                        {previewingVersion && ( 
-                            <div className="ml-2 flex items-center gap-2 text-xs text-muted-foreground"> 
-                                <span className="px-3 py-[5px] rounded-full border border-white/30 dark:border-white/15 bg-white/35 dark:bg-white/10 text-black/70 dark:text-white/70 shadow-sm whitespace-nowrap"> 
-                                    Viewing v{previewingVersion.versionNumber} 
-                                </span> 
-                                <button onClick={onRestoreVersion} className={topButton} title="Restore this version"> 
-                                    <Icons.Check size={16} /> 
-                                    Restore
-                                </button>
-                                <button onClick={onBackToLatest} className={topButton} title="Back to latest">
-                                    <Icons.ChevronRight size={16} />
-                                    Latest
-                                </button>
-                            </div>
-                        )}
-                    </div>
- 
-                    <div className="flex items-center gap-1.5">
+
                         <div className={viewTabsWrap} aria-label="Edit actions">
                             <button
                                 onClick={() => {
@@ -2268,7 +2437,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={canUndo ? 'Undo' : 'Nothing to undo'}
                                 aria-label="Undo"
                             >
-                                <Icons.Undo size={16} />
+                                <Icons.Undo size={14} />
                             </button>
 
                             <button
@@ -2277,7 +2446,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={canRedo ? 'Redo' : 'Nothing to redo'}
                                 aria-label="Redo"
                             >
-                                <Icons.Redo size={16} />
+                                <Icons.Redo size={14} />
                             </button>
 
                             <button
@@ -2296,10 +2465,28 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 title={editable && isDirty && onCancelChanges ? 'Discard changes' : 'No unsaved changes'}
                                 aria-label="Discard changes"
                             >
-                                <Icons.X size={16} />
+                                <Icons.X size={14} />
                             </button>
                         </div>
-  
+ 
+                        {previewingVersion && ( 
+                            <div className="ml-2 flex items-center gap-2 text-xs text-muted-foreground"> 
+                                <span className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center">
+                                    Viewing v{previewingVersion.versionNumber} 
+                                </span> 
+                                <button onClick={onRestoreVersion} className={topButton} title="Restore this version"> 
+                                    <Icons.Check size={14} /> 
+                                    Restore
+                                </button>
+                                <button onClick={onBackToLatest} className={topButton} title="Back to latest">
+                                    <Icons.ChevronRight size={14} />
+                                    Latest
+                                </button>
+                            </div>
+                        )}
+                    </div>
+ 
+                    <div className="flex items-center gap-1.5">
                         {isCodeView ? (
                             <button
                                 type="button"
@@ -2307,21 +2494,21 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 className={topIconButton}
                                 title="Code snippets"
                             >
-                                <Icons.FileCode size={16} />
+                                <Icons.FileCode size={14} />
                             </button>
                         ) : null}
 
                         <button onClick={onShareClick} className={topIconButton} title="Share">
-                            <Icons.Share size={16} />
+                            <Icons.Share size={14} />
                         </button>
 
                         <div ref={exportMenuRef} className="relative">
                             <button
                                 onClick={() => setShowExportMenu((prev) => !prev)}
-                                className={`${topButton} ${exporting ? 'opacity-60 pointer-events-none' : ''}`}
+                                className={`${topRectButton} ${exporting ? 'opacity-60 pointer-events-none' : ''}`}
                                 title="Export"
                             >
-                                {exporting ? <Icons.Loader2 size={16} className="animate-spin" /> : <Icons.Download size={16} />}
+                                {exporting ? <Icons.Loader2 size={14} className="animate-spin" /> : <Icons.Download size={14} />}
                                 Export
                             </button>
 
@@ -2377,18 +2564,20 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                         )}
                     </div>
 
-                    <button
-                        onClick={onPublishClick}
-                        className={`${topButton} ${canPublish ? '' : 'opacity-40 pointer-events-none'}`}
-                        title={isPublic ? 'Manage publish' : 'Publish'}
-                    >
-                        <Icons.Globe size={16} />
-                        {isPublic ? 'Published' : 'Publish'}
-                    </button>
+                    {canPublish ? (
+                        <button
+                            onClick={onPublishClick}
+                            className={topRectButton}
+                            title={isPublic ? 'Manage publish' : 'Publish'}
+                        >
+                            <Icons.Globe size={14} />
+                            {isPublic ? 'Published' : 'Publish'}
+                        </button>
+                    ) : null}
 
                     {!user ? (
                         <button onClick={onAuthClick} className={topIconButton} title="Sign in">
-                            <Icons.User size={16} />
+                            <Icons.User size={14} />
                         </button>
                     ) : (
                         <>
@@ -2456,7 +2645,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             onApplyBackground={handleApplyBackground}
                             onRemoveBackground={handleRemoveBackground}
                             pageHtml={currentPageHtml ?? ''}
-                            canUploadBackgroundImage={Boolean(user)}
+                            canUploadBackgroundImage={Boolean(user) && canAdminUploadImages}
                             onUploadLibraryImage={uploadLibraryImageToSupabase}
                             onRequestSignIn={onAuthClick}
                             onDragStart={(event) => {
@@ -2533,7 +2722,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                         onApplyBackground={handleApplyBackground}
                         onRemoveBackground={handleRemoveBackground}
                         pageHtml={currentPageHtml ?? ''}
-                        canUploadBackgroundImage={Boolean(user)}
+                        canUploadBackgroundImage={Boolean(user) && canAdminUploadImages}
                         onUploadLibraryImage={uploadLibraryImageToSupabase}
                         onRequestSignIn={onAuthClick}
                         onDragStart={(event) => {
@@ -2848,15 +3037,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             </div> 
  
                             <div ref={setCodePreviewViewportEl} className="flex-1 min-h-0 bg-[#0c1216] overflow-hidden"> 
-                                <iframe 
-                                    key={iframeKey}
-                                    ref={iframeRef} 
-                                    srcDoc={srcDoc} 
-                                    sandbox="allow-scripts allow-forms allow-modals" 
-                                    style={previewZoomStyle}
-                                    className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                    title="Preview"
-                                />
+                                <div style={pageTransitionWrapperStyle}>
+                                    <iframe 
+                                        key={iframeKey}
+                                        ref={iframeRef} 
+                                        srcDoc={srcDoc} 
+                                        sandbox="allow-scripts allow-forms allow-modals" 
+                                        style={previewZoomStyle}
+                                        className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                        title="Preview"
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -2891,15 +3082,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 </>
                             ) : null}
                             {deviceViewport === 'desktop' ? (
-                                <iframe
-                                    key={iframeKey}
-                                    ref={iframeRef}
-                                    srcDoc={srcDoc}
-                                    sandbox="allow-scripts allow-forms allow-modals"
-                                    style={previewZoomStyle}
-                                    className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                    title="Preview"
-                                />
+                                <div style={pageTransitionWrapperStyle} className="h-full w-full">
+                                    <iframe
+                                        key={iframeKey}
+                                        ref={iframeRef}
+                                        srcDoc={srcDoc}
+                                        sandbox="allow-scripts allow-forms allow-modals"
+                                        style={previewZoomStyle}
+                                        className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                        title="Preview"
+                                    />
+                                </div>
                             ) : (
                                 <div className="absolute inset-0 bg-background flex items-center justify-center">
                                     <div
@@ -2911,15 +3104,17 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                             transformOrigin: 'center',
                                         }}
                                     >
-                                        <iframe
-                                            key={iframeKey}
-                                            ref={iframeRef}
-                                            srcDoc={srcDoc}
-                                            sandbox="allow-scripts allow-forms allow-modals"
-                                            style={previewZoomStyle}
-                                            className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                            title="Preview"
-                                        />
+                                        <div style={pageTransitionWrapperStyle} className="h-full w-full">
+                                            <iframe
+                                                key={iframeKey}
+                                                ref={iframeRef}
+                                                srcDoc={srcDoc}
+                                                sandbox="allow-scripts allow-forms allow-modals"
+                                                style={previewZoomStyle}
+                                                className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                                title="Preview"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             )}

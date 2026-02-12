@@ -4,9 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { siteConfig } from "@/lib/site-config";
 
-export function SiteFooter() {
+type SiteFooterProps = {
+  forceVisible?: boolean;
+};
+
+export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
   const pathname = usePathname();
-  if (pathname.startsWith("/studio") || pathname.startsWith("/share")) return null;
+  if (!forceVisible && (pathname.startsWith("/studio") || pathname.startsWith("/share"))) return null;
 
   return (
     <footer className="bg-background border-t">

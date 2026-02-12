@@ -13,6 +13,7 @@ export type ComponentCategory =
 
 export type ComponentSummary = {
   id: string;
+  createdBy?: string;
   slug: string;
   title: string;
   description: string;

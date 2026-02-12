@@ -17,6 +17,8 @@ export default function ComponentDetailPage() {
   }, [params?.slug]);
 
   const [item, setItem] = useState<ComponentDetail | null>(null);
+  const [moreFromCreator, setMoreFromCreator] = useState<ComponentSummary[]>([]);
+  const [relatedComponents, setRelatedComponents] = useState<ComponentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,11 +31,18 @@ export default function ComponentDetailPage() {
       setError(null);
       try {
         const res = await fetch(`/api/components/${encodeURIComponent(slug)}/summary`, { cache: "no-store" });
-        const body = (await res.json().catch(() => null)) as null | { item?: ComponentSummary; error?: string };
+        const body = (await res.json().catch(() => null)) as null | {
+          item?: ComponentSummary;
+          moreFromCreator?: ComponentSummary[];
+          relatedComponents?: ComponentSummary[];
+          error?: string;
+        };
         if (!res.ok) throw new Error(body?.error || "Unable to load component.");
         if (!body?.item) throw new Error("Not found.");
         if (!active) return;
         setItem({ ...(body.item as ComponentSummary), code: "" });
+        setMoreFromCreator(Array.isArray(body.moreFromCreator) ? body.moreFromCreator : []);
+        setRelatedComponents(Array.isArray(body.relatedComponents) ? body.relatedComponents : []);
         // Best-effort view counter.
         void fetch(`/api/components/${encodeURIComponent(slug)}/view`, {
           method: "POST",
@@ -44,6 +53,8 @@ export default function ComponentDetailPage() {
         if (!active) return;
         setError(err instanceof Error ? err.message : "Unable to load component.");
         setItem(null);
+        setMoreFromCreator([]);
+        setRelatedComponents([]);
       } finally {
         if (active) setLoading(false);
       }
@@ -85,5 +96,11 @@ export default function ComponentDetailPage() {
     );
   }
 
-  return <ComponentDetailView item={item} />;
+  return (
+    <ComponentDetailView
+      item={item}
+      moreFromCreator={moreFromCreator}
+      relatedComponents={relatedComponents}
+    />
+  );
 }

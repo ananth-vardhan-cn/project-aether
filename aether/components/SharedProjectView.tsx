@@ -15,10 +15,11 @@ interface SharedProject {
 
 interface SharedProjectViewProps {
     shareId: string;
+    initialPath?: string;
     onBack: () => void;
 }
 
-export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, onBack }) => {
+export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, initialPath, onBack }) => {
     const [project, setProject] = useState<SharedProject | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,11 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, o
             setError(null);
 
             try {
-                const response = await fetch(`/api/share/${encodeURIComponent(shareId)}`, {
+                const resolvedPath = String(initialPath || '').trim();
+                const query = resolvedPath
+                    ? `?path=${encodeURIComponent(resolvedPath)}`
+                    : '';
+                const response = await fetch(`/api/share/${encodeURIComponent(shareId)}${query}`, {
                     method: 'GET',
                 });
                 const payload = (await response.json().catch(() => ({}))) as Partial<SharedProject> & {
@@ -51,7 +56,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, o
         };
 
         fetchProject();
-    }, [shareId]);
+    }, [initialPath, shareId]);
 
     const typedFiles = useMemo((): File[] => {
         if (!project?.files?.length) return [];
@@ -63,9 +68,12 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, o
     }, [project?.files]);
 
     const htmlPreview = useMemo(() => {
+        if (String(initialPath || '').trim() && String(project?.previewCode || '').trim()) {
+            return String(project?.previewCode || '');
+        }
         if (!typedFiles.length) return '';
         return getPreviewHtml(typedFiles, project?.previewCode || '');
-    }, [project?.previewCode, typedFiles]);
+    }, [initialPath, project?.previewCode, typedFiles]);
 
     const shouldRenderHtml = Boolean(htmlPreview?.trim());
 

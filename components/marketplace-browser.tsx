@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
+import { isAdminEmailClient } from "@/lib/admin-access";
 
 type PendingUpload = {
   id: string;
@@ -30,6 +31,7 @@ type PendingUpload = {
 type MarketplaceBrowserProps = {
   initialItems: MarketplaceTemplate[];
   initialHasMore?: boolean;
+  initialQuery?: string;
 };
 
 const stripUploadExtension = (fileName: string) =>
@@ -39,10 +41,15 @@ const PAGE_SIZE = 24;
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
-export function MarketplaceBrowser({ initialItems, initialHasMore }: MarketplaceBrowserProps) {
+export function MarketplaceBrowser({
+  initialItems,
+  initialHasMore,
+  initialQuery = "",
+}: MarketplaceBrowserProps) {
   const { user, session } = useAuth();
+  const canAdminUploadTemplates = isAdminEmailClient(user?.email);
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState<SortKey>("latest");
   const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
@@ -92,6 +99,11 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
   }, [fetchPage]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canAdminUploadTemplates) {
+      setError("Only admin accounts can upload templates right now.");
+      event.target.value = "";
+      return;
+    }
     const files = Array.from(event.target.files ?? []);
     if (!files.length) return;
     const supported = files.filter((file) =>
@@ -132,6 +144,10 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
     if (!pendingUploads.length) return;
     if (!user || !session?.access_token) {
       setError("Sign in to upload templates.");
+      return;
+    }
+    if (!canAdminUploadTemplates) {
+      setError("Only admin accounts can upload templates right now.");
       return;
     }
     setIsUploading(true);
@@ -203,12 +219,14 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
             menuLabel="Timeframe"
             triggerClassName="h-10 min-w-[170px]"
           />
-          <Button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-          >
-            Upload HTML
-          </Button>
+          {user && canAdminUploadTemplates ? (
+            <Button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+            >
+              Upload HTML
+            </Button>
+          ) : null}
           <CardStyleToggle
             useFramerStyleCards={useFramerStyleCards}
             setUseFramerStyleCards={setUseFramerStyleCards}
@@ -224,7 +242,6 @@ export function MarketplaceBrowser({ initialItems, initialHasMore }: Marketplace
             className="hidden"
           />
         </div>
-
         {pendingUploads.length ? (
           <div className="bg-card mt-4 rounded-xl border p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -432,17 +449,6 @@ function MarketplaceCard({
         TEMPLATE_ACCENTS.length
     ];
 
-  const formatPrice = (priceCents: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 0,
-    }).format(priceCents / 100);
-  const priceLabel = item.premium
-    ? "PRO"
-    : item.priceCents != null
-      ? formatPrice(item.priceCents)
-      : "Free";
   const coverImage = images[0] ?? null;
 
   if (!useFramerStyleCards) {
@@ -464,10 +470,6 @@ function MarketplaceCard({
               {item.premium ? (
                 <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                   PRO
-                </span>
-              ) : item.priceCents != null ? (
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                  {formatPrice(item.priceCents)}
                 </span>
               ) : null}
             </div>
@@ -560,9 +562,11 @@ function MarketplaceCard({
           <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
             {item.name}
           </h2>
-          <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
-            {priceLabel}
-          </span>
+          {item.premium ? (
+            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+              PRO
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">

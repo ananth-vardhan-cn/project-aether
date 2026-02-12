@@ -5,6 +5,7 @@ import path from "path";
 
 import type {
   MarketplaceTemplate,
+  TemplatePageMeta,
   TemplateFileEntry,
   TemplateManifest,
 } from "@/lib/marketplace-types";
@@ -12,9 +13,36 @@ import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
 import { getTimeCutoffIso } from "@/lib/listing-params";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import {
+  buildTemplateDetailSnapshot,
+  coerceTemplateDetailSnapshot,
+} from "@/lib/template-detail";
 
 const MARKETPLACE_BUCKET = "marketplace";
 const TEMPLATE_PREFIX = "templates";
+const MAX_STUDIO_HTML_BYTES = 10 * 1024 * 1024;
+
+export type StudioPublishSeoEntry = {
+  title?: string;
+  keywords?: string;
+  description?: string;
+  faviconPath?: string;
+};
+
+export type StudioPublishState = {
+  publishSlug: string;
+  title: string;
+  pageSlug: string;
+  seoByPage: Record<string, StudioPublishSeoEntry>;
+  richDescription: string;
+  price: string;
+  purchaseUrl: string;
+  isPrivate: boolean;
+  includeWatermark: boolean;
+  shareSourceCode: boolean;
+  canUsePrivate: boolean;
+  previewImageUrl?: string;
+};
 
 function getContentType(filePath: string) {
   const ext = path.extname(filePath).toLowerCase();
@@ -100,6 +128,16 @@ function asStringArray(value: unknown) {
   return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
 }
 
+function extractLatestBuildSummary(messages: unknown) {
+  if (!Array.isArray(messages)) return "";
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const row = (messages[index] || {}) as Record<string, unknown>;
+    const summary = asString(row.buildSummary || "").trim();
+    if (summary) return summary;
+  }
+  return "";
+}
+
 function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
   const coverPath = asString(row["cover_path"]);
   const screenshotPaths = asStringArray(row["screenshot_paths"]);
@@ -114,14 +152,36 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
 
   return {
     id: asString(row["id"]),
+    createdBy: asNullableString(row["created_by"]) ?? undefined,
     slug: asString(row["slug"]),
     name: asString(row["name"]),
     description: asString(row["description"]) || undefined,
+    richDescription: asString(row["rich_description"]) || undefined,
     author: author || undefined,
     authorAvatarUrl,
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
+    isPrivate: Boolean(row["is_private"]),
+    includeWatermark: row["include_watermark"] == null ? true : Boolean(row["include_watermark"]),
+    shareSourceCode: row["share_source_code"] == null ? true : Boolean(row["share_source_code"]),
+    publishSlug: asNullableString(row["publish_slug"]),
+    seoPageSlug: asNullableString(row["seo_page_slug"]),
+    detailSnapshot: coerceTemplateDetailSnapshot(row["detail_snapshot"] || undefined) || undefined,
+    pages: (() => {
+      const rawPages = row["pages"];
+      if (!Array.isArray(rawPages)) return undefined;
+      const normalized = rawPages
+        .map((entry) => {
+          const page = (entry || {}) as Record<string, unknown>;
+          const slug = asString(page.slug || "").trim().toLowerCase();
+          const name = asString(page.name || "").trim();
+          if (!slug) return null;
+          return { slug, name: name || slug } satisfies TemplatePageMeta;
+        })
+        .filter((entry): entry is TemplatePageMeta => Boolean(entry));
+      return normalized.length ? normalized : undefined;
+    })(),
     viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
     downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
@@ -152,6 +212,137 @@ async function createUniqueTemplateSlug(base: string) {
   }
 }
 
+function normalizePublishSlug(input: string) {
+  return slugify(input || "");
+}
+
+function parseStudioSeoMap(value: unknown): Record<string, StudioPublishSeoEntry> {
+  if (!value || typeof value !== "object") return {};
+  const entries = Object.entries(value as Record<string, unknown>);
+  const output: Record<string, StudioPublishSeoEntry> = {};
+  for (const [pageSlug, entry] of entries) {
+    const normalizedSlug = normalizePublishSlug(pageSlug);
+    if (!normalizedSlug || !entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    output[normalizedSlug] = {
+      title: asString(row.title || "").trim() || undefined,
+      keywords: asString(row.keywords || "").trim() || undefined,
+      description: asString(row.description || "").trim() || undefined,
+      faviconPath: asString(row.faviconPath || "").trim() || undefined,
+    };
+  }
+  return output;
+}
+
+async function getLatestTemplateForProject(projectId: string, userId: string) {
+  const admin = getSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("marketplace_templates")
+    .select("*")
+    .eq("created_by", userId)
+    .eq("source_project_id", projectId)
+    .order("updated_at", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const rows = (data || []) as Record<string, unknown>[];
+  return rows[0] || null;
+}
+
+export async function isPublishSlugAvailable(args: {
+  slug: string;
+  excludeProjectId?: string | null;
+}) {
+  const admin = getSupabaseAdminClient();
+  const normalizedSlug = normalizePublishSlug(args.slug);
+  if (!normalizedSlug) {
+    return { slug: "", available: false, reason: "Slug is required." };
+  }
+
+  let query = admin
+    .from("projects")
+    .select("id")
+    .ilike("publish_slug", normalizedSlug)
+    .limit(1);
+
+  const excludeProjectId = String(args.excludeProjectId || "").trim();
+  if (excludeProjectId) {
+    query = query.neq("id", excludeProjectId);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = (data || []) as Array<Record<string, unknown>>;
+  return { slug: normalizedSlug, available: rows.length === 0 };
+}
+
+export async function getStudioPublishState(args: {
+  userId: string;
+  projectId: string;
+  defaultTitle: string;
+  defaultPageSlug: string;
+  canUsePrivate: boolean;
+}): Promise<StudioPublishState> {
+  const admin = getSupabaseAdminClient();
+  const projectId = String(args.projectId || "").trim();
+  if (!projectId) throw new Error("Project id is required.");
+
+  const { data: project, error: projectError } = await admin
+    .from("projects")
+    .select("id,user_id,name,publish_slug,publish_settings")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (projectError) throw projectError;
+  if (!project) throw new Error("Project not found.");
+
+  const ownerId = asString((project as Record<string, unknown>).user_id).trim();
+  if (!ownerId || ownerId !== args.userId) {
+    throw new Error("Unauthorized: only project owners can publish.");
+  }
+
+  const settingsRaw = ((project as Record<string, unknown>).publish_settings || {}) as Record<string, unknown>;
+  const general = (settingsRaw.general || {}) as Record<string, unknown>;
+  const sellTemplate = (settingsRaw.sellTemplate || {}) as Record<string, unknown>;
+
+  const listing = await getLatestTemplateForProject(projectId, args.userId);
+  const listingSlug = asString(listing?.slug || "").trim();
+  const coverPath = asString(listing?.cover_path || "").trim();
+  const previewImageUrl =
+    listingSlug && coverPath
+      ? `/api/marketplace/${encodeURIComponent(listingSlug)}/media/${encodeURIComponent(path.posix.basename(coverPath))}`
+      : undefined;
+
+  const projectName = asString((project as Record<string, unknown>).name || "").trim() || args.defaultTitle;
+  const publishSlug =
+    asString((project as Record<string, unknown>).publish_slug || "").trim() ||
+    asString(general.publishSlug || "").trim() ||
+    normalizePublishSlug(projectName) ||
+    "my-project";
+
+  const title = asString(general.title || "").trim() || projectName || args.defaultTitle;
+  const pageSlug = normalizePublishSlug(asString(general.pageSlug || "").trim() || args.defaultPageSlug || "home") || "home";
+  const seoByPage = parseStudioSeoMap(settingsRaw.seoByPage || {});
+
+  const listingPriceCents = asNullableNumber(listing?.price_cents);
+  const listingPurchaseUrl = asNullableString(listing?.purchase_url) || "";
+
+  return {
+    publishSlug,
+    title,
+    pageSlug,
+    seoByPage,
+    richDescription: asString(sellTemplate.richDescription || listing?.rich_description || "").trim(),
+    price:
+      asString(sellTemplate.price || "").trim() ||
+      (listingPriceCents != null ? (listingPriceCents / 100).toFixed(2) : ""),
+    purchaseUrl: asString(sellTemplate.purchaseUrl || listingPurchaseUrl || "").trim(),
+    isPrivate: args.canUsePrivate ? Boolean(sellTemplate.isPrivate ?? listing?.is_private ?? false) : false,
+    includeWatermark: Boolean(sellTemplate.includeWatermark ?? listing?.include_watermark ?? true),
+    shareSourceCode: Boolean(sellTemplate.shareSourceCode ?? listing?.share_source_code ?? true),
+    canUsePrivate: Boolean(args.canUsePrivate),
+    previewImageUrl,
+  };
+}
+
 export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
@@ -170,7 +361,7 @@ export async function listMarketplaceTemplates(args?: {
   const timeCutoffIso = getTimeCutoffIso(time);
 
   const baseSelect =
-    "id,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+    "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
   const baseSelectWithProfile = `${baseSelect},profiles:created_by(full_name,avatar_url)`;
 
   let query = admin
@@ -217,7 +408,7 @@ export async function listMarketplaceTemplates(args?: {
       let fallbackQuery = admin
         .from("marketplace_templates")
         .select(
-          "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
+          "id,created_by,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
         )
         .eq("is_public", true)
         .order("updated_at", { ascending: false })
@@ -234,7 +425,7 @@ export async function listMarketplaceTemplates(args?: {
           let noProfileFallback = admin
             .from("marketplace_templates")
             .select(
-              "id,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+              "id,created_by,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
             )
             .eq("is_public", true)
             .order("updated_at", { ascending: false })
@@ -263,14 +454,95 @@ export async function listMarketplaceTemplates(args?: {
 
 export async function getMarketplaceTemplateBySlug(slug: string): Promise<MarketplaceTemplate | null> {
   const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
+  let data: Record<string, unknown> | null = null;
+
+  const withProfile = await admin
     .from("marketplace_templates")
-    .select("*")
+    .select("*,profiles:created_by(full_name,avatar_url)")
     .eq("slug", slug)
     .maybeSingle();
-  if (error) throw error;
+
+  if (withProfile.error) {
+    const message = String(withProfile.error.message || "").toLowerCase();
+    if (message.includes("profiles") || message.includes("created_by")) {
+      const fallback = await admin
+        .from("marketplace_templates")
+        .select("*")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (fallback.error) throw fallback.error;
+      data = (fallback.data || null) as Record<string, unknown> | null;
+    } else {
+      throw withProfile.error;
+    }
+  } else {
+    data = (withProfile.data || null) as Record<string, unknown> | null;
+  }
+
   if (!data) return null;
   return toTemplateResponse(data);
+}
+
+export async function listMoreTemplatesByCreatorSupabase(args: {
+  creatorId: string;
+  excludeSlug: string;
+  limit?: number;
+}): Promise<MarketplaceTemplate[]> {
+  const admin = getSupabaseAdminClient();
+  const creatorId = String(args.creatorId || "").trim();
+  const excludeSlug = String(args.excludeSlug || "").trim();
+  if (!creatorId || !excludeSlug) return [];
+
+  const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
+  const { data, error } = await admin
+    .from("marketplace_templates")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .eq("is_public", true)
+    .eq("created_by", creatorId)
+    .neq("slug", excludeSlug)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+}
+
+export async function listRelatedTemplatesSupabase(args: {
+  excludeSlug: string;
+  excludeCreatorId?: string | null;
+  keyword?: string | null;
+  limit?: number;
+}): Promise<MarketplaceTemplate[]> {
+  const admin = getSupabaseAdminClient();
+  const excludeSlug = String(args.excludeSlug || "").trim();
+  if (!excludeSlug) return [];
+  const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
+
+  let query = admin
+    .from("marketplace_templates")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .eq("is_public", true)
+    .neq("slug", excludeSlug)
+    .order("views_count", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+
+  const excludeCreatorId = String(args.excludeCreatorId || "").trim();
+  if (excludeCreatorId) {
+    query = query.neq("created_by", excludeCreatorId);
+  }
+
+  const keyword = String(args.keyword || "").trim();
+  if (keyword) {
+    const safeKeyword = keyword.replace(/[^a-z0-9\s_-]/gi, " ").trim();
+    if (safeKeyword) {
+      const pattern = `%${safeKeyword}%`;
+      query = query.or(`name.ilike.${pattern},description.ilike.${pattern}`);
+    }
+  }
+
+  const { data, error } = await query;
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
 export async function getMarketplaceTemplateManifest(slug: string): Promise<TemplateManifest | null> {
@@ -305,6 +577,256 @@ export function getMarketplaceStoragePaths(slug: string) {
   };
 }
 
+export async function publishStudioTemplateFromProject(args: {
+  userId: string;
+  projectId: string;
+  file: File;
+  cover?: File | null;
+  title: string;
+  author: string;
+  publishSlug: string;
+  pageSlug: string;
+  seoByPage: Record<string, StudioPublishSeoEntry>;
+  richDescription: string;
+  priceCents: number | null;
+  purchaseUrl: string | null;
+  isPrivate: boolean;
+  includeWatermark: boolean;
+  shareSourceCode: boolean;
+  canUsePrivate: boolean;
+  faviconFile?: File | null;
+  faviconPageSlug?: string | null;
+}) {
+  const admin = getSupabaseAdminClient();
+  const projectId = String(args.projectId || "").trim();
+  if (!projectId) throw new Error("Project id is required.");
+
+  const fileName = asString(args.file?.name || "");
+  const lowerName = fileName.toLowerCase();
+  if (!lowerName.endsWith(".html") && !lowerName.endsWith(".htm")) {
+    throw new Error("Only single .html files are supported.");
+  }
+  if (typeof args.file.size === "number" && args.file.size > MAX_STUDIO_HTML_BYTES) {
+    throw new Error(`HTML file is too large (${Math.ceil(args.file.size / 1024 / 1024)}MB). Max ${Math.round(MAX_STUDIO_HTML_BYTES / 1024 / 1024)}MB.`);
+  }
+
+  const normalizedPublishSlug = normalizePublishSlug(args.publishSlug);
+  if (!normalizedPublishSlug) {
+    throw new Error("URL slug is required.");
+  }
+
+  const availability = await isPublishSlugAvailable({
+    slug: normalizedPublishSlug,
+    excludeProjectId: projectId,
+  });
+  if (!availability.available) {
+    throw new Error("This URL is already taken.");
+  }
+
+  const { data: project, error: projectError } = await admin
+    .from("projects")
+    .select("id,user_id,publish_settings,name,messages")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (projectError) throw projectError;
+  if (!project) throw new Error("Project not found.");
+
+  const ownerId = asString((project as Record<string, unknown>).user_id).trim();
+  if (!ownerId || ownerId !== args.userId) {
+    throw new Error("Unauthorized: only project owners can publish.");
+  }
+
+  const existingTemplate = await getLatestTemplateForProject(projectId, args.userId);
+  const projectName = asString((project as Record<string, unknown>).name || "").trim() || "template";
+  const templateSlug =
+    asString(existingTemplate?.slug || "").trim() ||
+    (await createUniqueTemplateSlug(args.title || projectName));
+  const paths = getMarketplaceStoragePaths(templateSlug);
+
+  const uploadBytes = async (storagePath: string, bytes: Buffer) => {
+    const { error } = await admin.storage
+      .from(MARKETPLACE_BUCKET)
+      .upload(storagePath, bytes, {
+        upsert: true,
+        contentType: getContentType(storagePath),
+        cacheControl: "3600",
+      });
+    if (error) throw error;
+  };
+
+  const htmlBuffer = Buffer.from(await args.file.arrayBuffer());
+  const htmlRelPath = "index.html";
+  await uploadBytes(`${paths.filesPrefix}/${htmlRelPath}`, htmlBuffer);
+
+  const zip = new AdmZip();
+  zip.addFile(htmlRelPath, htmlBuffer);
+  await uploadBytes(paths.zipPath, zip.toBuffer());
+
+  const fileEntries: TemplateFileEntry[] = [{
+    path: htmlRelPath,
+    size: htmlBuffer.length,
+    extension: ".html",
+    type: "text",
+  }];
+
+  let coverPath = asString(existingTemplate?.cover_path || "").trim() || null;
+  if (args.cover) {
+    const coverExt = getImageExtension(args.cover);
+    if (!coverExt) throw new Error("Preview image must be PNG, JPG, WEBP, or GIF.");
+    const nextCoverPath = `${paths.mediaPrefix}/cover${coverExt}`;
+    const coverBytes = Buffer.from(await args.cover.arrayBuffer());
+    await uploadBytes(nextCoverPath, coverBytes);
+    coverPath = nextCoverPath;
+  }
+
+  if (!coverPath) {
+    throw new Error("Preview image is required.");
+  }
+
+  const nextSeoByPage = parseStudioSeoMap(args.seoByPage);
+  const faviconPageSlug = normalizePublishSlug(args.faviconPageSlug || "");
+  if (args.faviconFile && faviconPageSlug) {
+    const faviconExt = getImageExtension(args.faviconFile);
+    if (!faviconExt) {
+      throw new Error("Favicon must be PNG, JPG, WEBP, or GIF.");
+    }
+    const faviconPath = `${paths.mediaPrefix}/favicon-${faviconPageSlug}${faviconExt}`;
+    const faviconBytes = Buffer.from(await args.faviconFile.arrayBuffer());
+    await uploadBytes(faviconPath, faviconBytes);
+    nextSeoByPage[faviconPageSlug] = {
+      ...(nextSeoByPage[faviconPageSlug] || {}),
+      faviconPath,
+    };
+  }
+
+  const normalizedPageSlug = normalizePublishSlug(args.pageSlug) || "home";
+  const selectedSeo = nextSeoByPage[normalizedPageSlug] || {};
+  const canUsePrivate = Boolean(args.canUsePrivate);
+  const isPrivate = canUsePrivate ? Boolean(args.isPrivate) : false;
+  const isPublic = !isPrivate;
+  const buildSummary = extractLatestBuildSummary((project as Record<string, unknown>).messages);
+
+  let publishPages: TemplatePageMeta[] = [];
+  const { data: pageRows, error: pageRowsError } = await admin
+    .from("project_pages")
+    .select("name,page_slug,sort_order")
+    .eq("project_id", projectId)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (!pageRowsError) {
+    const rows = (pageRows || []) as Array<Record<string, unknown>>;
+    publishPages = rows
+      .map((row) => {
+        const slug = normalizePublishSlug(asString(row.page_slug || ""));
+        if (!slug) return null;
+        const name = asString(row.name || "").trim() || slug;
+        return { name, slug } satisfies TemplatePageMeta;
+      })
+      .filter((entry): entry is TemplatePageMeta => Boolean(entry));
+  }
+  if (!publishPages.length) {
+    publishPages = [{ name: "Home", slug: normalizedPageSlug || "home" }];
+  }
+
+  const detailSnapshot = buildTemplateDetailSnapshot({
+    title: args.title.trim() || projectName,
+    seoDescription: asString(selectedSeo.description || "").trim(),
+    seoKeywords: asString(selectedSeo.keywords || "").trim(),
+    buildSummary,
+    pages: publishPages,
+  });
+
+  const settingsPayload = {
+    general: {
+      title: args.title.trim(),
+      pageSlug: normalizedPageSlug,
+      publishSlug: normalizedPublishSlug,
+    },
+    seoByPage: nextSeoByPage,
+    sellTemplate: {
+      richDescription: args.richDescription.trim(),
+      price: "",
+      purchaseUrl: "",
+      isPrivate,
+      includeWatermark: Boolean(args.includeWatermark),
+      shareSourceCode: Boolean(args.shareSourceCode),
+    },
+    updatedAt: new Date().toISOString(),
+    listingSlug: templateSlug,
+  };
+
+  const entryPath = selectEntryPath(fileEntries);
+  const sizeBytes = fileEntries.reduce((sum, file) => sum + file.size, 0);
+  const manifest: TemplateManifest = {
+    slug: templateSlug,
+    entryPath,
+    files: fileEntries.sort((a, b) => a.path.localeCompare(b.path)),
+  };
+
+  await uploadBytes(paths.manifestPath, Buffer.from(JSON.stringify(manifest, null, 2), "utf-8"));
+
+  const upsertPayload = {
+    slug: templateSlug,
+    name: args.title.trim() || "Untitled",
+    description: asString(selectedSeo.description || "").trim() || detailSnapshot.summary,
+    rich_description: args.richDescription.trim() || null,
+    author: args.author.trim() || null,
+    created_by: args.userId,
+    source_project_id: projectId,
+    publish_slug: normalizedPublishSlug,
+    seo_page_slug: normalizedPageSlug,
+    seo: nextSeoByPage,
+    detail_snapshot: detailSnapshot,
+    is_public: isPublic,
+    is_private: isPrivate,
+    include_watermark: Boolean(args.includeWatermark),
+    share_source_code: Boolean(args.shareSourceCode),
+    premium: false,
+    price_cents: null,
+    purchase_url: null,
+    file_count: manifest.files.length,
+    size_bytes: sizeBytes,
+    entry_path: entryPath ?? null,
+    zip_path: paths.zipPath,
+    cover_path: coverPath,
+    manifest,
+    favicon_path: asString(selectedSeo.faviconPath || "").trim() || null,
+  };
+
+  let row: Record<string, unknown> | null = null;
+  if (existingTemplate?.id) {
+    const { data, error } = await admin
+      .from("marketplace_templates")
+      .update(upsertPayload)
+      .eq("id", asString(existingTemplate.id))
+      .select("*")
+      .single();
+    if (error) throw error;
+    row = (data || null) as Record<string, unknown> | null;
+  } else {
+    const { data, error } = await admin
+      .from("marketplace_templates")
+      .insert(upsertPayload)
+      .select("*")
+      .single();
+    if (error) throw error;
+    row = (data || null) as Record<string, unknown> | null;
+  }
+
+  const { error: projectUpdateError } = await admin
+    .from("projects")
+    .update({
+      publish_slug: normalizedPublishSlug,
+      publish_settings: settingsPayload,
+    })
+    .eq("id", projectId)
+    .eq("user_id", args.userId);
+  if (projectUpdateError) throw projectUpdateError;
+
+  if (!row) throw new Error("Publish failed.");
+  return toTemplateResponse(row);
+}
+
 export async function createMarketplaceTemplateFromUpload(args: {
   userId: string;
   file: File;
@@ -325,9 +847,8 @@ export async function createMarketplaceTemplateFromUpload(args: {
 
   // Avoid server crashes when extremely large uploads are posted.
   // This code path reads the entire file into memory (Buffer.from(arrayBuffer)).
-  const maxHtmlBytes = 10 * 1024 * 1024; // 10 MB
-  if (typeof args.file.size === "number" && args.file.size > maxHtmlBytes) {
-    throw new Error(`HTML file is too large (${Math.ceil(args.file.size / 1024 / 1024)}MB). Max ${Math.round(maxHtmlBytes / 1024 / 1024)}MB.`);
+  if (typeof args.file.size === "number" && args.file.size > MAX_STUDIO_HTML_BYTES) {
+    throw new Error(`HTML file is too large (${Math.ceil(args.file.size / 1024 / 1024)}MB). Max ${Math.round(MAX_STUDIO_HTML_BYTES / 1024 / 1024)}MB.`);
   }
 
   const baseName =

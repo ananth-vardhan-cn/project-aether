@@ -5,11 +5,11 @@ import type { File as ProjectFile } from "@/aether/types";
 import type { TemplateManifest } from "@/lib/marketplace-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type TemplateViewerProps = {
   slug: string;
   entryPath?: string;
+  activeTab?: "preview" | "code";
 };
 
 type FileResponse = {
@@ -17,23 +17,14 @@ type FileResponse = {
   binary?: boolean;
 };
 
-const tabs = [
-  { key: "preview", label: "Preview" },
-  { key: "code", label: "Code" },
-] as const;
-
-export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
+export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: TemplateViewerProps) {
   const { session } = useAuth();
-  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]["key"]>(
-    "preview"
-  );
   const [manifest, setManifest] = useState<TemplateManifest | null>(null);
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<string>("");
   const [locked, setLocked] = useState(false);
-  const [downloadPending, setDownloadPending] = useState(false);
 
   useEffect(() => {
     // Best-effort analytics; never block rendering.
@@ -162,54 +153,8 @@ export function MarketplaceTemplateViewer({ slug }: TemplateViewerProps) {
     [normalizedFiles, selectedFile]
   );
 
-  const handleDownload = async () => {
-    if (downloadPending) return;
-    setDownloadPending(true);
-    setError(null);
-    try {
-      const headers = session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : undefined;
-      const res = await fetch(`/api/marketplace/${slug}/download-url`, { headers, cache: "no-store" });
-      const body = (await res.json().catch(() => null)) as null | { url?: string; error?: string };
-      if (!res.ok || !body?.url) {
-        if ([401, 402, 403].includes(res.status)) {
-          setLocked(true);
-          throw new Error(body?.error || "Upgrade to Pro to download.");
-        }
-        throw new Error(body?.error || "Download failed.");
-      }
-      window.location.href = body.url;
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Download failed.");
-    } finally {
-      setDownloadPending(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <SegmentedControl
-            value={activeTab}
-            onValueChange={setActiveTab}
-            options={tabs.map((tab) => ({ value: tab.key, label: tab.label }))}
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="rounded-full shadow-sm"
-            onClick={handleDownload}
-            disabled={downloadPending}
-          >
-            {downloadPending ? "Preparing..." : "Download zip"}
-          </Button>
-        </div>
-      </div>
-
       <div className="rounded-2xl border border-border bg-card p-4">
         {isCodeView ? (
           isLoading ? (

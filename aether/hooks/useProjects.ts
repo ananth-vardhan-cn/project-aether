@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { isSupabaseConfigured, supabase, ProjectRow } from '../lib/supabase';
+import { insertDefaultHomePage } from '../lib/projectPagesSync';
 import { Project, File, Message } from '../types';
 
 interface UseProjectsReturn {
@@ -19,6 +20,7 @@ interface UseProjectsReturn {
 // Convert database row to app Project type
 const rowToProject = (row: ProjectRow): Project => ({
     id: row.id,
+    userId: row.user_id,
     name: row.name,
     lastModified: new Date(row.updated_at).getTime(),
     files: row.files as File[],
@@ -39,7 +41,7 @@ const projectToRow = (project: Partial<Project>, userId: string) => ({
     messages: project.messages || [],
 });
 
-export function useProjects(userId: string | undefined): UseProjectsReturn {
+export function useProjects(userId: string | undefined, userEmail?: string | null): UseProjectsReturn {
     const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -62,11 +64,35 @@ export function useProjects(userId: string | undefined): UseProjectsReturn {
         setError(null);
 
         try {
-            const { data, error: fetchError } = await supabase
+            let invitedProjectIds: string[] = [];
+            const normalizedEmail = String(userEmail || '').trim().toLowerCase();
+            if (normalizedEmail) {
+                const { data: inviteRows, error: invitesError } = await supabase
+                    .from('cms_invites')
+                    .select('project_id')
+                    .eq('status', 'accepted')
+                    .ilike('email', normalizedEmail);
+                if (invitesError) throw invitesError;
+                invitedProjectIds = Array.from(new Set(
+                    (inviteRows || [])
+                        .map((row) => String((row as { project_id?: string }).project_id || '').trim())
+                        .filter(Boolean)
+                ));
+            }
+
+            let projectsQuery = supabase
                 .from('projects')
                 .select('*')
-                .eq('user_id', userId)
                 .order('updated_at', { ascending: false });
+
+            if (invitedProjectIds.length > 0) {
+                const joinedIds = invitedProjectIds.join(',');
+                projectsQuery = projectsQuery.or(`user_id.eq.${userId},id.in.(${joinedIds})`);
+            } else {
+                projectsQuery = projectsQuery.eq('user_id', userId);
+            }
+
+            const { data, error: fetchError } = await projectsQuery;
 
             if (fetchError) throw fetchError;
 
@@ -78,7 +104,7 @@ export function useProjects(userId: string | undefined): UseProjectsReturn {
         } finally {
             setLoading(false);
         }
-    }, [userId]);
+    }, [userEmail, userId]);
 
     // Initial load
     useEffect(() => {
@@ -100,6 +126,7 @@ export function useProjects(userId: string | undefined): UseProjectsReturn {
 
         const newProject = rowToProject(data);
         setProjects(prev => [newProject, ...prev]);
+        insertDefaultHomePage(newProject.id);
         return newProject;
     }, [userId]);
 

@@ -2,36 +2,54 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { ComponentDetail } from "@/lib/components-types";
-import { buildComponentSrcDoc, type PreviewStage } from "@/lib/componentPreview";
+import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type ComponentDetailViewProps = {
   item: ComponentDetail;
+  moreFromCreator?: ComponentSummary[];
+  relatedComponents?: ComponentSummary[];
 };
 
-export function ComponentDetailView({ item }: ComponentDetailViewProps) {
+export function ComponentDetailView({
+  item,
+  moreFromCreator = [],
+  relatedComponents = [],
+}: ComponentDetailViewProps) {
   const { session } = useAuth();
-  const [stage, setStage] = useState<PreviewStage>("dark");
-  const [activePane, setActivePane] = useState<"split" | "preview">(
-    item.premium ? "preview" : "split"
-  );
+  const [activePane, setActivePane] = useState<"code" | "preview">("preview");
   const [code, setCode] = useState<string>(item.code || "");
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeLocked, setCodeLocked] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+  const selectedFile = `${item.slug}.html`;
 
-  const srcDoc = useMemo(
-    () => buildComponentSrcDoc({ code, background: item.background, category: item.category, stage }),
-    [code, item.background, item.category, stage]
-  );
-  const codeLines = useMemo(() => code.split("\n"), [code]);
+  const fetchCode = async (signal?: AbortSignal): Promise<string | null> => {
+    const res = await fetch(`/api/components/${encodeURIComponent(item.slug)}`, {
+      headers: session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : undefined,
+      cache: "no-store",
+      signal,
+    });
+    const body = (await res.json().catch(() => null)) as null | { item?: ComponentDetail; error?: string };
+    if (!res.ok) {
+      if ([401, 402, 403].includes(res.status)) {
+        setCodeLocked(true);
+        return null;
+      }
+      throw new Error(body?.error || "Unable to load code.");
+    }
+    const nextCode = body?.item?.code || "";
+    setCode(nextCode);
+    return nextCode;
+  };
 
   useEffect(() => {
-    if (activePane !== "split") return;
+    if (activePane !== "code") return;
     if (codeLocked) return;
     if (code.trim()) return;
 
@@ -40,23 +58,7 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
       setCodeLoading(true);
       setCodeError(null);
       try {
-        const res = await fetch(`/api/components/${encodeURIComponent(item.slug)}`, {
-          headers: session?.access_token
-            ? { Authorization: `Bearer ${session.access_token}` }
-            : undefined,
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const body = (await res.json().catch(() => null)) as null | { item?: ComponentDetail; error?: string };
-        if (!res.ok) {
-          if ([401, 402, 403].includes(res.status)) {
-            setCodeLocked(true);
-            return;
-          }
-          throw new Error(body?.error || "Unable to load code.");
-        }
-        const nextCode = body?.item?.code || "";
-        setCode(nextCode);
+        await fetchCode(controller.signal);
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
         setCodeError(err instanceof Error ? err.message : "Unable to load code.");
@@ -69,112 +71,132 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
     return () => controller.abort();
   }, [activePane, code, codeLocked, item.slug, session?.access_token]);
 
-  const copyCode = async () => {
+  const previewSrc = useMemo(
+    () => `/api/components/${encodeURIComponent(item.slug)}/preview?stage=dark`,
+    [item.slug]
+  );
+
+  const creatorName = item.author?.trim() || "Component creator";
+  const creatorInitial = creatorName.slice(0, 1).toUpperCase();
+  const aboutText =
+    item.description?.trim() ||
+    `${item.title} component built for ${item.category} layouts with reusable, production-ready structure.`;
+  const tags = item.tags?.length ? item.tags : [item.category];
+
+  const created = formatCreatedDate(item.createdAt);
+  const updated = formatCreatedDate(item.updatedAt);
+  const creatorQueryHref = `/components?q=${encodeURIComponent(creatorName)}`;
+  const categoryBrowseHref = `/components?category=${encodeURIComponent(item.category)}`;
+
+  const handlePrimaryAction = async () => {
+    if (item.premium || codeLocked) {
+      window.location.href = "/pricing";
+      return;
+    }
+
     try {
-      await navigator.clipboard.writeText(code);
-    } catch {
-      // ignore
+      setActionLoading(true);
+      setCodeError(null);
+      let nextCode = code;
+      if (!nextCode.trim()) {
+        const loadedCode = await fetchCode();
+        if (!loadedCode) return;
+        nextCode = loadedCode;
+      }
+      if (!nextCode.trim()) {
+        setCodeError("No code available to copy.");
+        return;
+      }
+      await navigator.clipboard.writeText(nextCode);
+    } catch (err: unknown) {
+      setCodeError(err instanceof Error ? err.message : "Unable to copy code.");
+    } finally {
+      setActionLoading(false);
     }
   };
 
-  const downloadHtml = () => {
-    // Best-effort analytics (only available when code is unlocked).
-    void fetch(`/api/components/${encodeURIComponent(item.slug)}/download`, {
-      method: "POST",
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined,
-      cache: "no-store",
-      keepalive: true,
-    }).catch(() => {});
-
-    const blob = new Blob([srcDoc], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${item.slug}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const previewSrc = useMemo(() => {
-    const params = new URLSearchParams();
-    if (stage === "light") params.set("stage", "light");
-    else params.set("stage", "dark");
-    return `/api/components/${encodeURIComponent(item.slug)}/preview?${params.toString()}`;
-  }, [item.slug, stage]);
-
-  const isCodeLocked = codeLocked && !code.trim();
-  const showCodeActions = activePane === "split" && !isCodeLocked && !codeLoading && code.trim().length > 0;
-
   return (
-    <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border bg-card/80">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link href="/components" className="text-muted-foreground hover:text-foreground text-xs">
+    <div className="space-y-8">
+      <section className="rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
+        <p className="text-xs font-medium text-muted-foreground">
+          <Link href="/components" className="hover:text-foreground">
             Components
           </Link>
-          <span className="text-muted-foreground text-xs">/</span>
-          <span className="text-foreground text-sm font-semibold truncate">{item.title}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <SegmentedControl
-            value={activePane}
-            onValueChange={setActivePane}
-            options={[
-              { value: "preview", label: "Preview" },
-              { value: "split", label: "Code" },
-            ]}
-            buttonClassName="px-3 py-1.5 text-xs"
-          />
-          <SegmentedControl
-            value={stage}
-            onValueChange={setStage}
-            options={[
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-            buttonClassName="px-3 py-1.5 text-xs"
-          />
-          {showCodeActions ? (
-            <>
-              <Button
+          <span className="mx-1 opacity-60">&gt;</span> {toLabel(item.category)}
+        </p>
+        <div className="mt-3">
+          <h1 className="max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
+            {item.title}
+          </h1>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
+                {item.authorAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={item.authorAvatarUrl}
+                    alt={creatorName}
+                    className="h-5 w-5 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                    {creatorInitial}
+                  </span>
+                )}
+                <span className="font-medium text-foreground">{creatorName}</span>
+              </div>
+              <span className="opacity-50">•</span>
+              <span>{formatCompactMetric(item.viewsCount)} views</span>
+              {item.premium ? (
+                <>
+                  <span className="opacity-50">•</span>
+                  <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    PRO
+                  </span>
+                </>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <SegmentedControl
+                value={activePane}
+                onValueChange={setActivePane}
+                options={[
+                  { value: "preview", label: "Preview" },
+                  { value: "code", label: "Code" },
+                ]}
+              />
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-full"
-                onClick={copyCode}
+                onClick={() => void handlePrimaryAction()}
+                disabled={actionLoading}
+                className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Copy
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="rounded-full"
-                onClick={downloadHtml}
-              >
-                Download HTML
-              </Button>
-            </>
-          ) : null}
+                {item.premium ? "Upgrade to Pro" : actionLoading ? "Copying..." : "Copy Code"}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {activePane === "preview" ? (
-        <div className="bg-[#0f0f12]">
-          <div className="h-[70vh] w-full">
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
+        {activePane === "preview" ? (
+          <div className="overflow-hidden rounded-xl border border-border bg-[#0c1216]">
             <iframe
               title={`${item.title} preview`}
               src={previewSrc}
               sandbox="allow-scripts allow-forms allow-modals"
-              className="h-full w-full border-0"
+              className="h-[520px] w-full border-0"
             />
           </div>
-        </div>
-      ) : (
-        isCodeLocked ? (
-          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center">
-            <div className="w-full max-w-md rounded-2xl border border-white/10 bg-black/40 px-6 py-5 backdrop-blur">
-              <div className="text-xs font-semibold tracking-wide text-white/70">PRO COMPONENT</div>
-              <div className="mt-2 text-sm text-white/80">
+        ) : codeLocked ? (
+          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center">
+            <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+              <div className="text-xs font-semibold tracking-wide text-muted-foreground">
+                PRO COMPONENT
+              </div>
+              <div className="mt-2 text-sm text-muted-foreground">
                 This is a premium component. Upgrade to Pro to view and edit the source code.
               </div>
               <Button
@@ -187,81 +209,222 @@ export function ComponentDetailView({ item }: ComponentDetailViewProps) {
             </div>
           </div>
         ) : codeLoading ? (
-          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center text-sm text-white/70">
+          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
             Loading code...
           </div>
         ) : codeError ? (
-          <div className="flex min-h-[70vh] items-center justify-center bg-[#0f0f12] p-6 text-center text-sm text-white/70">
+          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground">
             {codeError}
           </div>
         ) : (
-        <div className="grid gap-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <div className="border-r border-border bg-[#1a1a1a]">
-            <div className="max-h-[70vh] overflow-auto px-4 py-4 text-xs text-white/80">
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-4">
-                <div className="select-none text-right text-white/30">
-                  {codeLines.map((_, index) => (
-                    <div key={`line-${index}`}>{index + 1}</div>
-                  ))}
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="grid min-h-[520px] grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]">
+              <div className="border-b border-border bg-card p-3 md:border-b-0 md:border-r">
+                <p className="text-xs font-medium text-muted-foreground">Files</p>
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    className="w-full truncate rounded-xl bg-muted px-3 py-2 text-left text-xs font-medium text-foreground"
+                  >
+                    {selectedFile}
+                  </button>
                 </div>
-                <pre className="whitespace-pre-wrap font-mono">
-                  <code>{code}</code>
+              </div>
+              <div className="min-h-[520px] overflow-auto bg-[#0c1216] p-4">
+                <p className="text-xs font-medium text-white/60">{selectedFile}</p>
+                <pre className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-white/80">
+                  {code}
                 </pre>
               </div>
             </div>
           </div>
-
-          <div className="bg-[#0f0f12]">
-            <div className="h-[70vh] w-full">
-              <iframe
-                title={`${item.title} preview`}
-                src={previewSrc}
-                sandbox="allow-scripts allow-forms allow-modals"
-                className="h-full w-full border-0"
-              />
-            </div>
-          </div>
-        </div>
-        )
-      )}
-
-      <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-        <div className="flex flex-wrap items-center gap-2">
-          {item.description ? <span>{item.description}</span> : null}
-          {item.description ? <span className="opacity-40">•</span> : null}
-          <span>Updated {formatDate(item.updatedAt)}</span>
-          {typeof item.viewsCount === "number" || typeof item.downloadsCount === "number" ? (
-            <>
-              <span className="opacity-40">•</span>
-              <EngagementMetrics
-                views={item.viewsCount}
-                downloads={item.downloadsCount}
-                showZero
-              />
-            </>
-          ) : null}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
-            {item.category}
-          </span>
-          {(item.tags || []).map((t) => (
-            <span
-              key={t}
-              className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground"
-            >
-              {t}
-            </span>
-          ))}
+        )}
         </div>
       </div>
+
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_340px]">
+        <article className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-lg font-semibold text-foreground">About</h2>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{aboutText}</p>
+          {item.premium ? (
+            <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
+              This is a Pro component. Upgrade to unlock the source code and remix tools.
+            </div>
+          ) : null}
+          <div className="mt-5 border-t border-border pt-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <InfoStat label="Created" value={created} />
+              <InfoStat label="Updated" value={updated} />
+              <InfoStat label="Views" value={formatMetricNumber(item.viewsCount)} />
+            </div>
+          </div>
+        </article>
+
+        <aside className="space-y-4">
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <h3 className="text-sm font-semibold text-foreground">Creator</h3>
+            <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6">
+              {item.authorAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={item.authorAvatarUrl}
+                  alt={creatorName}
+                  className="h-10 w-10 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                />
+              ) : (
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground">
+                  {creatorInitial}
+                </span>
+              )}
+              <div>
+                <p className="text-sm font-medium text-foreground">{creatorName}</p>
+                <p className="text-sm text-primary/90">View profile</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <h3 className="text-sm font-semibold text-foreground">Tags</h3>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      {moreFromCreator.length ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+              More from {creatorName}
+            </h2>
+            <Link
+              href={creatorQueryHref}
+              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              View all from {creatorName} →
+            </Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {moreFromCreator.map((entry) => (
+              <ComponentRelatedCard key={`more-${entry.slug}`} entry={entry} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {relatedComponents.length ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+              Related Components
+            </h2>
+            <Link
+              href={categoryBrowseHref}
+              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              Browse all {toLabel(item.category).toLowerCase()} components →
+            </Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {relatedComponents.map((entry) => (
+              <ComponentRelatedCard key={`related-${entry.slug}`} entry={entry} />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
 
-const formatDate = (value: string) => {
+function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
+  const author = entry.author?.trim() || "Unknown";
+  const initial = author.slice(0, 1).toUpperCase();
+  const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
+
+  return (
+    <Link
+      href={`/components/${encodeURIComponent(entry.slug)}`}
+      className="group block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
+    >
+      <div className="relative aspect-[16/10] bg-muted">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={thumbSrc}
+          alt={`${entry.title} thumbnail`}
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
+      </div>
+      <div className="space-y-1 px-3 py-2">
+        <div className="line-clamp-1 text-xs font-semibold text-foreground">{entry.title}</div>
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {entry.authorAvatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={entry.authorAvatarUrl}
+                alt={author}
+                className="h-4 w-4 rounded-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
+                {initial}
+              </span>
+            )}
+            <span className="truncate">{author}</span>
+          </div>
+          <span>{formatCompactMetric(entry.viewsCount)} views</span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function InfoStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-background px-3 py-2">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-semibold text-foreground">{value}</p>
+    </div>
+  );
+}
+
+const formatCreatedDate = (value: string) => {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "recently";
-  // Avoid hydration mismatches caused by differing server/client locales.
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(date);
+  if (Number.isNaN(date.getTime())) return "Recently";
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 };
+
+function formatMetricNumber(value?: number) {
+  if (typeof value !== "number" || Number.isNaN(value) || value < 0) return "0";
+  return value.toLocaleString();
+}
+
+function formatCompactMetric(value?: number) {
+  if (typeof value !== "number" || Number.isNaN(value) || value < 0) return "0";
+  return new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+function toLabel(value: string) {
+  const normalized = String(value || "").trim();
+  if (!normalized) return "Other";
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+

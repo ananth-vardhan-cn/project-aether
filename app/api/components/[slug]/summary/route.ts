@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { getComponentSummaryBySlugSupabase } from "@/lib/components-supabase";
+import {
+  getComponentSummaryBySlugSupabase,
+  listMoreComponentsByCreatorSupabase,
+  listRelatedComponentsSupabase,
+} from "@/lib/components-supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,7 +20,24 @@ export async function GET(_request: Request, { params }: RouteProps) {
     if (!item) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
-    return NextResponse.json({ item }, { headers: { "Cache-Control": "no-store" } });
+    const moreFromCreator = item.createdBy
+      ? await listMoreComponentsByCreatorSupabase({
+          creatorId: item.createdBy,
+          excludeSlug: item.slug,
+          limit: 5,
+        })
+      : [];
+    const relatedComponents = await listRelatedComponentsSupabase({
+      category: item.category,
+      excludeSlug: item.slug,
+      excludeCreatorId: item.createdBy,
+      limit: 5,
+    });
+
+    return NextResponse.json(
+      { item, moreFromCreator, relatedComponents },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }

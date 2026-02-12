@@ -3,8 +3,20 @@ import { listMarketplaceTemplates } from "@/lib/marketplace-supabase";
 
 export const dynamic = "force-dynamic";
 
-export default async function MarketplacePage() {
-  const { items, hasMore } = await listMarketplaceTemplates({ page: 1, limit: 24 });
+type MarketplacePageProps = {
+  searchParams?: Promise<{
+    q?: string;
+  }>;
+};
+
+export default async function MarketplacePage({ searchParams }: MarketplacePageProps) {
+  const params = (await searchParams) || {};
+  const initialQuery = String(params.q || "").trim();
+  const { items, hasMore } = await listMarketplaceTemplates({
+    page: 1,
+    limit: 24,
+    q: initialQuery,
+  });
 
   return (
     <div className="space-y-10">
@@ -18,7 +30,11 @@ export default async function MarketplacePage() {
         </p>
       </header>
 
-      <MarketplaceBrowser initialItems={items} initialHasMore={hasMore} />
+      <MarketplaceBrowser
+        initialItems={items}
+        initialHasMore={hasMore}
+        initialQuery={initialQuery}
+      />
     </div>
   );
 }

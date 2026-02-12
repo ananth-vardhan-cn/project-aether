@@ -38,6 +38,7 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
   const authorAvatarUrl = asString(profile?.["avatar_url"]) || undefined;
   return {
     id: asString(row["id"]),
+    createdBy: asNullableString(row["created_by"]) ?? undefined,
     slug: asString(row["slug"]),
     title: asString(row["title"]),
     description: asString(row["description"]),
@@ -105,7 +106,7 @@ export async function listComponentsSupabase(args?: {
 
   let query = admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
     .eq("is_public", true)
     .range(from, to);
 
@@ -146,7 +147,7 @@ export async function listComponentsSupabase(args?: {
     ) {
       let fallbackQuery = admin
         .from("components_library")
-        .select("id,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
+        .select("id,created_by,slug,title,description,tags,category,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
         .eq("is_public", true)
         .order("updated_at", { ascending: false })
         .range(from, to);
@@ -190,15 +191,35 @@ export async function getComponentBySlugSupabase(slug: string): Promise<Componen
 
 export async function getComponentSummaryBySlugSupabase(slug: string): Promise<ComponentSummary | null> {
   const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
+  let data: Record<string, unknown> | null = null;
+
+  const withProfile = await admin
     .from("components_library")
-    .select("id,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,created_at,updated_at")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,downloads_count,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
     .eq("slug", slug)
     .eq("is_public", true)
     .maybeSingle();
-  if (error) throw error;
+
+  if (withProfile.error) {
+    const msg = String((withProfile.error as { message?: unknown }).message || "").toLowerCase();
+    if (msg.includes("profiles") || msg.includes("created_by")) {
+      const fallback = await admin
+        .from("components_library")
+        .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,downloads_count,created_at,updated_at")
+        .eq("slug", slug)
+        .eq("is_public", true)
+        .maybeSingle();
+      if (fallback.error) throw fallback.error;
+      data = (fallback.data || null) as Record<string, unknown> | null;
+    } else {
+      throw withProfile.error;
+    }
+  } else {
+    data = (withProfile.data || null) as Record<string, unknown> | null;
+  }
+
   if (!data) return null;
-  return toSummary(data as Record<string, unknown>);
+  return toSummary(data);
 }
 
 export async function getComponentThumbnailUrlSupabase(slug: string): Promise<string | null> {
@@ -216,6 +237,60 @@ export async function getComponentThumbnailUrlSupabase(slug: string): Promise<st
     .createSignedUrl(thumbnailPath, 60);
   if (signedError) throw signedError;
   return url.signedUrl;
+}
+
+export async function listMoreComponentsByCreatorSupabase(args: {
+  creatorId: string;
+  excludeSlug: string;
+  limit?: number;
+}): Promise<ComponentSummary[]> {
+  const admin = getSupabaseAdminClient();
+  const creatorId = String(args.creatorId || "").trim();
+  const excludeSlug = String(args.excludeSlug || "").trim();
+  if (!creatorId || !excludeSlug) return [];
+
+  const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
+  const { data, error } = await admin
+    .from("components_library")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
+    .eq("is_public", true)
+    .eq("created_by", creatorId)
+    .neq("slug", excludeSlug)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toSummary);
+}
+
+export async function listRelatedComponentsSupabase(args: {
+  category: ComponentCategory;
+  excludeSlug: string;
+  excludeCreatorId?: string | null;
+  limit?: number;
+}): Promise<ComponentSummary[]> {
+  const admin = getSupabaseAdminClient();
+  const excludeSlug = String(args.excludeSlug || "").trim();
+  if (!excludeSlug) return [];
+
+  const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
+  let query = admin
+    .from("components_library")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,views_count,downloads_count,background,thumbnail_path,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
+    .eq("is_public", true)
+    .eq("category", args.category)
+    .neq("slug", excludeSlug)
+    .order("views_count", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+
+  const excludeCreatorId = String(args.excludeCreatorId || "").trim();
+  if (excludeCreatorId) {
+    query = query.neq("created_by", excludeCreatorId);
+  }
+
+  const { data, error } = await query;
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toSummary);
 }
 
 export async function createComponentSupabase(args: {

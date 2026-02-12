@@ -17,6 +17,8 @@ import { Textarea } from "@/components/ui/textarea";
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
   initialHasMore?: boolean;
+  initialQuery?: string;
+  initialCategory?: ComponentCategory | "all";
 };
 
 const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
@@ -38,11 +40,16 @@ const PAGE_SIZE = 30;
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
-export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBrowserProps) {
+export function ComponentsBrowser({
+  initialItems,
+  initialHasMore,
+  initialQuery = "",
+  initialCategory = "all",
+}: ComponentsBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<ComponentCategory | "all">("all");
+  const [query, setQuery] = useState(initialQuery);
+  const [category, setCategory] = useState<ComponentCategory | "all">(initialCategory);
   const [sort, setSort] = useState<SortKey>("latest");
   const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
@@ -99,6 +106,10 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
   }, [fetchPage]);
 
   const openPublish = () => {
+    if (!user) {
+      setPublishError("Sign in to publish components.");
+      return;
+    }
     setPublishError(null);
     setPublishOpen(true);
   };
@@ -192,15 +203,14 @@ export function ComponentsBrowser({ initialItems, initialHasMore }: ComponentsBr
               menuLabel="Timeframe"
               triggerClassName="h-10 min-w-[170px]"
             />
-            <Button
-              type="button"
-              onClick={openPublish}
-              disabled={!user}
-              variant={user ? "default" : "outline"}
-              title={user ? "Publish a component" : "Sign in to publish components"}
-            >
-              Publish
-            </Button>
+            {user ? (
+              <Button
+                type="button"
+                onClick={openPublish}
+              >
+                Publish
+              </Button>
+            ) : null}
             <CardStyleToggle
               useFramerStyleCards={useFramerStyleCards}
               setUseFramerStyleCards={setUseFramerStyleCards}
@@ -391,18 +401,6 @@ function ComponentCard({
         TEMPLATE_ACCENTS.length
     ];
 
-  const formatPrice = (priceCents: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 0,
-    }).format(priceCents / 100);
-  const priceLabel = entry.premium
-    ? "PRO"
-    : entry.priceCents != null
-      ? formatPrice(entry.priceCents)
-      : "Free";
-
   if (!useFramerStyleCards) {
     return (
       <Link
@@ -436,10 +434,6 @@ function ComponentCard({
               {entry.premium ? (
                 <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                   PRO
-                </span>
-              ) : entry.priceCents != null ? (
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                  {formatPrice(entry.priceCents)}
                 </span>
               ) : null}
             </div>
@@ -537,9 +531,11 @@ function ComponentCard({
           <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
             {entry.title}
           </h2>
-          <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
-            {priceLabel}
-          </span>
+          {entry.premium ? (
+            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+              PRO
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
