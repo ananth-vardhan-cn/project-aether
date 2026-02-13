@@ -2,39 +2,24 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import type { ComponentCategory, ComponentDetail, ComponentSummary } from "@/lib/components-types";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Monitor, Smartphone, Sparkles, Tablet, Upload, X } from "lucide-react";
+import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
+import { buildComponentSrcDoc } from "@/lib/componentPreview";
 import { useAuth } from "@/aether/hooks/useAuth";
-import { Icons } from "@/aether/components/ui/Icons";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
-import { Textarea } from "@/components/ui/textarea";
 
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
   initialHasMore?: boolean;
   initialQuery?: string;
-  initialCategory?: ComponentCategory | "all";
 };
-
-const CATEGORIES: Array<{ key: ComponentCategory | "all"; label: string }> = [
-  { key: "all", label: "All" },
-  { key: "hero", label: "Hero" },
-  { key: "section", label: "Section" },
-  { key: "button", label: "Button" },
-  { key: "card", label: "Card" },
-  { key: "background", label: "Background" },
-  { key: "header", label: "Header" },
-  { key: "footer", label: "Footer" },
-  { key: "form", label: "Form" },
-  { key: "pricing", label: "Pricing" },
-  { key: "testimonial", label: "Testimonial" },
-  { key: "other", label: "Other" },
-];
 
 const PAGE_SIZE = 30;
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
@@ -44,12 +29,10 @@ export function ComponentsBrowser({
   initialItems,
   initialHasMore,
   initialQuery = "",
-  initialCategory = "all",
 }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState<ComponentCategory | "all">(initialCategory);
   const [sort, setSort] = useState<SortKey>("latest");
   const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
@@ -62,12 +45,18 @@ export function ComponentsBrowser({
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
-  const [publishCategory, setPublishCategory] = useState<ComponentCategory>("section");
-  const [publishTags, setPublishTags] = useState("");
+  const [publishTagInput, setPublishTagInput] = useState("");
+  const [publishTagList, setPublishTagList] = useState<string[]>([]);
   const [publishCode, setPublishCode] = useState("");
+  const [publishPreviewViewport, setPublishPreviewViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
+  const [publishPreviewTheme, setPublishPreviewTheme] = useState<"white" | "black">("black");
+  const [publishRemixName, setPublishRemixName] = useState("");
+  const [publishRemixUrl, setPublishRemixUrl] = useState("");
   const [publishThumbnail, setPublishThumbnail] = useState<File | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [isAutoFilling, setIsAutoFilling] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const publishThumbnailRef = useRef<HTMLInputElement | null>(null);
 
   const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
     const params = new URLSearchParams();
@@ -75,7 +64,6 @@ export function ComponentsBrowser({
     params.set("limit", String(PAGE_SIZE));
     params.set("sort", sort);
     params.set("time", time);
-    if (category !== "all") params.set("category", category);
     if (query.trim()) params.set("q", query.trim());
 
     if (append) setIsLoadingMore(true);
@@ -96,7 +84,7 @@ export function ComponentsBrowser({
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [category, query, sort, time]);
+  }, [query, sort, time]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -112,6 +100,72 @@ export function ComponentsBrowser({
     }
     setPublishError(null);
     setPublishOpen(true);
+  };
+
+  const addPublishTag = () => {
+    const next = publishTagInput.trim().replace(/\s+/g, "-");
+    if (!next) return;
+    if (publishTagList.some((tag) => tag.toLowerCase() === next.toLowerCase())) {
+      setPublishTagInput("");
+      return;
+    }
+    setPublishTagList((prev) => [...prev, next]);
+    setPublishTagInput("");
+  };
+
+  const removePublishTag = (tag: string) => {
+    setPublishTagList((prev) => prev.filter((entry) => entry !== tag));
+  };
+
+  const handleAutoFill = async () => {
+    setPublishError(null);
+    if (!user) {
+      setPublishError("Sign in to auto-fill component metadata.");
+      return;
+    }
+    if (!publishCode.trim()) {
+      setPublishError("Paste component code first.");
+      return;
+    }
+
+    setIsAutoFilling(true);
+    try {
+      const res = await fetch("/api/components/autofill", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : {}),
+        },
+        body: JSON.stringify({ code: publishCode }),
+      });
+
+      const body = (await res.json().catch(() => null)) as null | {
+        title?: string;
+        description?: string;
+        tags?: string[];
+        error?: string;
+      };
+
+      if (!res.ok) throw new Error(body?.error || "Auto-fill failed.");
+
+      setPublishTitle(String(body?.title || "").trim());
+      setPublishDescription(String(body?.description || "").trim());
+      setPublishTagList(
+        Array.isArray(body?.tags)
+          ? body.tags
+              .map((tag) => String(tag || "").trim())
+              .filter(Boolean)
+              .slice(0, 10)
+          : []
+      );
+      setPublishTagInput("");
+    } catch (err: unknown) {
+      setPublishError(err instanceof Error ? err.message : "Auto-fill failed.");
+    } finally {
+      setIsAutoFilling(false);
+    }
   };
 
   const handlePublish = async () => {
@@ -138,8 +192,7 @@ export function ComponentsBrowser({
       const form = new FormData();
       form.set("title", publishTitle.trim());
       form.set("description", publishDescription.trim());
-      form.set("category", publishCategory);
-      form.set("tags", publishTags);
+      form.set("tags", publishTagList.join(","));
       form.set("code", publishCode);
       form.set("thumbnail", publishThumbnail);
 
@@ -157,8 +210,13 @@ export function ComponentsBrowser({
       setPublishOpen(false);
       setPublishTitle("");
       setPublishDescription("");
-      setPublishTags("");
+      setPublishTagInput("");
+      setPublishTagList([]);
       setPublishCode("");
+      setPublishPreviewViewport("desktop");
+      setPublishPreviewTheme("black");
+      setPublishRemixName("");
+      setPublishRemixUrl("");
       setPublishThumbnail(null);
       setPublishing(false);
       await fetchPage(1, false);
@@ -167,6 +225,15 @@ export function ComponentsBrowser({
       setPublishing(false);
     }
   };
+
+  const publishPreviewDoc = useMemo(
+    () =>
+      buildComponentSrcDoc({
+        code: publishCode,
+        stage: publishPreviewTheme === "black" ? "dark" : "light",
+      }),
+    [publishCode, publishPreviewTheme]
+  );
 
   return (
     <div className="space-y-6">
@@ -209,22 +276,6 @@ export function ComponentsBrowser({
             />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {CATEGORIES.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => setCategory(opt.key)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                category === opt.key
-                  ? "border-ring bg-card text-foreground"
-                  : "border-border bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
@@ -259,115 +310,319 @@ export function ComponentsBrowser({
       ) : null}
 
       {publishOpen ? (
-        <div className="fixed inset-0 z-[200]">
+        <div className="fixed inset-0 z-[220]">
           <button
             type="button"
-            className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => (publishing ? null : setPublishOpen(false))}
           />
-          <div className="absolute left-1/2 top-20 w-[min(720px,calc(100vw-2rem))] -translate-x-1/2 rounded-3xl border border-border bg-card text-foreground shadow-[0_18px_60px_rgba(0,0,0,0.25)] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <div className="text-sm font-semibold text-foreground">Publish component</div>
-              <button
-                type="button"
-                onClick={() => (publishing ? null : setPublishOpen(false))}
-                className="rounded-full border border-border bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted/80"
-              >
-                Close
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              {publishError ? (
-                <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-                  {publishError}
+          <div className="absolute left-1/2 top-1/2 h-[min(92vh,900px)] w-[min(96vw,1540px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-3xl border border-border/80 bg-popover/95 text-foreground shadow-[0_28px_80px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-5 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  Components
+                </p>
+                <h3 className="mt-1 text-lg font-semibold text-foreground">Publish New Component</h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-full border border-border bg-muted/50 p-1">
+                  {[
+                    { key: "desktop", icon: Monitor },
+                    { key: "tablet", icon: Tablet },
+                    { key: "mobile", icon: Smartphone },
+                  ].map((option) => {
+                    const Icon = option.icon;
+                    const active = publishPreviewViewport === option.key;
+                    return (
+                      <button
+                        key={option.key}
+                        type="button"
+                        onClick={() =>
+                          setPublishPreviewViewport(option.key as "desktop" | "tablet" | "mobile")
+                        }
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                          active
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <Icon size={12} />
+                      </button>
+                    );
+                  })}
                 </div>
-              ) : null}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Title</div>
-                  <Input
-                    value={publishTitle}
-                    onChange={(e) => setPublishTitle(e.target.value)}
-                    className="h-10 rounded-2xl bg-background"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Category</div>
-                  <select
-                    value={publishCategory}
-                    onChange={(e) => setPublishCategory(e.target.value as ComponentCategory)}
-                    className="h-10 w-full rounded-2xl border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                  >
-                    {CATEGORIES.filter((c) => c.key !== "all").map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">Description (optional)</div>
-                <Input
-                  value={publishDescription}
-                  onChange={(e) => setPublishDescription(e.target.value)}
-                  className="h-10 rounded-2xl bg-background"
-                />
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Tags (comma-separated, optional)</div>
-                  <Input
-                    value={publishTags}
-                    onChange={(e) => setPublishTags(e.target.value)}
-                    className="h-10 rounded-2xl bg-background"
-                  />
-                </label>
-              </div>
-              <label className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">Component code (HTML snippet)</div>
-                <Textarea
-                  value={publishCode}
-                  onChange={(e) => setPublishCode(e.target.value)}
-                  rows={10}
-                  className="rounded-2xl bg-background font-mono text-xs"
-                />
-              </label>
-              <label className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">Thumbnail image</div>
+
+                <div className="inline-flex items-center rounded-full border border-border bg-muted/50 p-1">
+                  {(["white", "black"] as const).map((theme) => {
+                    const active = publishPreviewTheme === theme;
+                    return (
+                      <button
+                        key={theme}
+                        type="button"
+                        onClick={() => setPublishPreviewTheme(theme)}
+                        className={`inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition ${
+                          active
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {theme === "white" ? "White" : "Black"}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <input
+                  ref={publishThumbnailRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => setPublishThumbnail(e.target.files?.[0] || null)}
-                  className="block w-full rounded-2xl border border-input bg-background px-3 py-2 text-xs text-muted-foreground file:mr-3 file:rounded-full file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-foreground hover:file:bg-muted/80"
+                  onChange={(event) => setPublishThumbnail(event.target.files?.[0] || null)}
+                  className="hidden"
                 />
-                <div className="text-[11px] text-muted-foreground">
-                  Used for cards in Components + Studio Assets (for background components).
-                </div>
-              </label>
-              <div className="flex items-center justify-end gap-2">
                 <Button
                   type="button"
-                  onClick={() => setPublishOpen(false)}
-                  disabled={publishing}
                   variant="outline"
-                  className="rounded-full"
+                  onClick={() => publishThumbnailRef.current?.click()}
+                  className="h-8 rounded-full px-3 text-xs"
                 >
-                  Cancel
+                  <Upload size={12} />
+                  {publishThumbnail ? "Change Preview" : "Upload Preview"}
                 </Button>
+
                 <Button
                   type="button"
-                  onClick={handlePublish}
-                  disabled={publishing}
-                  className="rounded-full"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => (publishing ? null : setPublishOpen(false))}
+                  className="size-8 rounded-full"
                 >
-                  {publishing ? "Publishing..." : "Publish"}
+                  <X size={14} />
                 </Button>
+              </div>
+            </div>
+
+            <div className="grid h-[calc(100%-78px)] grid-rows-[minmax(0,1fr)_auto]">
+              <div className="grid min-h-0 lg:grid-cols-2">
+                <section className="min-h-0 overflow-hidden border-b border-border/70 bg-card lg:border-b-0 lg:border-r">
+                  <div className="h-full">
+                    <textarea
+                      value={publishCode}
+                      onChange={(event) => setPublishCode(event.target.value)}
+                      placeholder="Paste your component code..."
+                      className="h-full w-full resize-none border-0 bg-background px-4 py-3 font-mono text-[13px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+                    />
+                  </div>
+                </section>
+
+                <section className="min-h-0 overflow-hidden bg-card">
+                  <div className="h-full">
+                    <PreviewCanvas
+                      code={publishCode}
+                      doc={publishPreviewDoc}
+                      viewport={publishPreviewViewport}
+                    />
+                  </div>
+                </section>
+              </div>
+
+              <div className="border-t border-border/80 bg-card/80 p-4">
+                {publishError ? (
+                  <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                    {publishError}
+                  </div>
+                ) : null}
+
+                <div className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    <label className="space-y-1.5 xl:col-span-1">
+                      <div className="flex h-6 items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <span>Title *</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleAutoFill()}
+                          disabled={isAutoFilling || publishing || !publishCode.trim()}
+                          className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap"
+                        >
+                          {isAutoFilling ? (
+                            <>
+                              <Loader2 className="size-3.5 animate-spin" />
+                              Generating info...
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="size-3.5" />
+                              Auto-fill
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                      <Input
+                        value={publishTitle}
+                        onChange={(event) => setPublishTitle(event.target.value)}
+                        placeholder="Component title..."
+                        className="h-9 bg-background text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1.5 md:col-span-1 xl:col-span-2">
+                      <div className="flex h-6 items-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Description
+                      </div>
+                      <Input
+                        value={publishDescription}
+                        onChange={(event) => setPublishDescription(event.target.value)}
+                        placeholder="Component description..."
+                        className="h-9 bg-background text-sm"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-4 xl:grid-cols-2">
+                    <label className="space-y-1.5">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</div>
+                      <div className="flex gap-2">
+                        <Input
+                          value={publishTagInput}
+                          onChange={(event) => setPublishTagInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              addPublishTag();
+                            }
+                          }}
+                          placeholder="Add tag..."
+                          className="h-9 bg-background text-sm"
+                        />
+                        <Button
+                          type="button"
+                          onClick={addPublishTag}
+                          variant="outline"
+                          className="h-9 rounded-full px-3 text-xs"
+                        >
+                          Add
+                        </Button>
+                      </div>
+                      {publishTagList.length ? (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {publishTagList.map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => removePublishTag(tag)}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground"
+                            >
+                              {tag}
+                              <X size={10} />
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </label>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1.5">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Remix Name (optional)
+                        </div>
+                        <Input
+                          value={publishRemixName}
+                          onChange={(event) => setPublishRemixName(event.target.value)}
+                          placeholder="Original author..."
+                          className="h-9 bg-background text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1.5">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Remix URL (optional)
+                        </div>
+                        <Input
+                          value={publishRemixUrl}
+                          onChange={(event) => setPublishRemixUrl(event.target.value)}
+                          placeholder="https://..."
+                          className="h-9 bg-background text-sm"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3">
+                    <div className="text-xs text-muted-foreground">
+                      {publishThumbnail ? (
+                        <span>Preview image: {publishThumbnail.name}</span>
+                      ) : (
+                        <span className="text-amber-300">Upload a preview image before publishing.</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setPublishOpen(false)}
+                        disabled={publishing}
+                        className="h-9 rounded-full px-3.5 text-xs"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={handlePublish}
+                        disabled={publishing}
+                        className="h-9 rounded-full px-3.5 text-xs"
+                      >
+                        {publishing ? "Creating..." : "Create Component"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function PreviewCanvas({
+  code,
+  doc,
+  viewport,
+}: {
+  code: string;
+  doc: string;
+  viewport: "desktop" | "tablet" | "mobile";
+}) {
+  const isDesktop = viewport === "desktop";
+  const frameWidth =
+    isDesktop
+      ? "w-full"
+      : viewport === "tablet"
+      ? "w-[min(92%,860px)]"
+      : "w-[min(72%,430px)]";
+
+  return (
+    <div className="relative h-full w-full min-h-0 bg-[#0c1216]">
+      {code.trim() ? (
+        <div className={isDesktop ? "h-full w-full" : "flex h-full w-full items-center justify-center p-4"}>
+          <div className={`${isDesktop ? "h-full w-full" : `h-full max-h-full ${frameWidth}`} overflow-hidden bg-white`}>
+            <iframe
+              title="Component preview"
+              srcDoc={doc}
+              sandbox="allow-scripts allow-forms allow-modals"
+              className="h-full w-full bg-white"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="grid h-full w-full place-items-center p-4 text-center">
+          <div className="space-y-2 text-muted-foreground">
+            <Monitor className="mx-auto size-8 opacity-40" />
+            <p className="text-sm">Enter component code to see preview</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -381,15 +636,24 @@ function ComponentCard({
   useFramerStyleCards: boolean;
   useAccentFrame: boolean;
 }) {
+  const router = useRouter();
   const [thumbOk, setThumbOk] = useState(true);
   const author = entry.author?.trim() || "Unknown";
   const initial = author.slice(0, 1).toUpperCase();
   const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
+  const creatorHref = entry.createdBy ? `/profile/${encodeURIComponent(entry.createdBy)}` : null;
   const accent =
     TEMPLATE_ACCENTS[
       Array.from(entry.slug).reduce((sum, char) => sum + char.charCodeAt(0), 0) %
         TEMPLATE_ACCENTS.length
     ];
+
+  const navigateToCreator = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+    if (!creatorHref) return;
+    event.preventDefault();
+    event.stopPropagation();
+    router.push(creatorHref);
+  };
 
   if (!useFramerStyleCards) {
     return (
@@ -430,7 +694,18 @@ function ComponentCard({
           </div>
 
           <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div className="flex min-w-0 items-center gap-2">
+            <div
+              className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
+              onClick={navigateToCreator}
+              onKeyDown={(event) => {
+                if (!creatorHref) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  navigateToCreator(event);
+                }
+              }}
+              role={creatorHref ? "link" : undefined}
+              tabIndex={creatorHref ? 0 : -1}
+            >
               {entry.authorAvatarUrl ? (
                 <img
                   src={entry.authorAvatarUrl}
@@ -447,22 +722,11 @@ function ComponentCard({
               <span className="truncate">{author}</span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                <Icons.Refresh className="size-3.5 opacity-70" />
-                Remix
-              </span>
-              <span className="opacity-40">&middot;</span>
-              <EngagementMetrics
-                views={entry.viewsCount}
-                downloads={
-                  typeof entry.downloadsCount === "number" && entry.downloadsCount > 0
-                    ? entry.downloadsCount
-                    : undefined
-                }
-                tone="default"
-              />
-            </div>
+            <EngagementMetrics
+              views={entry.viewsCount}
+              remixes={entry.remixesCount}
+              tone="default"
+            />
           </div>
         </div>
       </Link>
@@ -535,35 +799,56 @@ function ComponentCard({
               <img
                 src={entry.authorAvatarUrl}
                 alt={author}
-                className="h-5 w-5 rounded-full object-cover"
+                className={`h-5 w-5 rounded-full object-cover ${creatorHref ? "cursor-pointer" : ""}`}
                 referrerPolicy="no-referrer"
                 loading="lazy"
+                onClick={navigateToCreator}
+                onKeyDown={(event) => {
+                  if (!creatorHref) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    navigateToCreator(event);
+                  }
+                }}
+                role={creatorHref ? "link" : undefined}
+                tabIndex={creatorHref ? 0 : -1}
               />
             ) : (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
+                onClick={navigateToCreator}
+                onKeyDown={(event) => {
+                  if (!creatorHref) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    navigateToCreator(event);
+                  }
+                }}
+                role={creatorHref ? "link" : undefined}
+                tabIndex={creatorHref ? 0 : -1}
+              >
                 {initial}
               </span>
             )}
-            <span className="truncate text-sm font-normal text-muted-foreground">{author}</span>
+            <span
+              className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
+              onClick={navigateToCreator}
+              onKeyDown={(event) => {
+                if (!creatorHref) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  navigateToCreator(event);
+                }
+              }}
+              role={creatorHref ? "link" : undefined}
+              tabIndex={creatorHref ? 0 : -1}
+            >
+              {author}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-              <Icons.Refresh className="size-3.5 opacity-70" />
-              Remix
-            </span>
-            <span className="opacity-40">·</span>
-            <EngagementMetrics
-              views={entry.viewsCount}
-              downloads={
-                typeof entry.downloadsCount === "number" && entry.downloadsCount > 0
-                  ? entry.downloadsCount
-                  : undefined
-              }
-              tone="default"
-              showZero
-            />
-          </div>
+          <EngagementMetrics
+            views={entry.viewsCount}
+            remixes={entry.remixesCount}
+            tone="default"
+          />
         </div>
       </div>
     </Link>

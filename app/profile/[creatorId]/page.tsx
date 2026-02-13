@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { Repeat2 } from "lucide-react";
 import { Icons } from "@/aether/components/ui/Icons";
+import { ProfilePrivateTemplatesSection } from "@/components/profile-private-templates-section";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import type { ComponentSummary } from "@/lib/components-types";
 import { listComponentsByCreatorSupabase } from "@/lib/components-supabase";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
@@ -23,9 +27,7 @@ export default async function CreatorProfilePage({
     searchParams,
   ]);
   const creatorId = decodeURIComponent(String(rawCreatorId || "")).trim();
-  if (!creatorId) {
-    notFound();
-  }
+  if (!creatorId) notFound();
 
   const activeTab = tab === "components" ? "components" : "templates";
   const [profile, templates, components] = await Promise.all([
@@ -54,6 +56,7 @@ export default async function CreatorProfilePage({
 
   const templateCount = templates.length;
   const componentCount = components.length;
+  const totalPublished = templateCount + componentCount;
   const totalViews = [...templates, ...components].reduce(
     (sum, entry) => sum + safeMetric(entry.viewsCount),
     0
@@ -64,147 +67,206 @@ export default async function CreatorProfilePage({
       ...templates.map((entry) => entry.createdAt),
       ...components.map((entry) => entry.createdAt),
     ]);
-
   return (
-    <div className="space-y-6">
-      <section className="rounded-[22px] border border-border/60 bg-card/45 p-4 md:p-6">
-        <div className="rounded-3xl border border-white/10 bg-black/25 p-5 md:p-7">
-          <div className="flex flex-wrap items-center gap-4 md:gap-6">
+    <div className="space-y-8">
+      <section className="relative overflow-hidden rounded-3xl border border-border bg-card/80">
+        <div className="pointer-events-none absolute inset-0">
+          <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-primary/12 blur-3xl" />
+          <div className="absolute -bottom-28 -left-24 h-80 w-80 rounded-full bg-cyan-500/10 blur-3xl" />
+        </div>
+
+        <div className="relative p-5 md:p-7">
+          <div className="flex flex-wrap items-start gap-5 md:gap-6">
             {creatorAvatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={creatorAvatarUrl}
                 alt={creatorName}
-                className="h-20 w-20 rounded-full object-cover md:h-24 md:w-24"
+                className="h-20 w-20 rounded-full border border-white/15 object-cover shadow-sm md:h-24 md:w-24"
                 referrerPolicy="no-referrer"
                 loading="lazy"
               />
             ) : (
-              <span className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-600 text-5xl font-semibold text-slate-100 md:h-24 md:w-24 md:text-6xl">
+              <span className="flex h-20 w-20 items-center justify-center rounded-full border border-white/15 bg-muted text-4xl font-semibold text-foreground shadow-sm md:h-24 md:w-24 md:text-5xl">
                 {creatorInitial}
               </span>
             )}
 
-            <div className="min-w-0">
-              <h1 className="truncate text-3xl font-semibold leading-tight text-foreground md:text-5xl">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Creator Profile
+              </p>
+              <h1 className="mt-2 truncate text-3xl font-semibold leading-tight text-foreground md:text-5xl">
                 {creatorName}
               </h1>
+
               {creatorBio ? (
-                <p className="mt-1 truncate text-base text-muted-foreground md:text-[1.35rem]">
+                <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground md:text-base">
                   {creatorBio}
                 </p>
               ) : null}
-              {creatorWebsite || creatorLocation ? (
-                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground md:text-sm">
-                  {creatorWebsite ? (
-                    <a
-                      href={creatorWebsite.href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex max-w-full items-center gap-1.5 hover:text-foreground"
-                    >
-                      <Icons.Link size={14} />
-                      <span className="truncate">{creatorWebsite.label}</span>
-                    </a>
-                  ) : null}
-                  {creatorLocation ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Icons.MapPin size={14} />
-                      {creatorLocation}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-medium uppercase tracking-wide text-muted-foreground md:text-sm">
-                <span className="inline-flex items-center gap-1.5">
-                  <Icons.FileText size={14} />
+
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {creatorWebsite ? (
+                  <a
+                    href={creatorWebsite.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5 transition hover:text-foreground"
+                  >
+                    <Icons.Link size={13} />
+                    <span className="truncate">{creatorWebsite.label}</span>
+                  </a>
+                ) : null}
+
+                {creatorLocation ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
+                    <Icons.MapPin size={13} />
+                    {creatorLocation}
+                  </span>
+                ) : null}
+
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
+                  <Icons.FileText size={13} />
                   {formatJoinedText(joinedAt)}
-                </span>
-                <span className="opacity-45">•</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icons.Layout size={14} />
-                  {formatMetricNumber(templateCount)} Templates
-                </span>
-                <span className="opacity-45">•</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icons.Eye size={14} />
-                  {formatCompactMetric(totalViews)} Views
                 </span>
               </div>
             </div>
           </div>
-        </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-3xl font-semibold tracking-tight text-foreground">
-            {activeTab === "templates" ? "Templates" : "Components"}
-          </h2>
-          <div className="inline-flex items-center rounded-2xl border border-border/70 bg-background/70 p-1">
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <ProfileStatCard
+              icon={<Icons.FileText size={14} />}
+              label="Templates"
+              value={formatMetricNumber(templateCount)}
+            />
+            <ProfileStatCard
+              icon={<Icons.Box size={14} />}
+              label="Components"
+              value={formatMetricNumber(componentCount)}
+            />
+            <ProfileStatCard
+              icon={<Icons.Layout size={14} />}
+              label="Published Items"
+              value={formatMetricNumber(totalPublished)}
+            />
+            <ProfileStatCard
+              icon={<Icons.Eye size={14} />}
+              label="Total Views"
+              value={formatCompactMetric(totalViews)}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-4 md:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+              {activeTab === "templates" ? "Templates" : "Components"}
+            </h2>
+          </div>
+
+          <div className="inline-flex items-center rounded-xl border border-border bg-background/80 p-1">
             <Link
               href={`/profile/${encodeURIComponent(creatorId)}`}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                 activeTab === "templates"
-                  ? "bg-muted text-foreground"
+                  ? "bg-muted text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <Icons.FileText size={14} />
               Templates
+              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
+                {formatMetricNumber(templateCount)}
+              </span>
             </Link>
             <Link
               href={`/profile/${encodeURIComponent(creatorId)}?tab=components`}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                 activeTab === "components"
-                  ? "bg-muted text-foreground"
+                  ? "bg-muted text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <Icons.Box size={14} />
               Components
+              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
+                {formatMetricNumber(componentCount)}
+              </span>
             </Link>
           </div>
         </div>
 
-        {activeTab === "templates" ? (
-          <div className="mt-5 space-y-4">
-            {templates.length ? (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-5">
+          {activeTab === "templates" ? (
+            templates.length ? (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 {templates.map((entry) => (
                   <TemplateProfileCard key={entry.id} entry={entry} />
                 ))}
               </div>
             ) : (
-              <EmptyState text="No public templates yet." />
-            )}
-          </div>
-        ) : (
-          <div className="mt-5 space-y-4">
-            {components.length ? (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {components.map((entry) => (
-                  <ComponentProfileCard key={entry.id} entry={entry} />
-                ))}
-              </div>
-            ) : (
-              <EmptyState text="No public components yet." />
-            )}
-          </div>
-        )}
-      </section>
+              <EmptyState
+                title="No public templates yet"
+                text="Templates published by this creator will appear here."
+              />
+            )
+          ) : components.length ? (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {components.map((entry) => (
+                <ComponentProfileCard key={entry.id} entry={entry} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="No public components yet"
+              text="Components published by this creator will appear here."
+            />
+          )}
+        </div>
 
-      <section className="text-sm text-muted-foreground">
-        {activeTab === "templates"
-          ? `${formatMetricNumber(componentCount)} components also published.`
-          : `${formatMetricNumber(templateCount)} templates also published.`}
+        {activeTab === "templates" ? (
+          <ProfilePrivateTemplatesSection creatorId={creatorId} />
+        ) : null}
       </section>
     </div>
   );
 }
 
-function EmptyState({ text }: { text: string }) {
+function ProfileStatCard({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+}) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
-      {text}
+    <div className="rounded-xl border border-border bg-background/75 px-3 py-2.5">
+      <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-foreground">
+          {icon}
+        </span>
+        {label}
+      </div>
+      <div className="mt-2 text-2xl font-semibold leading-none text-foreground">
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center">
+      <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+        <Icons.AlertCircle size={18} />
+      </div>
+      <p className="text-sm font-semibold text-foreground">{title}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{text}</p>
     </div>
   );
 }
@@ -216,41 +278,45 @@ function TemplateProfileCard({ entry }: { entry: MarketplaceTemplate }) {
     : null;
   const author = entry.author?.trim() || "Unknown";
   const authorInitial = author.slice(0, 1).toUpperCase();
+  const remixable = isTemplateRemixable(entry);
 
   return (
     <Link
       href={`/marketplace/${encodeURIComponent(entry.slug)}`}
-      className="group block overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+      className="group block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
     >
-      <div className="relative aspect-[16/10] bg-muted">
+      <div className="relative aspect-[16/10] overflow-hidden bg-muted">
         {imageSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={imageSrc}
             alt={`${entry.name} preview`}
             loading="lazy"
-            className="h-full w-full object-cover object-top"
+            className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
           />
         ) : (
           <div className="grid h-full w-full place-items-center text-sm text-muted-foreground">
             No cover image
           </div>
         )}
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/45 to-transparent" />
+        <span className="absolute left-2 top-2 rounded-full border border-white/20 bg-black/40 px-2 py-0.5 text-[11px] font-medium text-white/90">
+          Template
+        </span>
+        {entry.premium ? (
+          <span className="absolute right-2 top-2 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white">
+            PRO
+          </span>
+        ) : null}
       </div>
 
-      <div className="space-y-2 px-3 py-3">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="line-clamp-1 text-lg font-semibold leading-tight text-foreground">
-            {entry.name}
-          </h3>
-          {entry.premium ? (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
-              PRO
-            </span>
-          ) : null}
-        </div>
+      <div className="space-y-2.5 px-3 py-3">
+        <h3 className="line-clamp-1 text-sm font-semibold text-foreground md:text-base">
+          {entry.name}
+        </h3>
 
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex min-w-0 items-center gap-2">
             {entry.authorAvatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -268,16 +334,20 @@ function TemplateProfileCard({ entry }: { entry: MarketplaceTemplate }) {
             )}
             <span className="truncate">{author}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1">
-              <Icons.Refresh size={12} />
-              Remix
-            </span>
-            <span className="opacity-50">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Icons.Eye size={12} />
-              {formatCompactMetric(entry.viewsCount)}
-            </span>
+
+          <div className="inline-flex items-center gap-2">
+            {remixable ? (
+              <span className="inline-flex items-center gap-1">
+                <Repeat2 className="size-3 opacity-70" />
+                Remix
+              </span>
+            ) : null}
+            <EngagementMetrics
+              views={entry.viewsCount}
+              remixes={entry.remixesCount}
+              tone="default"
+              className="gap-2 text-[11px]"
+            />
           </div>
         </div>
       </div>
@@ -293,31 +363,33 @@ function ComponentProfileCard({ entry }: { entry: ComponentSummary }) {
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
-      className="group block overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+      className="group block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
     >
-      <div className="relative aspect-[16/10] bg-muted">
+      <div className="relative aspect-[16/10] overflow-hidden bg-muted">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={thumbSrc}
           alt={`${entry.title} thumbnail`}
           loading="lazy"
-          className="h-full w-full object-cover object-top"
+          className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
         />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/45 to-transparent" />
+        <span className="absolute left-2 top-2 rounded-full border border-white/20 bg-black/40 px-2 py-0.5 text-[11px] font-medium text-white/90">
+          Component
+        </span>
+        {entry.premium ? (
+          <span className="absolute right-2 top-2 rounded-full border border-white/20 bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white">
+            PRO
+          </span>
+        ) : null}
       </div>
 
-      <div className="space-y-2 px-3 py-3">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="line-clamp-1 text-lg font-semibold leading-tight text-foreground">
-            {entry.title}
-          </h3>
-          {entry.premium ? (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
-              PRO
-            </span>
-          ) : null}
-        </div>
+      <div className="space-y-2.5 px-3 py-3">
+        <h3 className="line-clamp-1 text-sm font-semibold text-foreground md:text-base">
+          {entry.title}
+        </h3>
 
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex min-w-0 items-center gap-2">
             {entry.authorAvatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -335,17 +407,13 @@ function ComponentProfileCard({ entry }: { entry: ComponentSummary }) {
             )}
             <span className="truncate">{author}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1">
-              <Icons.Refresh size={12} />
-              Remix
-            </span>
-            <span className="opacity-50">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Icons.Eye size={12} />
-              {formatCompactMetric(entry.viewsCount)}
-            </span>
-          </div>
+
+          <EngagementMetrics
+            views={entry.viewsCount}
+            remixes={entry.remixesCount}
+            tone="default"
+            className="gap-2 text-[11px]"
+          />
         </div>
       </div>
     </Link>
@@ -412,4 +480,8 @@ function normalizeWebsite(value?: string) {
   } catch {
     return null;
   }
+}
+
+function isTemplateRemixable(template: MarketplaceTemplate) {
+  return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
 }

@@ -133,7 +133,7 @@ export function SiteHeader() {
       : 0;
   const nextMonthlyResetLabel = getNextMonthlyResetLabel();
   const showDailyPromptCounter =
-    effectiveEntitlements.planTier !== "free" && effectiveEntitlements.dailyLimit != null;
+    effectiveEntitlements.planTier === "free" && effectiveEntitlements.dailyLimit != null;
   
   // Start as true if on studio page (assume landing until told otherwise)
   const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
@@ -335,6 +335,8 @@ export function SiteHeader() {
           return;
         }
         const row = payload.entitlements;
+        const normalizedPlanTier = String(row.planTier || "free").toLowerCase();
+        const forceFreeDaily = normalizedPlanTier === "free";
         if (!isActive) return;
         const dailyLimitRaw = row.dailyLimit;
         const dailyRemainingRaw = row.dailyRemaining;
@@ -342,14 +344,19 @@ export function SiteHeader() {
           subscriptionTier: String(row.subscriptionTier || "free").toLowerCase(),
           subscriptionStatus: String(row.subscriptionStatus || "inactive").toLowerCase(),
           isPro: Boolean(row.isPro),
-          planTier: String(row.planTier || "free").toLowerCase(),
+          planTier: normalizedPlanTier,
           monthlyLimit: Math.max(0, asNumber(row.monthlyLimit, 1)),
           monthlyUsed: Math.max(0, asNumber(row.monthlyUsed, 0)),
           monthlyRemaining: Math.max(0, asNumber(row.monthlyRemaining, 0)),
-          dailyLimit: dailyLimitRaw == null ? null : Math.max(0, asNumber(dailyLimitRaw, 0)),
-          dailyUsed: Math.max(0, asNumber(row.dailyUsed, 0)),
+          dailyLimit:
+            forceFreeDaily && dailyLimitRaw != null
+              ? Math.max(0, asNumber(dailyLimitRaw, 0))
+              : null,
+          dailyUsed: forceFreeDaily ? Math.max(0, asNumber(row.dailyUsed, 0)) : 0,
           dailyRemaining:
-            dailyRemainingRaw == null ? null : Math.max(0, asNumber(dailyRemainingRaw, 0)),
+            forceFreeDaily && dailyRemainingRaw != null
+              ? Math.max(0, asNumber(dailyRemainingRaw, 0))
+              : null,
         });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "";
@@ -583,9 +590,9 @@ export function SiteHeader() {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
             <ThemeToggle />
-            <div ref={profileRef} className="relative">
+            <div ref={profileRef} className="relative flex items-center">
               <Button
                 type="button"
                 onClick={() => {
@@ -597,7 +604,7 @@ export function SiteHeader() {
                 }}
                 variant="ghost"
                 size="icon"
-                className="rounded-full"
+                className="size-8 rounded-full p-0"
                 title={user ? user.email || "Profile" : "Sign In"}
               >
                 {user ? (
@@ -606,17 +613,17 @@ export function SiteHeader() {
                     <img
                       src={effectiveAvatarUrl}
                       alt="Profile"
-                      className="h-8 w-8 rounded-full object-cover"
+                      className="h-7 w-7 rounded-full object-cover"
                       referrerPolicy="no-referrer"
                       loading="lazy"
                     />
                   ) : (
-                    <span className="bg-muted text-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold">
+                    <span className="bg-muted text-foreground flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold">
                       {user.email?.charAt(0).toUpperCase() || "U"}
                     </span>
                   )
                 ) : (
-                  <Icons.User size={18} />
+                  <Icons.User size={16} />
                 )}
               </Button>
               {showProfileMenu && user ? (

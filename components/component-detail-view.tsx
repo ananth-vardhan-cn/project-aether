@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Eye, Repeat2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type ComponentDetailViewProps = {
@@ -25,9 +27,10 @@ export function ComponentDetailView({
   const [codeLocked, setCodeLocked] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [inlineCopyStatus, setInlineCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   const selectedFile = `${item.slug}.html`;
 
-  const fetchCode = async (signal?: AbortSignal): Promise<string | null> => {
+  const fetchCode = useCallback(async (signal?: AbortSignal): Promise<string | null> => {
     const res = await fetch(`/api/components/${encodeURIComponent(item.slug)}`, {
       headers: session?.access_token
         ? { Authorization: `Bearer ${session.access_token}` }
@@ -46,7 +49,7 @@ export function ComponentDetailView({
     const nextCode = body?.item?.code || "";
     setCode(nextCode);
     return nextCode;
-  };
+  }, [item.slug, session?.access_token]);
 
   useEffect(() => {
     if (activePane !== "code") return;
@@ -69,7 +72,18 @@ export function ComponentDetailView({
 
     void run();
     return () => controller.abort();
-  }, [activePane, code, codeLocked, item.slug, session?.access_token]);
+  }, [activePane, code, codeLocked, fetchCode]);
+
+  useEffect(() => {
+    if (activePane !== "code") return;
+    setInlineCopyStatus("idle");
+  }, [activePane, code]);
+
+  useEffect(() => {
+    if (inlineCopyStatus === "idle") return;
+    const timeout = window.setTimeout(() => setInlineCopyStatus("idle"), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [inlineCopyStatus]);
 
   const previewSrc = useMemo(
     () => `/api/components/${encodeURIComponent(item.slug)}/preview?stage=dark`,
@@ -80,13 +94,12 @@ export function ComponentDetailView({
   const creatorInitial = creatorName.slice(0, 1).toUpperCase();
   const aboutText =
     item.description?.trim() ||
-    `${item.title} component built for ${item.category} layouts with reusable, production-ready structure.`;
-  const tags = item.tags?.length ? item.tags : [item.category];
+    `${item.title} component with reusable, production-ready structure.`;
+  const tags = item.tags?.length ? item.tags : [];
 
   const created = formatCreatedDate(item.createdAt);
   const updated = formatCreatedDate(item.updatedAt);
   const creatorQueryHref = `/components?q=${encodeURIComponent(creatorName)}`;
-  const categoryBrowseHref = `/components?category=${encodeURIComponent(item.category)}`;
 
   const handlePrimaryAction = async () => {
     if (item.premium || codeLocked) {
@@ -115,6 +128,19 @@ export function ComponentDetailView({
     }
   };
 
+  const handleInlineCodeCopy = async () => {
+    if (!code.trim()) {
+      setInlineCopyStatus("error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setInlineCopyStatus("copied");
+    } catch {
+      setInlineCopyStatus("error");
+    }
+  };
+
   return (
     <div className="space-y-8">
       <section className="rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
@@ -122,7 +148,6 @@ export function ComponentDetailView({
           <Link href="/components" className="hover:text-foreground">
             Components
           </Link>
-          <span className="mx-1 opacity-60">&gt;</span> {toLabel(item.category)}
         </p>
         <div className="mt-3">
           <h1 className="max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
@@ -146,11 +171,27 @@ export function ComponentDetailView({
                 )}
                 <span className="font-medium text-foreground">{creatorName}</span>
               </div>
-              <span className="opacity-50">•</span>
-              <span>{formatCompactMetric(item.viewsCount)} views</span>
+              {hasPositiveMetric(item.viewsCount) ? (
+                <>
+                  <span className="opacity-50">&middot;</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="size-3.5 opacity-70" />
+                    {formatCompactMetric(item.viewsCount)} views
+                  </span>
+                </>
+              ) : null}
+              {hasPositiveMetric(item.remixesCount) ? (
+                <>
+                  <span className="opacity-50">&middot;</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Repeat2 className="size-3.5 opacity-70" />
+                    {formatCompactMetric(item.remixesCount)} remixes
+                  </span>
+                </>
+              ) : null}
               {item.premium ? (
                 <>
-                  <span className="opacity-50">•</span>
+                  <span className="opacity-50">&middot;</span>
                   <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                     PRO
                   </span>
@@ -182,7 +223,7 @@ export function ComponentDetailView({
       <div className="space-y-4">
         <div className="rounded-2xl border border-border bg-card p-4">
         {activePane === "preview" ? (
-          <div className="overflow-hidden rounded-xl border border-border bg-[#0c1216]">
+          <div className="overflow-hidden bg-[#0c1216]">
             <iframe
               title={`${item.title} preview`}
               src={previewSrc}
@@ -218,8 +259,8 @@ export function ComponentDetailView({
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="grid min-h-[520px] grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]">
-              <div className="border-b border-border bg-card p-3 md:border-b-0 md:border-r">
+            <div className="grid grid-cols-1 md:h-[520px] md:grid-cols-[260px_minmax(0,1fr)]">
+              <div className="border-b border-border bg-card p-3 md:overflow-y-auto md:border-b-0 md:border-r">
                 <p className="text-xs font-medium text-muted-foreground">Files</p>
                 <div className="mt-3">
                   <button
@@ -230,8 +271,22 @@ export function ComponentDetailView({
                   </button>
                 </div>
               </div>
-              <div className="min-h-[520px] overflow-auto bg-[#0c1216] p-4">
-                <p className="text-xs font-medium text-white/60">{selectedFile}</p>
+              <div className="h-[520px] overflow-auto bg-[#0c1216] p-4 md:h-full">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="min-w-0 truncate text-xs font-medium text-white/60">{selectedFile}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleInlineCodeCopy()}
+                    disabled={!code.trim()}
+                    className="inline-flex h-7 items-center justify-center rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-white/80 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {inlineCopyStatus === "copied"
+                      ? "Copied"
+                      : inlineCopyStatus === "error"
+                        ? "Failed"
+                        : "Copy"}
+                  </button>
+                </div>
                 <pre className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-white/80">
                   {code}
                 </pre>
@@ -252,10 +307,23 @@ export function ComponentDetailView({
             </div>
           ) : null}
           <div className="mt-5 border-t border-border pt-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <InfoStat label="Created" value={created} />
               <InfoStat label="Updated" value={updated} />
-              <InfoStat label="Views" value={formatMetricNumber(item.viewsCount)} />
+              {hasPositiveMetric(item.viewsCount) ? (
+                <InfoStat
+                  label="Views"
+                  value={formatMetricNumber(item.viewsCount)}
+                  icon={<Eye size={12} />}
+                />
+              ) : null}
+              {hasPositiveMetric(item.remixesCount) ? (
+                <InfoStat
+                  label="Remixes"
+                  value={formatMetricNumber(item.remixesCount)}
+                  icon={<Repeat2 size={12} />}
+                />
+              ) : null}
             </div>
           </div>
         </article>
@@ -297,14 +365,18 @@ export function ComponentDetailView({
           <div className="rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold text-foreground">Tags</h3>
             <div className="mt-3 flex flex-wrap gap-2">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground"
-                >
-                  {tag}
-                </span>
-              ))}
+              {tags.length ? (
+                tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground"
+                  >
+                    {tag}
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-muted-foreground">No tags</span>
+              )}
             </div>
           </div>
         </aside>
@@ -320,7 +392,7 @@ export function ComponentDetailView({
               href={creatorQueryHref}
               className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
-              View all from {creatorName} →
+              View all from {creatorName} {"->"}
             </Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -338,10 +410,10 @@ export function ComponentDetailView({
               Related Components
             </h2>
             <Link
-              href={categoryBrowseHref}
+              href="/components"
               className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
-              Browse all {toLabel(item.category).toLowerCase()} components →
+              Browse all components →
             </Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -358,14 +430,19 @@ export function ComponentDetailView({
 function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
   const author = entry.author?.trim() || "Unknown";
   const initial = author.slice(0, 1).toUpperCase();
+  const creatorHref = entry.createdBy
+    ? `/profile/${encodeURIComponent(entry.createdBy)}`
+    : null;
   const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
 
   return (
-    <Link
-      href={`/components/${encodeURIComponent(entry.slug)}`}
-      className="group block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
-    >
-      <div className="relative aspect-[16/10] bg-muted">
+    <article className="group relative block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md">
+      <Link
+        href={`/components/${encodeURIComponent(entry.slug)}`}
+        className="absolute inset-0 z-0"
+        aria-label={`Open ${entry.title}`}
+      />
+      <div className="relative z-10 aspect-[16/10] bg-muted pointer-events-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={thumbSrc}
@@ -374,36 +451,64 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
           className="h-full w-full object-cover"
         />
       </div>
-      <div className="space-y-1 px-3 py-2">
+      <div className="relative z-10 space-y-1 px-3 py-2 pointer-events-none">
         <div className="line-clamp-1 text-xs font-semibold text-foreground">{entry.title}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
-            {entry.authorAvatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={entry.authorAvatarUrl}
-                alt={author}
-                className="h-4 w-4 rounded-full object-cover"
-                referrerPolicy="no-referrer"
-              />
+            {creatorHref ? (
+              <Link href={creatorHref} className="pointer-events-auto inline-flex items-center gap-1.5 hover:text-foreground">
+                {entry.authorAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.authorAvatarUrl}
+                    alt={author}
+                    className="h-4 w-4 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
+                    {initial}
+                  </span>
+                )}
+                <span className="truncate">{author}</span>
+              </Link>
             ) : (
-              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
-                {initial}
-              </span>
+              <>
+                {entry.authorAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.authorAvatarUrl}
+                    alt={author}
+                    className="h-4 w-4 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
+                    {initial}
+                  </span>
+                )}
+                <span className="truncate">{author}</span>
+              </>
             )}
-            <span className="truncate">{author}</span>
           </div>
-          <span>{formatCompactMetric(entry.viewsCount)} views</span>
+          <EngagementMetrics
+            views={entry.viewsCount}
+            remixes={entry.remixesCount}
+            tone="default"
+          />
         </div>
       </div>
-    </Link>
+    </article>
   );
 }
 
-function InfoStat({ label, value }: { label: string; value: string }) {
+function InfoStat({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
   return (
     <div className="rounded-xl border border-border bg-background px-3 py-2">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        {icon}
+        {label}
+      </p>
       <p className="mt-1 text-sm font-semibold text-foreground">{value}</p>
     </div>
   );
@@ -431,9 +536,8 @@ function formatCompactMetric(value?: number) {
   }).format(value);
 }
 
-function toLabel(value: string) {
-  const normalized = String(value || "").trim();
-  if (!normalized) return "Other";
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+function hasPositiveMetric(value?: number) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
+
 

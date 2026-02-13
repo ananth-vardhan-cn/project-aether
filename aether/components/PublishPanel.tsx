@@ -243,7 +243,7 @@ export function PublishPanel({
                 setCanUsePrivate(Boolean(settings.canUsePrivate));
                 setIsPrivate(Boolean(settings.canUsePrivate && settings.isPrivate));
                 setIncludeWatermark(settings.includeWatermark !== false);
-                setShareSourceCode(settings.shareSourceCode !== false);
+                setShareSourceCode(settings.canUsePrivate ? settings.shareSourceCode !== false : true);
                 setExistingCoverUrl(settings.previewImageUrl || null);
             } finally {
                 if (active) setIsLoadingSettings(false);
@@ -364,7 +364,7 @@ export function PublishPanel({
             formData.append('seo_by_page', JSON.stringify(seoByPage));
             formData.append('is_private', String(canUsePrivate ? isPrivate : false));
             formData.append('include_watermark', String(includeWatermark));
-            formData.append('share_source_code', String(shareSourceCode));
+            formData.append('share_source_code', String(canUsePrivate ? shareSourceCode : true));
             if (cover) formData.append('cover', cover);
             if (faviconFile) {
                 formData.append('seo_favicon', faviconFile);
@@ -481,8 +481,10 @@ export function PublishPanel({
                             <span>Include Aura watermark</span>
                         </label>
                         <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={shareSourceCode} onChange={(e) => setShareSourceCode(e.target.checked)} />
-                            <span>Share source code (Remixable)</span>
+                            <input type="checkbox" checked={shareSourceCode} disabled={!canUsePrivate} onChange={(e) => setShareSourceCode(e.target.checked)} />
+                            <span className={!canUsePrivate ? 'text-muted-foreground' : 'text-foreground'}>
+                                Share source code (Remixable) {!canUsePrivate ? '(PRO)' : ''}
+                            </span>
                         </label>
                     </div>
                 </div>

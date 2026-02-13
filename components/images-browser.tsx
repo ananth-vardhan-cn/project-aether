@@ -83,9 +83,6 @@ const ratioLabel: Record<ImageRatio, string> = {
 const getAssetViews = (asset: ImageAsset) =>
   Math.max(0, Math.round(asset.popularity * 42));
 
-const getAssetDownloads = (asset: ImageAsset) =>
-  Math.max(0, Math.round(asset.popularity * 14));
-
 export function ImagesBrowser() {
   const { user } = useAuth();
   const canAdminUploadImages = isAdminEmailClient(user?.email);
@@ -451,9 +448,7 @@ export function ImagesBrowser() {
                       </div>
                       <EngagementMetrics
                         views={getAssetViews(asset)}
-                        downloads={getAssetDownloads(asset)}
                         tone="onMedia"
-                        showZero
                       />
                     </div>
                   </div>

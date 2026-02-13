@@ -10,13 +10,6 @@ const MONTHLY_LIMITS: Record<string, number> = {
   ultra: 560,
   elite: 560,
 };
-const DAILY_LIMITS: Record<string, number | null> = {
-  free: 1,
-  pro: null,
-  max: null,
-  ultra: null,
-  elite: null,
-};
 
 export type UserEntitlements = {
   subscriptionTier: string;
@@ -50,7 +43,7 @@ function resolvePlanTier(subscriptionTier: string, subscriptionStatus: string) {
 function buildFallbackEntitlements(subscriptionTier: string, subscriptionStatus: string): UserEntitlements {
   const planTier = resolvePlanTier(subscriptionTier, subscriptionStatus);
   const monthlyLimit = MONTHLY_LIMITS[planTier] ?? MONTHLY_LIMITS.free;
-  const dailyLimit = DAILY_LIMITS[planTier] ?? DAILY_LIMITS.free;
+  const dailyLimit = planTier === "free" ? 1 : null;
   return {
     subscriptionTier,
     subscriptionStatus,

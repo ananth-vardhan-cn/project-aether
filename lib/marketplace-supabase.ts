@@ -183,6 +183,7 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
       return normalized.length ? normalized : undefined;
     })(),
     viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
+    remixesCount: asNullableNumber(row["remixes_count"]) ?? undefined,
     downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
     createdAt: asString(row["created_at"]),
     updatedAt: asString(row["updated_at"]),
@@ -337,7 +338,9 @@ export async function getStudioPublishState(args: {
     purchaseUrl: asString(sellTemplate.purchaseUrl || listingPurchaseUrl || "").trim(),
     isPrivate: args.canUsePrivate ? Boolean(sellTemplate.isPrivate ?? listing?.is_private ?? false) : false,
     includeWatermark: Boolean(sellTemplate.includeWatermark ?? listing?.include_watermark ?? true),
-    shareSourceCode: Boolean(sellTemplate.shareSourceCode ?? listing?.share_source_code ?? true),
+    shareSourceCode: args.canUsePrivate
+      ? Boolean(sellTemplate.shareSourceCode ?? listing?.share_source_code ?? true)
+      : true,
     canUsePrivate: Boolean(args.canUsePrivate),
     previewImageUrl,
   };
@@ -361,7 +364,7 @@ export async function listMarketplaceTemplates(args?: {
   const timeCutoffIso = getTimeCutoffIso(time);
 
   const baseSelect =
-    "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+    "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
   const baseSelectWithProfile = `${baseSelect},profiles:created_by(full_name,avatar_url)`;
 
   let query = admin
@@ -401,7 +404,10 @@ export async function listMarketplaceTemplates(args?: {
       msg.includes("premium") ||
       msg.includes("price_cents") ||
       msg.includes("purchase_url") ||
+      msg.includes("is_private") ||
+      msg.includes("share_source_code") ||
       msg.includes("views_count") ||
+      msg.includes("remixes_count") ||
       msg.includes("downloads_count")
     ) {
       // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
@@ -496,7 +502,7 @@ export async function listMoreTemplatesByCreatorSupabase(args: {
   const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
   const { data, error } = await admin
     .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
     .eq("is_public", true)
     .eq("created_by", creatorId)
     .neq("slug", excludeSlug)
@@ -517,9 +523,31 @@ export async function listTemplatesByCreatorSupabase(args: {
   const limit = Math.min(Math.max(Number(args.limit || 24), 1), 100);
   const { data, error } = await admin
     .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
     .eq("is_public", true)
     .eq("created_by", creatorId)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+}
+
+export async function listPrivateTemplatesByCreatorSupabase(args: {
+  creatorId: string;
+  limit?: number;
+}): Promise<MarketplaceTemplate[]> {
+  const admin = getSupabaseAdminClient();
+  const creatorId = String(args.creatorId || "").trim();
+  if (!creatorId) return [];
+
+  const limit = Math.min(Math.max(Number(args.limit || 60), 1), 100);
+  const { data, error } = await admin
+    .from("marketplace_templates")
+    .select(
+      "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
+    )
+    .eq("created_by", creatorId)
+    .eq("is_private", true)
     .order("updated_at", { ascending: false })
     .limit(limit);
   if (error) return [];
@@ -539,7 +567,7 @@ export async function listRelatedTemplatesSupabase(args: {
 
   let query = admin
     .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
     .eq("is_public", true)
     .neq("slug", excludeSlug)
     .order("views_count", { ascending: false })
@@ -723,6 +751,7 @@ export async function publishStudioTemplateFromProject(args: {
   const selectedSeo = nextSeoByPage[normalizedPageSlug] || {};
   const canUsePrivate = Boolean(args.canUsePrivate);
   const isPrivate = canUsePrivate ? Boolean(args.isPrivate) : false;
+  const shareSourceCode = canUsePrivate ? Boolean(args.shareSourceCode) : true;
   const isPublic = !isPrivate;
   const buildSummary = extractLatestBuildSummary((project as Record<string, unknown>).messages);
 
@@ -769,7 +798,7 @@ export async function publishStudioTemplateFromProject(args: {
       purchaseUrl: "",
       isPrivate,
       includeWatermark: Boolean(args.includeWatermark),
-      shareSourceCode: Boolean(args.shareSourceCode),
+      shareSourceCode,
     },
     updatedAt: new Date().toISOString(),
     listingSlug: templateSlug,
@@ -800,7 +829,7 @@ export async function publishStudioTemplateFromProject(args: {
     is_public: isPublic,
     is_private: isPrivate,
     include_watermark: Boolean(args.includeWatermark),
-    share_source_code: Boolean(args.shareSourceCode),
+    share_source_code: shareSourceCode,
     premium: false,
     price_cents: null,
     purchase_url: null,

@@ -1,11 +1,10 @@
-import { Download, Eye } from "lucide-react";
+import { Eye, Repeat2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 type EngagementMetricsProps = {
   views?: number;
-  downloads?: number;
-  showZero?: boolean;
+  remixes?: number;
   tone?: "default" | "onMedia";
   className?: string;
 };
@@ -18,18 +17,16 @@ const formatCompact = (value: number) =>
 
 export function EngagementMetrics({
   views,
-  downloads,
-  showZero = false,
+  remixes,
   tone = "default",
   className,
 }: EngagementMetricsProps) {
   const normalizedViews = typeof views === "number" ? views : null;
-  const normalizedDownloads = typeof downloads === "number" ? downloads : null;
-  const showViews = normalizedViews != null && (showZero || normalizedViews > 0);
-  const showDownloads =
-    normalizedDownloads != null && (showZero || normalizedDownloads > 0);
+  const normalizedRemixes = typeof remixes === "number" ? remixes : null;
+  const showViews = normalizedViews != null && normalizedViews > 0;
+  const showRemixes = normalizedRemixes != null && normalizedRemixes > 0;
 
-  if (!showViews && !showDownloads) return null;
+  if (!showViews && !showRemixes) return null;
 
   const textClass =
     tone === "onMedia" ? "text-white/60" : "text-muted-foreground";
@@ -48,10 +45,10 @@ export function EngagementMetrics({
           {formatCompact(normalizedViews!)}
         </span>
       ) : null}
-      {showDownloads ? (
+      {showRemixes ? (
         <span className="inline-flex items-center gap-1">
-          <Download className="size-3.5 opacity-70" />
-          {formatCompact(normalizedDownloads!)}
+          <Repeat2 className="size-3.5 opacity-70" />
+          {formatCompact(normalizedRemixes!)}
         </span>
       ) : null}
     </span>

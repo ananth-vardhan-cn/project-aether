@@ -90,9 +90,9 @@ export async function POST(request: Request) {
       const publishSlug = String(formData.get("publish_slug") || "").trim();
       const pageSlug = String(formData.get("page_slug") || "").trim();
       const seoByPageRaw = String(formData.get("seo_by_page") || "{}").trim();
-      const isPrivate = String(formData.get("is_private") || "").trim() === "true";
+      const isPrivateRaw = String(formData.get("is_private") || "").trim() === "true";
       const includeWatermark = String(formData.get("include_watermark") || "").trim() !== "false";
-      const shareSourceCode = String(formData.get("share_source_code") || "").trim() !== "false";
+      const shareSourceCodeRaw = String(formData.get("share_source_code") || "").trim() !== "false";
       const faviconPageSlug = String(formData.get("seo_favicon_page_slug") || "").trim();
 
       if (!file || typeof file === "string") {
@@ -117,6 +117,9 @@ export async function POST(request: Request) {
       } catch {
         return NextResponse.json({ error: "Invalid SEO payload." }, { status: 400 });
       }
+
+      const isPrivate = entitlements.isPro ? isPrivateRaw : false;
+      const shareSourceCode = entitlements.isPro ? shareSourceCodeRaw : true;
 
       const item = await publishStudioTemplateFromProject({
         userId: user.id,

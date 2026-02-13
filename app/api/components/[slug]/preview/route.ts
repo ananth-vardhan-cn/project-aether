@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
-import type { ComponentCategory } from "@/lib/components-types";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -15,20 +14,6 @@ function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
 
-const ALLOWED_CATEGORIES: ComponentCategory[] = [
-  "hero",
-  "section",
-  "button",
-  "card",
-  "background",
-  "header",
-  "footer",
-  "form",
-  "pricing",
-  "testimonial",
-  "other",
-];
-
 export async function GET(request: Request, { params }: RouteProps) {
   const { slug } = await params;
   const url = new URL(request.url);
@@ -39,7 +24,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     const admin = getSupabaseAdminClient();
     const { data, error } = await admin
       .from("components_library")
-      .select("code_path,background,category,is_public")
+      .select("code_path,background,is_public")
       .eq("slug", slug)
       .eq("is_public", true)
       .maybeSingle();
@@ -63,13 +48,10 @@ export async function GET(request: Request, { params }: RouteProps) {
 
     const backgroundRaw = asString((data as Record<string, unknown>)["background"]).trim();
     const background = backgroundRaw ? backgroundRaw.replace(/^#/, "").toLowerCase() : undefined;
-    const categoryRaw = asString((data as Record<string, unknown>)["category"]).trim() as ComponentCategory;
-    const category = ALLOWED_CATEGORIES.includes(categoryRaw) ? categoryRaw : undefined;
 
     const html = buildComponentSrcDoc({
       code,
       background,
-      category,
       stage,
     });
 
