@@ -506,6 +506,26 @@ export async function listMoreTemplatesByCreatorSupabase(args: {
   return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
+export async function listTemplatesByCreatorSupabase(args: {
+  creatorId: string;
+  limit?: number;
+}): Promise<MarketplaceTemplate[]> {
+  const admin = getSupabaseAdminClient();
+  const creatorId = String(args.creatorId || "").trim();
+  if (!creatorId) return [];
+
+  const limit = Math.min(Math.max(Number(args.limit || 24), 1), 100);
+  const { data, error } = await admin
+    .from("marketplace_templates")
+    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,views_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
+    .eq("is_public", true)
+    .eq("created_by", creatorId)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+}
+
 export async function listRelatedTemplatesSupabase(args: {
   excludeSlug: string;
   excludeCreatorId?: string | null;

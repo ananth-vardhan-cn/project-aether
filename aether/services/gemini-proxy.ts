@@ -75,9 +75,17 @@ async function throwEdgeFunctionError(err: unknown, response?: Response) {
 }
 
 function isRetryableGenerationError(err: unknown) {
+    const message = getErrorMessage(err).toLowerCase();
+    // Plan quota exhaustion should surface immediately without retry loops.
+    if (
+        message.includes('generation_quota_exceeded') ||
+        message.includes('daily_limit_reached') ||
+        message.includes('monthly_limit_reached')
+    ) {
+        return false;
+    }
     const status = getErrorStatus(err);
     if (status === 429 || status === 503 || status === 504 || status === 502) return true;
-    const message = getErrorMessage(err).toLowerCase();
     if (message.includes('429') || message.includes('rate limit') || message.includes('quota')) return true;
     if (message.includes('503') || message.includes('unavailable') || message.includes('overloaded')) return true;
     if (message.includes('timeout') || message.includes('timed out')) return true;

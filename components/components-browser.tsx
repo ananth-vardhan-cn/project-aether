@@ -170,16 +170,6 @@ export function ComponentsBrowser({
 
   return (
     <div className="space-y-6">
-      <header className="space-y-3">
-        <div className="space-y-2">
-          <p className="text-muted-foreground text-sm font-medium">Components</p>
-          <h1 className="text-foreground text-3xl font-semibold">Browse UI components.</h1>
-          <p className="text-muted-foreground max-w-2xl text-sm">
-            Copy/paste ready snippets. Previews run inside a sandboxed iframe.
-          </p>
-        </div>
-      </header>
-
       <div className="space-y-3">
         <div className="bg-card rounded-xl border p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">

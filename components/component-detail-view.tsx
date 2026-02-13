@@ -280,7 +280,16 @@ export function ComponentDetailView({
               )}
               <div>
                 <p className="text-sm font-medium text-foreground">{creatorName}</p>
-                <p className="text-sm text-primary/90">View profile</p>
+                {item.createdBy ? (
+                  <Link
+                    href={`/profile/${encodeURIComponent(item.createdBy)}`}
+                    className="text-sm text-primary/90"
+                  >
+                    View profile
+                  </Link>
+                ) : (
+                  <p className="text-sm text-primary/90">View profile</p>
+                )}
               </div>
             </div>
           </div>

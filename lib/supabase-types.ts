@@ -32,6 +32,12 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      profiles: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

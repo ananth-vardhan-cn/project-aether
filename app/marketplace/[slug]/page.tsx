@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MarketplaceTemplateHero } from "@/components/marketplace-template-hero";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
@@ -122,7 +123,16 @@ export default async function MarketplaceDetailPage({
               )}
               <div>
                 <p className="text-sm font-medium text-foreground">{authorName}</p>
-                <p className="text-sm text-primary/90">View profile</p>
+                {template.createdBy ? (
+                  <Link
+                    href={`/profile/${encodeURIComponent(template.createdBy)}`}
+                    className="text-sm text-primary/90"
+                  >
+                    View profile
+                  </Link>
+                ) : (
+                  <p className="text-sm text-primary/90">View profile</p>
+                )}
               </div>
             </div>
           </div>
