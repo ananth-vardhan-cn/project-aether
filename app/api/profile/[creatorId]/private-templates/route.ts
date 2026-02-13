@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type RouteContext = {
-  params: Promise<{ creatorId: string }> | { creatorId: string };
+  params: Promise<{ creatorId: string }>;
 };
 
 export async function GET(request: Request, context: RouteContext) {
