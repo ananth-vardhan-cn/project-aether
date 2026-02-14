@@ -32,6 +32,7 @@ export type MarketplaceTemplate = {
   detailSnapshot?: TemplateDetailSnapshot;
   pages?: TemplatePageMeta[];
   viewsCount?: number;
+  remixesCount?: number;
   downloadsCount?: number;
   createdAt: string;
   updatedAt: string;

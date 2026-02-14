@@ -5,6 +5,10 @@ import type { User, Session } from '@supabase/supabase-js';
 export type UserProfile = {
     fullName?: string;
     avatarUrl?: string;
+    bio?: string;
+    website?: string;
+    location?: string;
+    slug?: string;
 };
 
 interface AuthState {
@@ -69,17 +73,25 @@ export function useAuth() {
             try {
                 const { data, error } = await supabase
                     .from('profiles')
-                    .select('full_name,avatar_url')
+                    .select('full_name,avatar_url,bio,website,location,slug')
                     .eq('id', user.id)
                     .maybeSingle();
                 if (error) throw error;
 
                 const dbFullName = asString((data as Record<string, unknown> | null)?.['full_name']).trim() || undefined;
                 const dbAvatarUrl = asString((data as Record<string, unknown> | null)?.['avatar_url']).trim() || undefined;
+                const dbBio = asString((data as Record<string, unknown> | null)?.['bio']).trim() || undefined;
+                const dbWebsite = asString((data as Record<string, unknown> | null)?.['website']).trim() || undefined;
+                const dbLocation = asString((data as Record<string, unknown> | null)?.['location']).trim() || undefined;
+                const dbSlug = asString((data as Record<string, unknown> | null)?.['slug']).trim() || undefined;
 
                 const merged: UserProfile = {
                     fullName: dbFullName || fallbackProfile.fullName,
                     avatarUrl: dbAvatarUrl || fallbackProfile.avatarUrl,
+                    bio: dbBio,
+                    website: dbWebsite,
+                    location: dbLocation,
+                    slug: dbSlug,
                 };
 
                 if (profileRequestRef.current !== requestId || activeUserIdRef.current !== user.id) {
@@ -130,7 +142,17 @@ export function useAuth() {
             }
         );
 
-        return () => subscription.unsubscribe();
+        const handleProfileRefresh = () => {
+            void supabase.auth.getSession().then(({ data: { session } }) => {
+                applySession(session);
+            });
+        };
+        window.addEventListener('auth:refresh-profile', handleProfileRefresh);
+
+        return () => {
+            subscription.unsubscribe();
+            window.removeEventListener('auth:refresh-profile', handleProfileRefresh);
+        };
     }, []);
 
     const signUp = useCallback(async (email: string, password: string) => {

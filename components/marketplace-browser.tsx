@@ -4,10 +4,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Repeat2 } from "lucide-react";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { useAuth } from "@/aether/hooks/useAuth";
-import { Icons } from "@/aether/components/ui/Icons";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
@@ -433,6 +434,7 @@ function MarketplaceCard({
   useFramerStyleCards: boolean;
   useAccentFrame: boolean;
 }) {
+  const router = useRouter();
   const images = [
     item.coverImage ? `/api/marketplace/${item.slug}/media/${item.coverImage}` : null,
     ...(item.screenshots ?? []).map(
@@ -450,6 +452,15 @@ function MarketplaceCard({
     ];
 
   const coverImage = images[0] ?? null;
+  const remixable = isTemplateRemixable(item);
+  const creatorHref = item.createdBy ? `/profile/${encodeURIComponent(item.createdBy)}` : null;
+
+  const navigateToCreator = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+    if (!creatorHref) return;
+    event.preventDefault();
+    event.stopPropagation();
+    router.push(creatorHref);
+  };
 
   if (!useFramerStyleCards) {
     return (
@@ -476,7 +487,18 @@ function MarketplaceCard({
           </div>
 
           <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div className="flex min-w-0 items-center gap-2">
+            <div
+              className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
+              onClick={navigateToCreator}
+              onKeyDown={(event) => {
+                if (!creatorHref) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  navigateToCreator(event);
+                }
+              }}
+              role={creatorHref ? "link" : undefined}
+              tabIndex={creatorHref ? 0 : -1}
+            >
               {item.authorAvatarUrl ? (
                 <img
                   src={item.authorAvatarUrl}
@@ -493,21 +515,17 @@ function MarketplaceCard({
               <span className="truncate">{author}</span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                <Icons.Refresh className="size-3.5 opacity-70" />
-                Remix
-              </span>
-              <span className="opacity-40">·</span>
+            <div className="inline-flex items-center gap-2">
+              {remixable ? (
+                <span className="inline-flex items-center gap-1">
+                  <Repeat2 className="size-3 opacity-70" />
+                  Remix
+                </span>
+              ) : null}
               <EngagementMetrics
                 views={item.viewsCount}
-                downloads={
-                  typeof item.downloadsCount === "number" && item.downloadsCount > 0
-                    ? item.downloadsCount
-                    : undefined
-                }
+                remixes={item.remixesCount}
                 tone="default"
-                showZero
               />
             </div>
           </div>
@@ -576,39 +594,72 @@ function MarketplaceCard({
               <img
                 src={item.authorAvatarUrl}
                 alt={author}
-                className="h-5 w-5 rounded-full object-cover"
+                className={`h-5 w-5 rounded-full object-cover ${creatorHref ? "cursor-pointer" : ""}`}
                 referrerPolicy="no-referrer"
                 loading="lazy"
+                onClick={navigateToCreator}
+                onKeyDown={(event) => {
+                  if (!creatorHref) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    navigateToCreator(event);
+                  }
+                }}
+                role={creatorHref ? "link" : undefined}
+                tabIndex={creatorHref ? 0 : -1}
               />
             ) : (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
+                onClick={navigateToCreator}
+                onKeyDown={(event) => {
+                  if (!creatorHref) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    navigateToCreator(event);
+                  }
+                }}
+                role={creatorHref ? "link" : undefined}
+                tabIndex={creatorHref ? 0 : -1}
+              >
                 {initial}
               </span>
             )}
-            <span className="truncate text-sm font-normal text-muted-foreground">{author}</span>
+            <span
+              className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
+              onClick={navigateToCreator}
+              onKeyDown={(event) => {
+                if (!creatorHref) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  navigateToCreator(event);
+                }
+              }}
+              role={creatorHref ? "link" : undefined}
+              tabIndex={creatorHref ? 0 : -1}
+            >
+              {author}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-              <Icons.Refresh className="size-3.5 opacity-70" />
-              Remix
-            </span>
-            <span className="opacity-40">·</span>
+          <div className="inline-flex items-center gap-2">
+            {remixable ? (
+              <span className="inline-flex items-center gap-1">
+                <Repeat2 className="size-3 opacity-70" />
+                Remix
+              </span>
+            ) : null}
             <EngagementMetrics
               views={item.viewsCount}
-              downloads={
-                typeof item.downloadsCount === "number" && item.downloadsCount > 0
-                  ? item.downloadsCount
-                  : undefined
-              }
+              remixes={item.remixesCount}
               tone="default"
-              showZero
             />
           </div>
         </div>
       </div>
     </Link>
   );
+}
+
+function isTemplateRemixable(template: MarketplaceTemplate) {
+  return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
 }
 
 function Collage({ images }: { images: string[] }) {

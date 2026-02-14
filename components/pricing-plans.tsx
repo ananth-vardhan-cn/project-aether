@@ -30,10 +30,10 @@ export function PricingPlans() {
       {
         key: "free",
         name: "Free",
-        blurb: "All AI models with daily limits",
+        blurb: "Starter access",
         monthly: { top: "$0" },
         annual: { top: "$0" },
-        features: ["10 monthly AI prompts (3 daily prompts)", "2 pages per project", "Personal use only"],
+        features: ["1 monthly AI prompt", "2 pages per project", "Personal use only"],
         cta: { label: "Get Started", href: "/studio", variant: "outline" },
       },
       {

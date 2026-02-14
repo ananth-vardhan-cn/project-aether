@@ -1,11 +1,20 @@
-"use client";
+﻿"use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Eye, Files, Repeat2 } from "lucide-react";
+import { useAuth } from "@/aether/hooks/useAuth";
+import { ModelSelector } from "@/aether/components/ModelSelector";
+import { AI_MODELS, type AIModel } from "@/aether/types";
 import { MarketplaceTemplateViewer } from "@/components/marketplace-template-viewer";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Textarea } from "@/components/ui/textarea";
 
 type ViewerTab = "preview" | "code";
+
+type Entitlements = {
+  isPro: boolean;
+};
 
 type MarketplaceTemplateHeroProps = {
   slug: string;
@@ -16,7 +25,9 @@ type MarketplaceTemplateHeroProps = {
   authorInitial: string;
   authorAvatarUrl?: string;
   premium?: boolean;
+  remixable?: boolean;
   viewsCount?: number;
+  remixesCount?: number;
   pagesCount: number;
 };
 
@@ -29,10 +40,158 @@ export function MarketplaceTemplateHero({
   authorInitial,
   authorAvatarUrl,
   premium,
+  remixable = true,
   viewsCount,
+  remixesCount,
   pagesCount,
 }: MarketplaceTemplateHeroProps) {
+  const { session } = useAuth();
+  const defaultRemixModel =
+    AI_MODELS.find((model) => model.id === "gemini-3-pro-preview") || AI_MODELS[0];
   const [activeTab, setActiveTab] = useState<ViewerTab>("preview");
+  const [isCheckingEntitlements, setIsCheckingEntitlements] = useState(false);
+  const [hasProAccess, setHasProAccess] = useState(false);
+  const [showRemixPanel, setShowRemixPanel] = useState(false);
+  const [remixPrompt, setRemixPrompt] = useState("");
+  const [remixModel, setRemixModel] = useState<AIModel>(defaultRemixModel);
+  const [isStartingRemix, setIsStartingRemix] = useState(false);
+  const [remixError, setRemixError] = useState<string | null>(null);
+  const remixPanelRef = useRef<HTMLDivElement | null>(null);
+  const isProTemplate = Boolean(premium);
+  const canRemixTemplate = Boolean(remixable);
+
+  useEffect(() => {
+    let active = true;
+    setHasProAccess(false);
+    setIsCheckingEntitlements(false);
+
+    if (!isProTemplate || !session?.access_token) return;
+
+    const run = async () => {
+      setIsCheckingEntitlements(true);
+      try {
+        const response = await fetch("/api/entitlements", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        });
+        const payload = (await response.json().catch(() => null)) as null | {
+          entitlements?: Entitlements;
+        };
+        if (!response.ok || !payload?.entitlements || !active) return;
+        setHasProAccess(Boolean(payload.entitlements.isPro));
+      } finally {
+        if (active) setIsCheckingEntitlements(false);
+      }
+    };
+
+    void run();
+
+    return () => {
+      active = false;
+    };
+  }, [isProTemplate, session?.access_token]);
+
+  const actionLabel = isProTemplate ? "Use as Pro" : "Use for Free";
+  const isProActionDisabled = isProTemplate && (isCheckingEntitlements || !hasProAccess);
+  const isActionDisabled = !canRemixTemplate || isProActionDisabled;
+  const actionTitle = isProTemplate
+    ? isCheckingEntitlements
+      ? "Checking your plan..."
+      : hasProAccess
+        ? "Ready to use"
+        : "Upgrade to Pro to use this template."
+    : canRemixTemplate
+      ? "Available for free templates."
+      : "Remix is disabled by the creator for this template.";
+  const actionClassName = isActionDisabled
+    ? "inline-flex h-10 cursor-not-allowed items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background opacity-60"
+    : "inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90";
+  const hasViews = hasPositiveMetric(viewsCount);
+  const hasRemixes = hasPositiveMetric(remixesCount);
+
+  useEffect(() => {
+    if (!showRemixPanel) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("#model-selector-portal")) return;
+      if (!remixPanelRef.current) return;
+      if (remixPanelRef.current.contains(event.target as Node)) return;
+      setShowRemixPanel(false);
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    return () => window.removeEventListener("mousedown", handlePointerDown);
+  }, [showRemixPanel]);
+
+  const handleOpenRemixPanel = () => {
+    if (!canRemixTemplate || isProActionDisabled || isStartingRemix) return;
+    setRemixError(null);
+    setShowRemixPanel((prev) => !prev);
+  };
+
+  const startRemix = async (options?: { autoAdapt?: boolean }) => {
+    if (isStartingRemix) return;
+    if (!canRemixTemplate) {
+      setRemixError("This template has remix disabled by the creator.");
+      return;
+    }
+    if (!session?.access_token) {
+      setRemixError("Please sign in to remix this template.");
+      return;
+    }
+    const autoAdapt = Boolean(options?.autoAdapt);
+    const trimmedPrompt = remixPrompt.trim();
+    if (autoAdapt && !trimmedPrompt) {
+      setRemixError("Enter remix instructions before sending.");
+      return;
+    }
+
+    setIsStartingRemix(true);
+    setRemixError(null);
+    try {
+      const response = await fetch(`/api/marketplace/${encodeURIComponent(slug)}/remix`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+      const payload = (await response.json().catch(() => null)) as null | {
+        error?: string;
+        projectId?: string;
+        homePageFileName?: string;
+      };
+      if (!response.ok || !payload?.projectId) {
+        throw new Error(payload?.error || "Failed to remix template.");
+      }
+
+      const params = new URLSearchParams();
+      params.set("project", payload.projectId);
+      if (payload.homePageFileName) {
+        params.set("page", payload.homePageFileName);
+      }
+      if (autoAdapt) {
+        params.set("autoRemix", "1");
+        params.set("remixTemplate", slug);
+        params.set("remixTitle", title);
+        params.set("remixPrompt", trimmedPrompt);
+        if (remixModel?.id) {
+          params.set("remixModel", remixModel.id);
+        }
+      }
+      window.location.href = `/studio?${params.toString()}`;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to remix template.";
+      setRemixError(message);
+      setIsStartingRemix(false);
+    }
+  };
+
+  const handleRemixFullTemplate = () => {
+    void startRemix({ autoAdapt: Boolean(remixPrompt.trim()) });
+  };
+
+  const handleRemixWithPrompt = () => {
+    void startRemix({ autoAdapt: true });
+  };
 
   return (
     <>
@@ -65,20 +224,39 @@ export function MarketplaceTemplateHero({
                 )}
                 <span className="font-medium text-foreground">{authorName}</span>
               </div>
-              <span className="opacity-50">•</span>
-              <span>{formatCompactMetric(viewsCount)} views</span>
-              <span className="opacity-50">•</span>
-              <span>{pagesCount} pages</span>
+              {hasViews ? (
+                <>
+                  <span className="opacity-50">&middot;</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="size-3.5 opacity-70" />
+                    {formatCompactMetric(viewsCount)} views
+                  </span>
+                </>
+              ) : null}
+              {hasRemixes ? (
+                <>
+                  <span className="opacity-50">&middot;</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Repeat2 className="size-3.5 opacity-70" />
+                    {formatCompactMetric(remixesCount)} remixes
+                  </span>
+                </>
+              ) : null}
+              <span className="opacity-50">&middot;</span>
+              <span className="inline-flex items-center gap-1">
+                <Files className="size-3.5 opacity-70" />
+                {pagesCount} pages
+              </span>
               {premium ? (
                 <>
-                  <span className="opacity-50">•</span>
+                  <span className="opacity-50">&middot;</span>
                   <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                     PRO
                   </span>
                 </>
               ) : null}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-2">
             <SegmentedControl
               value={activeTab}
               onValueChange={(value) => setActiveTab(value as ViewerTab)}
@@ -89,12 +267,89 @@ export function MarketplaceTemplateHero({
             />
             <button
               type="button"
-              disabled
-              className="inline-flex h-10 cursor-not-allowed items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background opacity-60"
-              title="Coming soon"
+              onClick={handleOpenRemixPanel}
+              disabled={isActionDisabled}
+              className={actionClassName}
+              title={actionTitle}
             >
-              Use for Free
+              {actionLabel}
             </button>
+            {showRemixPanel ? (
+              <div
+                ref={remixPanelRef}
+                className="absolute right-0 top-[calc(100%+10px)] z-40 w-[min(340px,90vw)] rounded-2xl border border-white/10 bg-[#101113] p-4 shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
+              >
+                <div className="flex items-center justify-between text-[12px] font-semibold uppercase tracking-wide text-white/90">
+                  <span>Remix Design</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRemixError(null);
+                      setShowRemixPanel(false);
+                    }}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/10 text-white/60 transition hover:text-white"
+                    aria-label="Close remix panel"
+                  >
+                    Ã—
+                  </button>
+                </div>
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-medium text-white/70">Base prompt:</p>
+                  <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white/90">
+                    Adapt from &quot;{title}&quot;
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs font-medium text-white/70">Remix homepage with instructions:</p>
+                  <Textarea
+                    value={remixPrompt}
+                    onChange={(event) => setRemixPrompt(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        handleRemixWithPrompt();
+                      }
+                    }}
+                    placeholder="Add specific requirements, style changes, or modifications..."
+                    rows={3}
+                    className="resize-none rounded-lg border-white/10 bg-white/[0.03] text-sm text-white placeholder:text-white/40"
+                  />
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <ModelSelector
+                    selectedModel={remixModel}
+                    onSelectModel={setRemixModel}
+                    configuredProviders={{ gemini: true, anthropic: true, openai: true }}
+                    disabled={isStartingRemix}
+                    showDetailsPanel={false}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRemixWithPrompt}
+                    disabled={isStartingRemix || !remixPrompt.trim()}
+                    className="inline-flex h-9 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-semibold text-white transition hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Send
+                  </button>
+                </div>
+                <div className="my-3 flex items-center gap-2 text-[11px] uppercase tracking-wide text-white/40">
+                  <div className="h-px flex-1 bg-white/10" />
+                  <span>Or</span>
+                  <div className="h-px flex-1 bg-white/10" />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRemixFullTemplate}
+                  disabled={isStartingRemix}
+                  className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-white px-4 text-sm font-semibold text-black transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isStartingRemix ? "Opening Studio..." : "Remix Full Template"}
+                </button>
+                {remixError ? (
+                  <p className="mt-2 text-xs text-red-300">{remixError}</p>
+                ) : null}
+              </div>
+            ) : null}
             </div>
           </div>
         </div>
@@ -118,3 +373,8 @@ function formatCompactMetric(value?: number) {
     maximumFractionDigits: 1,
   }).format(value);
 }
+
+function hasPositiveMetric(value?: number) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+

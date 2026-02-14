@@ -54,6 +54,7 @@ import {
     PanelLeftClose,
     User,
     Pin,
+    MapPin,
     AlertTriangle,
     Bot,
     Box,
@@ -68,7 +69,8 @@ import {
     Lightbulb,
     Undo,
     Redo,
-    AtSign
+    AtSign,
+    LogOut
 } from 'lucide-react';
 
 export const Icons = {
@@ -125,6 +127,7 @@ export const Icons = {
     PanelLeftClose,
     User,
     Pin,
+    MapPin,
     AlertTriangle,
     Bot,
     Key,
@@ -142,6 +145,7 @@ export const Icons = {
     Undo: Undo,
     Redo: Redo,
     At: AtSign,
+    LogOut,
     MoreHorizontal,
     Gemini: ({ size = 24, className = '' }: { size?: number; className?: string }) => (
         <svg width={size} height={size} viewBox="0 0 28 28" fill="none" className={className}>

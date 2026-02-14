@@ -20,6 +20,30 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      project_pages: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      cms_collections: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      cms_fields: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      cms_items: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
       project_versions: {
         Row: Record<string, unknown>;
         Insert: Record<string, unknown>;
@@ -32,9 +56,40 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      profiles: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      increment_component_downloads: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+      increment_component_remixes: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+      increment_component_views: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+      increment_marketplace_template_downloads: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+      increment_marketplace_template_remixes: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+      increment_marketplace_template_views: {
+        Args: { p_slug: string };
+        Returns: unknown;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

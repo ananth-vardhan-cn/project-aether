@@ -254,13 +254,16 @@ function buildFigmaImportScript(data: Record<string, unknown>) {
   const payload = ${serialized};
   const message = { pluginMessage: { type: "import", data: payload } };
   const targets = [window.parent, window.top, window];
+  const targetOrigins = [window.location.origin, "null"];
   let sent = false;
   for (const target of targets) {
     if (!target || typeof target.postMessage !== "function") continue;
-    try {
-      target.postMessage(message, "*");
-      sent = true;
-    } catch {}
+    for (const origin of targetOrigins) {
+      try {
+        target.postMessage(message, origin);
+        sent = true;
+      } catch {}
+    }
   }
   if (sent) {
     console.log("Figma import payload sent.");
@@ -529,13 +532,20 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const postCommand = useCallback((command: string, payload: Record<string, unknown> = {}) => {
         const frame = iframeRef.current;
         if (!frame?.contentWindow) return;
-        frame.contentWindow.postMessage({
+        const message = {
             source: BRIDGE_SOURCE,
             token: bridgeToken,
             type: 'command',
             command,
             payload,
-        }, '*');
+        };
+        for (const origin of [window.location.origin, 'null']) {
+            try {
+                frame.contentWindow.postMessage(message, origin);
+            } catch {
+                // Try the next allowed target origin.
+            }
+        }
     }, [bridgeToken]);
 
     const refreshFontsReport = useCallback(() => {
@@ -2967,12 +2977,21 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                 role="separator" 
                                 aria-orientation="vertical" 
                                 onPointerDown={handleStartResizeCodeSplit} 
-                                className={`group relative w-2 cursor-col-resize bg-black/10 hover:bg-black/20 active:bg-black/30 border-l border-r border-white/10 touch-none select-none ${isResizingCodeSplit ? 'bg-black/25' : ''}`} 
+                                className="group relative z-20 w-1.5 cursor-col-resize touch-none select-none overflow-visible" 
                                 title="Drag to resize" 
                             > 
+                                <div
+                                    className={`pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 rounded-full bg-white/18 ${
+                                        isResizingCodeSplit ? 'bg-white/32' : 'group-hover:bg-white/26'
+                                    }`}
+                                />
                                 <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center"> 
                                     <div 
-                                        className={`h-12 w-5 rounded-xl border border-white/10 bg-black/30 flex items-center justify-center text-white/50 shadow-sm micro ${isResizingCodeSplit ? 'text-white/80' : 'group-hover:text-white/70'}`} 
+                                        className={`relative z-10 h-12 w-4.5 rounded-xl border border-white/22 bg-white/8 flex items-center justify-center text-white/65 micro ${
+                                            isResizingCodeSplit
+                                                ? 'border-white/30 bg-white/12 text-white/80'
+                                                : 'group-hover:border-white/26 group-hover:bg-white/10 group-hover:text-white/74'
+                                        }`} 
                                     > 
                                         <Icons.MoreVertical size={14} /> 
                                     </div> 
@@ -2982,7 +3001,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
  
                         <div 
                             ref={codePreviewPaneRef} 
-                            className={`${isCodeSplitHorizontal ? 'shrink-0 border-l border-white/10' : 'border-t border-white/10'} bg-[#0c1216] flex flex-col min-w-0`} 
+                            className={`${isCodeSplitHorizontal ? 'shrink-0' : 'border-t border-white/10'} bg-[#0c1216] flex flex-col min-w-0`} 
                             style={isCodeSplitHorizontal ? { width: codePreviewWidth } : { height: 520 }} 
                         > 
                             <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3"> 

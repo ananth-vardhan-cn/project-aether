@@ -1,5 +1,9 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Eye, Files, Repeat2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { MarketplaceTemplateHero } from "@/components/marketplace-template-hero";
+import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import {
   getMarketplaceTemplateBySlug,
@@ -59,7 +63,9 @@ export default async function MarketplaceDetailPage({
         authorInitial={authorInitial}
         authorAvatarUrl={template.authorAvatarUrl}
         premium={template.premium}
+        remixable={isTemplateRemixable(template)}
         viewsCount={template.viewsCount}
+        remixesCount={template.remixesCount}
         pagesCount={pages.length}
       />
 
@@ -82,7 +88,7 @@ export default async function MarketplaceDetailPage({
             {detail.useCase}
           </p>
           <div className="mt-5 border-t border-border pt-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <InfoStat
                 label="Created"
                 value={formatCreatedDate(template.createdAt)}
@@ -91,13 +97,24 @@ export default async function MarketplaceDetailPage({
                 label="Category"
                 value={category}
               />
-              <InfoStat
-                label="Views"
-                value={formatMetricNumber(template.viewsCount)}
-              />
+              {hasPositiveMetric(template.viewsCount) ? (
+                <InfoStat
+                  label="Views"
+                  value={formatMetricNumber(template.viewsCount)}
+                  icon={<Eye size={12} />}
+                />
+              ) : null}
+              {hasPositiveMetric(template.remixesCount) ? (
+                <InfoStat
+                  label="Remixes"
+                  value={formatMetricNumber(template.remixesCount)}
+                  icon={<Repeat2 size={12} />}
+                />
+              ) : null}
               <InfoStat
                 label="Pages"
                 value={String(pages.length)}
+                icon={<Files size={12} />}
               />
             </div>
           </div>
@@ -122,7 +139,16 @@ export default async function MarketplaceDetailPage({
               )}
               <div>
                 <p className="text-sm font-medium text-foreground">{authorName}</p>
-                <p className="text-sm text-primary/90">View profile</p>
+                {template.createdBy ? (
+                  <Link
+                    href={`/profile/${encodeURIComponent(template.createdBy)}`}
+                    className="text-sm text-primary/90"
+                  >
+                    View profile
+                  </Link>
+                ) : (
+                  <p className="text-sm text-primary/90">View profile</p>
+                )}
               </div>
             </div>
           </div>
@@ -228,17 +254,23 @@ function TemplateRelatedCard({
 }) {
   const author = entry.author?.trim() || "Unknown";
   const initial = author.slice(0, 1).toUpperCase();
+  const remixable = isTemplateRemixable(entry);
+  const creatorHref = entry.createdBy
+    ? `/profile/${encodeURIComponent(entry.createdBy)}`
+    : null;
   const imagePath = entry.coverImage || entry.screenshots?.[0];
   const imageSrc = imagePath
     ? `/api/marketplace/${encodeURIComponent(entry.slug)}/media/${encodeURIComponent(imagePath)}`
     : null;
 
   return (
-    <a
-      href={`/marketplace/${encodeURIComponent(entry.slug)}`}
-      className="group block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
-    >
-      <div className="relative aspect-[16/10] bg-muted">
+    <article className="group relative block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md">
+      <Link
+        href={`/marketplace/${encodeURIComponent(entry.slug)}`}
+        className="absolute inset-0 z-0"
+        aria-label={`Open ${entry.name}`}
+      />
+      <div className="relative z-10 aspect-[16/10] bg-muted pointer-events-none">
         {imageSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -249,36 +281,72 @@ function TemplateRelatedCard({
           />
         ) : null}
       </div>
-      <div className="space-y-1 px-3 py-2">
+      <div className="relative z-10 space-y-1 px-3 py-2 pointer-events-none">
         <div className="line-clamp-1 text-xs font-semibold text-foreground">{entry.name}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
-            {entry.authorAvatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={entry.authorAvatarUrl}
-                alt={author}
-                className="h-4 w-4 rounded-full object-cover"
-                referrerPolicy="no-referrer"
-              />
+            {creatorHref ? (
+              <Link href={creatorHref} className="pointer-events-auto inline-flex items-center gap-1.5 hover:text-foreground">
+                {entry.authorAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.authorAvatarUrl}
+                    alt={author}
+                    className="h-4 w-4 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
+                    {initial}
+                  </span>
+                )}
+                <span className="truncate">{author}</span>
+              </Link>
             ) : (
-              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
-                {initial}
-              </span>
+              <>
+                {entry.authorAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.authorAvatarUrl}
+                    alt={author}
+                    className="h-4 w-4 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] font-semibold text-foreground">
+                    {initial}
+                  </span>
+                )}
+                <span className="truncate">{author}</span>
+              </>
             )}
-            <span className="truncate">{author}</span>
           </div>
-          <span>{formatMetricNumber(entry.viewsCount)} views</span>
+          <div className="inline-flex items-center gap-2">
+            {remixable ? (
+              <span className="inline-flex items-center gap-1">
+                <Repeat2 className="size-3 opacity-70" />
+                Remix
+              </span>
+            ) : null}
+            <EngagementMetrics
+              views={entry.viewsCount}
+              remixes={entry.remixesCount}
+              tone="default"
+            />
+          </div>
         </div>
       </div>
-    </a>
+    </article>
   );
 }
 
-function InfoStat({ label, value }: { label: string; value: string }) {
+function InfoStat({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
   return (
     <div className="rounded-xl border border-border bg-background px-3 py-2">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        {icon}
+        {label}
+      </p>
       <p className="mt-1 text-sm font-semibold text-foreground">{value}</p>
     </div>
   );
@@ -297,6 +365,14 @@ function formatCreatedDate(value: string) {
 function formatMetricNumber(value?: number) {
   if (typeof value !== "number" || Number.isNaN(value) || value < 0) return "0";
   return value.toLocaleString();
+}
+
+function hasPositiveMetric(value?: number) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isTemplateRemixable(template: MarketplaceTemplate) {
+  return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
 }
 
 function inferTemplateCategory(summary: string, keyFeatures: string[], tags: string[]) {

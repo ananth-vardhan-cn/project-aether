@@ -24,6 +24,7 @@ import { useProjectPages } from './hooks/useProjectPages';
 import { useProjectStore } from './hooks/useProjectStore';
 import { pickCmsItemBySlug, pickPreferredCmsItem, renderCmsDynamicPage } from './lib/cmsRuntime';
 import { isAdminEmailClient } from '@/lib/admin-access';
+import type { TemplateManifest } from '@/lib/marketplace-types';
 import { getPreviewHtml, removeFile, setFileContent } from './lib/siteFiles';
 import { deleteProjectPageBySlug, fileNameToPageSlug, FREE_PROJECT_PAGE_LIMIT, pageSlugToFileName, PROJECT_PAGE_LIMIT, resolveProjectPageLimit, upsertDynamicProjectPage, upsertProjectPagesFromFiles } from './lib/projectPagesSync';
 import { getPromptLimits, sanitizePrompt } from './lib/sanitize';
@@ -74,6 +75,42 @@ const listHtmlPageFiles = (files: File[]) => {
         .filter((name) => name !== indexName)
         .sort((a, b) => a.localeCompare(b));
     return indexName ? [indexName, ...rest] : rest;
+};
+
+const inferTemplateFileType = (filePath: string): File['type'] => {
+    const extension = String(filePath || '').split('.').pop()?.toLowerCase();
+    switch (extension) {
+        case 'css':
+            return 'css';
+        case 'json':
+            return 'json';
+        case 'js':
+        case 'jsx':
+            return 'javascript';
+        case 'ts':
+        case 'tsx':
+            return 'typescript';
+        case 'html':
+        case 'htm':
+            return 'html';
+        default:
+            return 'typescript';
+    }
+};
+
+const truncateReferenceText = (text: string, maxChars: number) => {
+    const source = String(text || '');
+    if (source.length <= maxChars) return source;
+    return `${source.slice(0, maxChars)}\n\n[...truncated ${source.length - maxChars} chars...]`;
+};
+
+const utf8ByteLength = (text: string) => {
+    const source = String(text || '');
+    try {
+        return new TextEncoder().encode(source).length;
+    } catch {
+        return source.length;
+    }
 };
 
 type ProjectPageSnapshot = {
@@ -203,6 +240,13 @@ type PendingPageGeneration = {
     pageSlug: string;
     pageTitle: string;
     createdAt: number;
+};
+type PendingTemplateAdapt = {
+    projectId: string;
+    slug: string;
+    title: string;
+    prompt: string;
+    modelId: string;
 };
 
 const DEFAULT_PAGE_TRANSITION: PageTransitionSettings = {
@@ -480,7 +524,7 @@ function parseCmsImportPreview(text: string, firstRowHeader: boolean): CmsImport
 
 export default function App() {
     // Auth state
-    const { user, loading: authLoading, signIn, signUp, signInWithGoogle, isAuthenticated } = useAuth();
+    const { user, session, loading: authLoading, signIn, signUp, signInWithGoogle, isAuthenticated } = useAuth();
     const [showAuthModal, setShowAuthModal] = useState(false);
 
     const {
@@ -497,6 +541,9 @@ export default function App() {
 
     // UI state
     const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+    const [pendingRemixTemplateSlug, setPendingRemixTemplateSlug] = useState<string | null>(null);
+    const [pendingRemixTemplateTitle, setPendingRemixTemplateTitle] = useState('');
+    const [pendingTemplateAdapt, setPendingTemplateAdapt] = useState<PendingTemplateAdapt | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [viewState, setViewState] = useState<ViewState>(ViewState.LANDING);
     const [previewMode, setPreviewMode] = useState<'preview' | 'design' | 'code'>('preview');
@@ -537,6 +584,8 @@ export default function App() {
     const [editingFieldName, setEditingFieldName] = useState('');
     const [editingFieldType, setEditingFieldType] = useState<CmsFieldType>('text');
     const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+    const remixBootstrapRef = useRef<string | null>(null);
+    const templateAdaptBootstrapRef = useRef<string | null>(null);
     const [isReorderingPages, setIsReorderingPages] = useState(false);
     const [isReorderingFields, setIsReorderingFields] = useState(false);
     const [itemDrafts, setItemDrafts] = useState<Record<string, Record<string, unknown>>>({});
@@ -591,6 +640,13 @@ export default function App() {
     const [showApiKeysModal, setShowApiKeysModal] = useState(false);
     const [selectedModel, setSelectedModel] = useState<AIModel>(AI_MODELS[1]); // Default to Gemini 3 Flash
     const headerMenuRef = useRef<HTMLDivElement | null>(null);
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
 
     // API Keys management
     const { configured: configuredProviders } = useApiKeys();
@@ -740,9 +796,32 @@ export default function App() {
             return;
         }
         const projectId = String(urlParams.get('project') || '').trim();
+        const initialPage = String(urlParams.get('page') || '').trim();
+        if (initialPage) {
+            setSelectedPageName(initialPage);
+        }
         if (projectId) {
             setCurrentProjectId(projectId);
             setViewState(ViewState.BUILDING);
+
+            const autoRemix = String(urlParams.get('autoRemix') || '').trim() === '1';
+            const remixPrompt = String(urlParams.get('remixPrompt') || '').trim();
+            if (autoRemix && remixPrompt) {
+                setPendingTemplateAdapt({
+                    projectId,
+                    slug: String(urlParams.get('remixTemplate') || '').trim(),
+                    title: String(urlParams.get('remixTitle') || '').trim(),
+                    prompt: remixPrompt,
+                    modelId: String(urlParams.get('remixModel') || '').trim(),
+                });
+            }
+        } else {
+            const remixTemplateSlug = String(urlParams.get('remixTemplate') || '').trim();
+            if (remixTemplateSlug) {
+                setPendingRemixTemplateSlug(remixTemplateSlug);
+                setPendingRemixTemplateTitle(String(urlParams.get('remixTitle') || '').trim());
+                setViewState(ViewState.BUILDING);
+            }
         }
         if (urlParams.get('cms') === '1') {
             setShowCmsMenu(true);
@@ -802,6 +881,162 @@ export default function App() {
             cancelled = true;
         };
     }, [refreshProjects, user?.id]);
+
+    useEffect(() => {
+        if (!pendingRemixTemplateSlug) return;
+        if (authLoading) return;
+        const remixKey = `${pendingRemixTemplateSlug}|${session?.access_token ? 'auth' : 'anon'}`;
+        if (remixBootstrapRef.current === remixKey) return;
+        remixBootstrapRef.current = remixKey;
+
+        let cancelled = false;
+        const slug = pendingRemixTemplateSlug;
+        const templateTitle = pendingRemixTemplateTitle;
+
+        const run = async () => {
+            try {
+                setHeaderMenuError(null);
+                const authHeaders = session?.access_token
+                    ? { Authorization: `Bearer ${session.access_token}` }
+                    : undefined;
+
+                const manifestResponse = await fetch(`/api/marketplace/${encodeURIComponent(slug)}/manifest`, {
+                    headers: authHeaders,
+                    cache: 'no-store',
+                });
+                const manifestPayload = (await manifestResponse.json().catch(() => null)) as
+                    | null
+                    | TemplateManifest
+                    | { error?: string };
+                if (!manifestResponse.ok || !manifestPayload || !('files' in manifestPayload)) {
+                    const errorMessage = (manifestPayload && 'error' in manifestPayload && manifestPayload.error)
+                        ? manifestPayload.error
+                        : 'Failed to load template for remix.';
+                    throw new Error(errorMessage);
+                }
+                const manifest = manifestPayload as TemplateManifest;
+
+                const textFiles = (manifest.files || []).filter((entry) => (
+                    entry.type === 'text' && String(entry.path || '').trim().length > 0
+                ));
+                const fetchedFiles = await Promise.all(textFiles.map(async (entry) => {
+                    const fileResponse = await fetch(
+                        `/api/marketplace/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(entry.path)}`,
+                        {
+                            headers: authHeaders,
+                            cache: 'no-store',
+                        }
+                    );
+                    if (!fileResponse.ok) return null;
+                    const payload = (await fileResponse.json().catch(() => null)) as null | {
+                        content?: string;
+                        binary?: boolean;
+                    };
+                    if (!payload || payload.binary || typeof payload.content !== 'string') return null;
+                    return {
+                        name: entry.path,
+                        content: payload.content,
+                        type: inferTemplateFileType(entry.path),
+                    } satisfies File;
+                }));
+                const nextFiles = fetchedFiles.filter((entry): entry is File => Boolean(entry));
+                if (!nextFiles.length) {
+                    throw new Error('Template files are unavailable for remix.');
+                }
+
+                let previewCode = '';
+                const previewResponse = await fetch(`/api/marketplace/${encodeURIComponent(slug)}/preview`, {
+                    cache: 'no-store',
+                });
+                if (previewResponse.ok) {
+                    previewCode = await previewResponse.text();
+                }
+                if (!previewCode.trim()) {
+                    const preferred = manifest.entryPath
+                        ? nextFiles.find((file) => file.name === manifest.entryPath)
+                        : null;
+                    const fallbackHtml = preferred || nextFiles.find((file) => isHtmlFileName(file.name));
+                    previewCode = fallbackHtml?.content || '';
+                }
+
+                // Keep Studio preview/render consistent with marketplace preview by
+                // seeding the entry HTML with the resolved preview document (with base href).
+                if (previewCode.trim()) {
+                    const entryName = String(
+                        manifest.entryPath
+                        || nextFiles.find((file) => isHtmlFileName(file.name))?.name
+                        || ''
+                    ).trim();
+                    if (entryName) {
+                        const entryIndex = nextFiles.findIndex((file) => file.name === entryName);
+                        if (entryIndex >= 0) {
+                            nextFiles[entryIndex] = {
+                                ...nextFiles[entryIndex],
+                                content: previewCode,
+                                type: 'html',
+                            };
+                        } else {
+                            nextFiles.unshift({
+                                name: entryName,
+                                content: previewCode,
+                                type: 'html',
+                            });
+                        }
+                    }
+                }
+
+                const projectName = String(templateTitle || '').trim() || 'Remixed Template';
+                const created = await createProject({
+                    ...createNewProject(),
+                    name: projectName,
+                    files: nextFiles,
+                    previewCode,
+                    messages: [],
+                });
+                if (cancelled) return;
+
+                setCurrentProjectId(created.id);
+                setViewState(ViewState.BUILDING);
+                setAutoFixCount(0);
+                setPendingRemixTemplateSlug(null);
+                setPendingRemixTemplateTitle('');
+                void upsertProjectPagesFromFiles(created.id, nextFiles);
+
+                const cleanedUrl = new URL(window.location.href);
+                cleanedUrl.searchParams.delete('remixTemplate');
+                cleanedUrl.searchParams.delete('remixTitle');
+                cleanedUrl.searchParams.delete('remixPrompt');
+                cleanedUrl.searchParams.delete('remixModel');
+                cleanedUrl.searchParams.set('project', created.id);
+                window.history.replaceState({}, '', cleanedUrl.toString());
+            } catch (err: unknown) {
+                if (cancelled) return;
+                const message = err instanceof Error ? err.message : 'Failed to remix template.';
+                setHeaderMenuError(message);
+                setPendingRemixTemplateSlug(null);
+                setPendingRemixTemplateTitle('');
+                remixBootstrapRef.current = null;
+
+                const cleanedUrl = new URL(window.location.href);
+                cleanedUrl.searchParams.delete('remixTemplate');
+                cleanedUrl.searchParams.delete('remixTitle');
+                cleanedUrl.searchParams.delete('remixPrompt');
+                cleanedUrl.searchParams.delete('remixModel');
+                window.history.replaceState({}, '', cleanedUrl.toString());
+            }
+        };
+
+        void run();
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        authLoading,
+        createProject,
+        pendingRemixTemplateSlug,
+        pendingRemixTemplateTitle,
+        session?.access_token,
+    ]);
 
     // Emit view state changes for main navbar visibility
     useEffect(() => {
@@ -2393,8 +2628,20 @@ export default function App() {
     const getGenerationFailureMessage = (error: unknown) => {
         const errorLike = error as { message?: string; status?: number };
         const message = errorLike?.message || '';
+        const lowered = message.toLowerCase();
 
-        if (errorLike.status === 503 || message.includes('503') || message.toLowerCase().includes('overloaded') || message.toLowerCase().includes('unavailable')) {
+        if (
+            lowered.includes('generation_quota_exceeded') ||
+            lowered.includes('daily_limit_reached') ||
+            lowered.includes('monthly_limit_reached')
+        ) {
+            return {
+                message: 'Generation limit reached for your plan. Upgrade or wait for quota reset.',
+                retryable: false,
+            };
+        }
+
+        if (errorLike.status === 503 || message.includes('503') || lowered.includes('overloaded') || lowered.includes('unavailable')) {
             return {
                 message: 'The model is overloaded (503). Please retry in a few seconds.',
                 retryable: true,
@@ -2408,7 +2655,7 @@ export default function App() {
             };
         }
 
-        if (message.toLowerCase().includes('timeout')) {
+        if (lowered.includes('timeout')) {
             return {
                 message: 'The request timed out. Please retry.',
                 retryable: true,
@@ -2582,6 +2829,17 @@ ${requestBody}
                 previewCode: derivedPreviewCode
             });
             upsertProjectPagesFromFiles(projectId, finalFiles);
+
+            // Generation updates are already persisted; keep editor draft in sync
+            // so preview refreshes immediately without requiring a full reload.
+            const finalSignature = computeFilesSignature(finalFiles);
+            setSavedFiles(finalFiles);
+            setSavedPreviewCode(derivedPreviewCode);
+            setSavedSignature(finalSignature);
+            setDraftFiles(finalFiles);
+            setDraftPreviewCode(derivedPreviewCode);
+            setDraftSignature(finalSignature);
+            setHistoryResetKey((prev) => prev + 1);
 
             if (isAuthenticated) {
                 saveVersion(
@@ -2766,6 +3024,136 @@ ${requestBody}
         }
     }, [isAuthenticated, currentProjectId, currentProject, viewState, createProject, updateProject, pendingPageGeneration, generateAndPersist, extractDesignEditInstruction, stripDesignEditTaskBlock]);
 
+    useEffect(() => {
+        if (!pendingTemplateAdapt) return;
+        if (authLoading) return;
+        if (!isAuthenticated) return;
+        if (!currentProjectId || currentProjectId !== pendingTemplateAdapt.projectId) return;
+        if (!currentProject) return;
+        if (isLoading) return;
+
+        const targetModelId = String(pendingTemplateAdapt.modelId || '').trim();
+        if (targetModelId) {
+            const targetModel = AI_MODELS.find((model) => model.id === targetModelId);
+            if (targetModel && targetModel.id !== selectedModel.id) {
+                setSelectedModel(targetModel);
+                return;
+            }
+        }
+
+        const runKey = [
+            pendingTemplateAdapt.projectId,
+            pendingTemplateAdapt.slug,
+            pendingTemplateAdapt.prompt,
+            targetModelId || selectedModel.id,
+        ].join('|');
+        if (templateAdaptBootstrapRef.current === runKey) return;
+        templateAdaptBootstrapRef.current = runKey;
+
+        const run = async () => {
+            const slug = String(pendingTemplateAdapt.slug || '').trim();
+            const title = String(pendingTemplateAdapt.title || '').trim() || slug || 'Template';
+            const normalizedPrompt = String(pendingTemplateAdapt.prompt || '').trim();
+            const adaptMessage = `Adapt from "${title}" while respecting the original style system and structure.\n${normalizedPrompt}`;
+
+            const clearUrlState = () => {
+                const cleanedUrl = new URL(window.location.href);
+                cleanedUrl.searchParams.delete('autoRemix');
+                cleanedUrl.searchParams.delete('remixTemplate');
+                cleanedUrl.searchParams.delete('remixTitle');
+                cleanedUrl.searchParams.delete('remixPrompt');
+                cleanedUrl.searchParams.delete('remixModel');
+                window.history.replaceState({}, '', cleanedUrl.toString());
+            };
+
+            try {
+                let attachments: ChatAttachment[] | undefined;
+                if (slug) {
+                    const authHeaders = session?.access_token
+                        ? { Authorization: `Bearer ${session.access_token}` }
+                        : undefined;
+
+                    const manifestResponse = await fetch(
+                        `/api/marketplace/${encodeURIComponent(slug)}/manifest`,
+                        { headers: authHeaders, cache: 'no-store' }
+                    );
+                    const manifestPayload = (await manifestResponse.json().catch(() => null)) as
+                        | null
+                        | TemplateManifest
+                        | { error?: string };
+
+                    if (manifestResponse.ok && manifestPayload && 'files' in manifestPayload) {
+                        const manifest = manifestPayload as TemplateManifest;
+                        const entryPath = String(manifest.entryPath || '').trim();
+                        const templateUrl = `/marketplace/${slug}`;
+                        const metadataLines = [
+                            `Template: ${title}`,
+                            `Slug: ${slug}`,
+                            `URL: ${templateUrl}`,
+                            entryPath ? `Entry: ${entryPath}` : '',
+                        ].filter(Boolean);
+
+                        let body = metadataLines.join('\n');
+                        if (entryPath) {
+                            const fileResponse = await fetch(
+                                `/api/marketplace/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(entryPath)}`,
+                                { headers: authHeaders, cache: 'no-store' }
+                            );
+                            const filePayload = (await fileResponse.json().catch(() => null)) as
+                                | null
+                                | { content?: string; binary?: boolean };
+                            const entryCode = filePayload?.binary ? '' : String(filePayload?.content || '');
+                            if (fileResponse.ok && entryCode) {
+                                const maxChars = Math.max(200, getPromptLimits().maxContextLength - body.length - 120);
+                                const snippet = truncateReferenceText(entryCode, maxChars);
+                                body += `\n\nEntry Source (${entryPath}):\n\`\`\`html\n${snippet}\n\`\`\``;
+                            }
+                        }
+
+                        const text = truncateReferenceText(body, getPromptLimits().maxContextLength);
+                        const attachmentName = entryPath
+                            ? entryPath.split('/').filter(Boolean).pop() || `${slug}.html`
+                            : `${slug}.txt`;
+                        attachments = [{
+                            id: typeof crypto?.randomUUID === 'function'
+                                ? crypto.randomUUID()
+                                : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                            name: attachmentName,
+                            mimeType: 'text/plain',
+                            size: utf8ByteLength(text),
+                            url: templateUrl,
+                            kind: 'file',
+                            text,
+                            ref: { type: 'template', id: slug, url: templateUrl },
+                        }];
+                    }
+                }
+
+                await handleSendMessage(adaptMessage, attachments);
+            } catch {
+                await handleSendMessage(adaptMessage);
+            } finally {
+                if (isMountedRef.current) {
+                    clearUrlState();
+                    setPendingTemplateAdapt(null);
+                }
+            }
+        };
+
+        void run();
+    }, [
+        authLoading,
+        currentProject,
+        currentProjectId,
+        handleSendMessage,
+        isAuthenticated,
+        isLoading,
+        isMountedRef,
+        pendingTemplateAdapt,
+        selectedModel.id,
+        session?.access_token,
+    ]);
+
     const handleRetryGeneration = useCallback(async () => {
         if (!generationFailure) return;
         if (!isAuthenticated) {
@@ -2919,12 +3307,28 @@ ${requestBody}
                 previewCode: derivedPreviewCode
             });
 
+            const ensuredSignature = computeFilesSignature(ensuredFiles);
+            setSavedFiles(ensuredFiles);
+            setSavedPreviewCode(derivedPreviewCode);
+            setSavedSignature(ensuredSignature);
+            setDraftFiles(ensuredFiles);
+            setDraftPreviewCode(derivedPreviewCode);
+            setDraftSignature(ensuredSignature);
+            setHistoryResetKey((prev) => prev + 1);
+
         } catch (error: unknown) {
             console.error("Auto-fix failed:", error);
 
             let errorMessage = "I could not auto-fix the error due to a connection issue.";
             const errorLike = error as { message?: string; status?: number };
-            if (errorLike.message?.includes('429') || errorLike.status === 429 || errorLike.message?.includes('quota')) {
+            const loweredMessage = String(errorLike.message || '').toLowerCase();
+            if (
+                loweredMessage.includes('generation_quota_exceeded') ||
+                loweredMessage.includes('daily_limit_reached') ||
+                loweredMessage.includes('monthly_limit_reached')
+            ) {
+                errorMessage = "Auto-fix paused: plan generation limit reached.";
+            } else if (errorLike.message?.includes('429') || errorLike.status === 429 || errorLike.message?.includes('quota')) {
                 errorMessage = "Auto-fix paused: API rate limit exceeded (429).";
             }
 

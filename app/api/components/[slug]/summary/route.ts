@@ -28,7 +28,7 @@ export async function GET(_request: Request, { params }: RouteProps) {
         })
       : [];
     const relatedComponents = await listRelatedComponentsSupabase({
-      category: item.category,
+      tags: item.tags,
       excludeSlug: item.slug,
       excludeCreatorId: item.createdBy,
       limit: 5,

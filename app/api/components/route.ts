@@ -1,32 +1,14 @@
 import { NextResponse } from "next/server";
 
-import type { ComponentCategory } from "@/lib/components-types";
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const ALLOWED_CATEGORIES: Array<ComponentCategory | "all"> = [
-  "all",
-  "hero",
-  "section",
-  "button",
-  "card",
-  "background",
-  "header",
-  "footer",
-  "form",
-  "pricing",
-  "testimonial",
-  "other",
-];
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
-  const rawCategory = (url.searchParams.get("category") ?? "all") as ComponentCategory | "all";
-  const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "all";
   const sort = parseListingSort(url.searchParams.get("sort"));
   const time = parseListingTimeframe(url.searchParams.get("time"));
   const page = parsePositiveInt(url.searchParams.get("page"), 1);
@@ -34,7 +16,6 @@ export async function GET(request: Request) {
 
   const { items, hasMore } = await listComponentsSupabase({
     q,
-    category,
     page,
     limit,
     sort,
@@ -75,8 +56,6 @@ export async function POST(request: Request) {
     const code = String(form.get("code") || "");
     const background = String(form.get("background") || "").trim() || undefined;
     const premium = String(form.get("premium") || "") === "true";
-    const category =
-      (String(form.get("category") || "other") as ComponentCategory) || "other";
 
     const tagsRaw = form.get("tags");
     const tags = typeof tagsRaw === "string" ? normalizeTagsFromString(tagsRaw) : [];
@@ -103,7 +82,6 @@ export async function POST(request: Request) {
       title,
       description,
       tags,
-      category,
       code,
       premium,
       background,

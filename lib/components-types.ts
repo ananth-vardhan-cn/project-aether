@@ -18,13 +18,14 @@ export type ComponentSummary = {
   title: string;
   description: string;
   tags: string[];
-  category: ComponentCategory;
+  category?: ComponentCategory;
   author?: string;
   authorAvatarUrl?: string;
   premium?: boolean;
   priceCents?: number | null;
   purchaseUrl?: string | null;
   viewsCount?: number;
+  remixesCount?: number;
   downloadsCount?: number;
   background?: string; // hex without leading "#"
   thumbnailFile?: string; // stored alongside the component (e.g. thumb.png)

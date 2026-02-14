@@ -1,4 +1,4 @@
-import type { ComponentCategory, ComponentDetail } from "@/lib/components-types";
+import type { ComponentDetail } from "@/lib/components-types";
 
 export type PreviewStage = "custom" | "light" | "dark";
 
@@ -81,8 +81,25 @@ function buildFontsHead(html: string) {
   return `${links}\n<style>${styles}</style>`;
 }
 
+function shouldCenterSnippetPreview(html: string) {
+  const source = String(html || "");
+  if (!source.trim()) return false;
+  if (/<html[\s>]/i.test(source)) return false;
+
+  // Treat clearly page-level structures as full layouts (not centered).
+  if (/<(?:main|header|nav|footer)\b/i.test(source)) return false;
+  if (/\b(min-h-screen|h-screen|w-screen|inset-0)\b/i.test(source)) return false;
+  if (/\bposition\s*:\s*fixed\b/i.test(source)) return false;
+
+  const sectionLikeCount = (source.match(/<(?:section|article|aside)\b/gi) || []).length;
+  if (sectionLikeCount >= 2) return false;
+
+  // Most atomic components/snippets are small and should be showcased centered.
+  return source.length <= 6000;
+}
+
 export function buildComponentSrcDoc(
-  component: Pick<ComponentDetail, "code" | "background"> & { category?: ComponentCategory; stage?: PreviewStage }
+  component: Pick<ComponentDetail, "code" | "background"> & { stage?: PreviewStage }
 ) {
   const rawCode = String(component.code || "");
   const stage = component.stage || "custom";
@@ -109,8 +126,7 @@ export function buildComponentSrcDoc(
     return `${injection}\n${code}`;
   }
 
-  const category = component.category || "other";
-  const centered = category === "button" || category === "card";
+  const centered = shouldCenterSnippetPreview(rawCode);
 
   // Snippet: wrap it so Tailwind classes render via CDN (Aura-style snippets assume Tailwind).
   // This requires network at runtime but keeps uploads designer-friendly.
@@ -138,7 +154,7 @@ export function buildComponentSrcDoc(
       .aether-unicorn-wrapper .z-\\[-50\\] { z-index: 0 !important; }
     </style>
   </head>
-  <body class="${centered ? "min-h-screen flex items-center justify-center p-10" : "min-h-screen p-10"}">
+  <body class="${centered ? "min-h-screen flex items-center justify-center" : "min-h-screen"}">
     ${centered ? `<div class="w-full max-w-3xl flex items-center justify-center">${code}</div>` : code}
   </body>
 </html>`;

@@ -151,6 +151,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
     const canExpandTrendingTemplates = trendingTemplates.length > 3;
     const canExpandFreeTemplates = freeTemplates.length > 3;
     const canExpandProTemplates = proTemplates.length > 3;
+    const hasProjectContext = currentFiles.length > 0;
+    const emptyStateMessage = hasProjectContext
+        ? 'What do you want to change on this page? I can update layout, copy, sections, and styling.'
+        : 'What do you want to create? I can generate a live preview of your app.';
 
     useEffect(() => {
         if (landingProjects.length <= 3) setShowAllLandingProjects(false);
@@ -705,7 +709,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = (props) => {
                     {messages.length === 0 && !isLoading && ( 
                         <div className="flex-1 flex flex-col items-center justify-center h-full text-center py-16"> 
                             <p className="text-sm text-muted-foreground max-w-xs leading-relaxed"> 
-                                Describe what you want to create, and Aether will generate a live preview of your app. 
+                                {emptyStateMessage}
                             </p> 
                         </div> 
                     )} 

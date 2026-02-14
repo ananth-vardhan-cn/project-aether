@@ -1,26 +1,67 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ApiKeysModal } from "@/aether/components/ApiKeysModal";
 import { AuthModal } from "@/aether/components/AuthModal";
 import { Logo } from "@/aether/components/ui/Logo";
 import { Icons } from "@/aether/components/ui/Icons";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ThemePicker } from "@/components/theme-picker";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+type ProfileEntitlements = {
+  subscriptionTier: string;
+  subscriptionStatus: string;
+  isPro: boolean;
+  planTier: string;
+  monthlyLimit: number;
+  monthlyUsed: number;
+  monthlyRemaining: number;
+  dailyLimit: number | null;
+  dailyUsed: number;
+  dailyRemaining: number | null;
+};
+
+function asNumber(value: unknown, fallback = 0) {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function formatPlanTierLabel(value: string) {
+  const tier = String(value || "free").trim().toLowerCase();
+  if (!tier) return "FREE";
+  return tier.toUpperCase();
+}
+
+function getNextMonthlyResetLabel() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "numeric",
+    day: "numeric",
+    year: "numeric",
+  }).format(next);
+}
 
 export function SiteHeader() {
+  const LOCATION_CHAR_LIMIT = 30;
   const pathname = usePathname();
+  const router = useRouter();
   const isStudioPage = pathname.startsWith("/studio");
   const isSharePage = pathname.startsWith("/share");
 
   const {
     user,
+    session,
     profile,
     signIn,
     signUp,
@@ -30,7 +71,69 @@ export function SiteHeader() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showApiKeysModal, setShowApiKeysModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showProfilePanel, setShowProfilePanel] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [profileSlug, setProfileSlug] = useState("");
+  const [bio, setBio] = useState("");
+  const [website, setWebsite] = useState("");
+  const [location, setLocation] = useState("");
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState("");
+  const [avatarOverrideUrl, setAvatarOverrideUrl] = useState<string | null>(null);
+  const [fullNameOverride, setFullNameOverride] = useState<string | null>(null);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [entitlements, setEntitlements] = useState<ProfileEntitlements | null>(null);
+  const [isLoadingEntitlements, setIsLoadingEntitlements] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const avatarObjectUrlRef = useRef<string | null>(null);
+
+  const effectiveAvatarUrl = avatarOverrideUrl || profile?.avatarUrl || "";
+  const effectiveFullName =
+    fullNameOverride?.trim() ||
+    profile?.fullName?.trim() ||
+    user?.email?.split("@")[0] ||
+    "User";
+  const accountMainId = user?.email?.trim() || (user ? `user-${user.id.slice(0, 8)}` : "");
+  const isLocationOverLimit = location.length > LOCATION_CHAR_LIMIT;
+  const profileMenuItemClass =
+    "group flex h-10 w-full items-center justify-between rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5";
+  const effectiveEntitlements = entitlements ?? {
+    subscriptionTier: "free",
+    subscriptionStatus: "inactive",
+    isPro: false,
+    planTier: "free",
+    monthlyLimit: 1,
+    monthlyUsed: 0,
+    monthlyRemaining: 1,
+    dailyLimit: 1,
+    dailyUsed: 0,
+    dailyRemaining: 1,
+  };
+  const monthlyUsagePercent =
+    effectiveEntitlements.monthlyLimit > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round((effectiveEntitlements.monthlyUsed / effectiveEntitlements.monthlyLimit) * 100)
+          )
+        )
+      : 0;
+  const dailyUsagePercent =
+    effectiveEntitlements.dailyLimit && effectiveEntitlements.dailyLimit > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round((effectiveEntitlements.dailyUsed / effectiveEntitlements.dailyLimit) * 100)
+          )
+        )
+      : 0;
+  const nextMonthlyResetLabel = getNextMonthlyResetLabel();
+  const showDailyPromptCounter =
+    effectiveEntitlements.planTier === "free" && effectiveEntitlements.dailyLimit != null;
   
   // Start as true if on studio page (assume landing until told otherwise)
   const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
@@ -58,13 +161,149 @@ export function SiteHeader() {
   }, [isStudioPage]);
 
   useEffect(() => {
+    if (!showProfilePanel || !user) return;
+    const nameFromEmail = user.email?.split("@")[0] || "User";
+    setFullName(fullNameOverride?.trim() || profile?.fullName?.trim() || nameFromEmail);
+    setProfileSlug(profile?.slug?.trim() || `user-${user.id.slice(0, 8)}`);
+    setBio(profile?.bio?.trim() || "");
+    setWebsite(profile?.website?.trim() || "");
+    setLocation(profile?.location?.trim() || "");
+    setAvatarPreviewUrl(avatarOverrideUrl || profile?.avatarUrl || "");
+    setPendingAvatarFile(null);
+    setProfileSaveError(null);
+    if (avatarObjectUrlRef.current) {
+      URL.revokeObjectURL(avatarObjectUrlRef.current);
+      avatarObjectUrlRef.current = null;
+    }
+  }, [
+    avatarOverrideUrl,
+    fullNameOverride,
+    profile?.avatarUrl,
+    profile?.bio,
+    profile?.fullName,
+    profile?.location,
+    profile?.slug,
+    profile?.website,
+    showProfilePanel,
+    user,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (avatarObjectUrlRef.current) {
+        URL.revokeObjectURL(avatarObjectUrlRef.current);
+        avatarObjectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const openAvatarPicker = () => {
+    avatarInputRef.current?.click();
+  };
+
+  const handleAvatarSelection = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setProfileSaveError("Please choose an image file.");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setProfileSaveError("Avatar file is too large. Max 8MB.");
+      return;
+    }
+
+    if (avatarObjectUrlRef.current) {
+      URL.revokeObjectURL(avatarObjectUrlRef.current);
+      avatarObjectUrlRef.current = null;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    avatarObjectUrlRef.current = objectUrl;
+    setAvatarPreviewUrl(objectUrl);
+    setPendingAvatarFile(file);
+    setProfileSaveError(null);
+  };
+
+  const handleSaveProfileChanges = async () => {
+    if (!user || !session?.access_token) {
+      setShowAuthModal(true);
+      return;
+    }
+    if (isLocationOverLimit) {
+      setProfileSaveError(`Location must be ${LOCATION_CHAR_LIMIT} characters or less.`);
+      return;
+    }
+
+    setIsSavingProfile(true);
+    setProfileSaveError(null);
+
+    try {
+      const formData = new FormData();
+      formData.set("full_name", fullName.trim());
+      formData.set("bio", bio.trim());
+      formData.set("website", website.trim());
+      formData.set("location", location.trim());
+      if (pendingAvatarFile) {
+        formData.set("avatar", pendingAvatarFile);
+      }
+
+      const response = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: formData,
+      });
+      const payload = (await response.json().catch(() => null)) as null | {
+        error?: string;
+        profile?: {
+          fullName?: string;
+          avatarUrl?: string;
+          bio?: string;
+          website?: string;
+          location?: string;
+        };
+      };
+
+      if (!response.ok) {
+        throw new Error(payload?.error || "Failed to update profile.");
+      }
+
+      const nextAvatarUrl = String(payload?.profile?.avatarUrl || "").trim();
+      const nextFullName = String(payload?.profile?.fullName || "").trim();
+      const resolvedName = nextFullName || fullName.trim();
+
+      if (avatarObjectUrlRef.current) {
+        URL.revokeObjectURL(avatarObjectUrlRef.current);
+        avatarObjectUrlRef.current = null;
+      }
+      setPendingAvatarFile(null);
+      setAvatarPreviewUrl(nextAvatarUrl || avatarPreviewUrl);
+      if (nextAvatarUrl) {
+        setAvatarOverrideUrl(nextAvatarUrl);
+      }
+      setFullNameOverride(resolvedName || null);
+      setFullName(resolvedName || "");
+
+      window.dispatchEvent(new Event("auth:refresh-profile"));
+      setShowProfilePanel(false);
+    } catch (error: unknown) {
+      setProfileSaveError(error instanceof Error ? error.message : "Failed to save profile.");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  useEffect(() => {
     if (!showProfileMenu) return;
 
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
-      if (profileRef.current && profileRef.current.contains(target)) return;
-      // Allow interacting with Radix popovers/menus opened from inside the profile menu (they render in a portal).
+      if (profileRef.current?.contains(target)) return;
       if (target.closest?.('[data-radix-popper-content-wrapper]')) return;
       if (target.closest?.('[data-radix-portal]')) return;
       setShowProfileMenu(false);
@@ -73,6 +312,67 @@ export function SiteHeader() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [showProfileMenu]);
+
+  useEffect(() => {
+    if (!showProfileMenu || !user?.id || !session?.access_token) return;
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    const loadEntitlements = async () => {
+      setIsLoadingEntitlements(true);
+      try {
+        const response = await fetch("/api/entitlements", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = (await response.json().catch(() => null)) as null | {
+          entitlements?: Partial<ProfileEntitlements>;
+        };
+        if (!response.ok || !payload?.entitlements) {
+          if (isActive) setEntitlements(null);
+          return;
+        }
+        const row = payload.entitlements;
+        const normalizedPlanTier = String(row.planTier || "free").toLowerCase();
+        const forceFreeDaily = normalizedPlanTier === "free";
+        if (!isActive) return;
+        const dailyLimitRaw = row.dailyLimit;
+        const dailyRemainingRaw = row.dailyRemaining;
+        setEntitlements({
+          subscriptionTier: String(row.subscriptionTier || "free").toLowerCase(),
+          subscriptionStatus: String(row.subscriptionStatus || "inactive").toLowerCase(),
+          isPro: Boolean(row.isPro),
+          planTier: normalizedPlanTier,
+          monthlyLimit: Math.max(0, asNumber(row.monthlyLimit, 1)),
+          monthlyUsed: Math.max(0, asNumber(row.monthlyUsed, 0)),
+          monthlyRemaining: Math.max(0, asNumber(row.monthlyRemaining, 0)),
+          dailyLimit:
+            forceFreeDaily && dailyLimitRaw != null
+              ? Math.max(0, asNumber(dailyLimitRaw, 0))
+              : null,
+          dailyUsed: forceFreeDaily ? Math.max(0, asNumber(row.dailyUsed, 0)) : 0,
+          dailyRemaining:
+            forceFreeDaily && dailyRemainingRaw != null
+              ? Math.max(0, asNumber(dailyRemainingRaw, 0))
+              : null,
+        });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "";
+        if (!isActive || message.toLowerCase().includes("abort")) return;
+        setEntitlements(null);
+      } finally {
+        if (isActive) setIsLoadingEntitlements(false);
+      }
+    };
+
+    void loadEntitlements();
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [session?.access_token, showProfileMenu, user?.id]);
   
   // Hide header on studio pages except landing
   if (isStudioPage && !isStudioLanding) return null;
@@ -91,6 +391,181 @@ export function SiteHeader() {
         isOpen={showApiKeysModal}
         onClose={() => setShowApiKeysModal(false)}
       />
+      <Dialog open={showProfilePanel} onOpenChange={setShowProfilePanel}>
+        <DialogContent
+          className="max-h-[88vh] w-[min(92vw,420px)] gap-0 overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 p-0 text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          showCloseButton
+        >
+          <DialogHeader className="border-b border-white/10 px-4 py-3 text-left">
+            <DialogTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Account Settings
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[calc(88vh-56px)] overflow-y-auto px-4 py-4">
+            <div className="mb-4 rounded-xl border border-white/10 bg-black/20 p-4">
+              <div className="flex items-center gap-3">
+                {avatarPreviewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarPreviewUrl}
+                    alt={fullName || "Profile"}
+                    className="h-16 w-16 cursor-pointer rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    onClick={openAvatarPicker}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openAvatarPicker}
+                    className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-600 text-3xl font-semibold text-slate-100"
+                    aria-label="Select avatar image"
+                  >
+                    {(fullName || user?.email || "U").charAt(0).toUpperCase()}
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{effectiveFullName || "User"}</p>
+                  <p className="truncate text-xs text-muted-foreground">{accountMainId}</p>
+                  <button
+                    type="button"
+                    onClick={openAvatarPicker}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.03] px-2 py-1 text-xs font-medium text-foreground/90 transition hover:bg-white/[0.06]"
+                  >
+                    <Icons.Image size={12} />
+                    Change avatar
+                  </button>
+                </div>
+              </div>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarSelection}
+                className="hidden"
+              />
+            </div>
+
+            <div className="space-y-3.5">
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Full Name
+                </Label>
+                <Input
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  className="h-10 rounded-lg border-white/10 bg-black/25 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Subscription Tier
+                </Label>
+                <div className="flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 text-sm">
+                  <span className="text-foreground">Free</span>
+                  <Link href="/pricing" className="text-xs font-semibold text-blue-400 transition hover:text-blue-300">
+                    Upgrade
+                  </Link>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Profile URL (only letters, numbers, and hyphens. Min 3 characters)
+                </Label>
+                <div className="flex h-10 items-center overflow-hidden rounded-lg border border-white/10 bg-black/25">
+                  <span className="border-r border-white/10 px-3 text-sm text-muted-foreground">
+                    aether.build/
+                  </span>
+                  <input
+                    value={profileSlug}
+                    onChange={(event) =>
+                      setProfileSlug(
+                        event.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9-]/g, "")
+                          .slice(0, 32)
+                      )
+                    }
+                    className="h-full w-full bg-transparent px-3 text-sm text-foreground outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Bio (links are supported)
+                </Label>
+                <Textarea
+                  value={bio}
+                  onChange={(event) => setBio(event.target.value)}
+                  placeholder="Tell us about yourself"
+                  className="min-h-24 rounded-lg border-white/10 bg-black/25 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Website (your personal or professional website)
+                </Label>
+                <Input
+                  value={website}
+                  onChange={(event) => setWebsite(event.target.value)}
+                  placeholder="https://yourwebsite.com"
+                  className="h-10 rounded-lg border-white/10 bg-black/25 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Location
+                </Label>
+                <Input
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                  placeholder="City, Country"
+                  className={`h-10 rounded-lg bg-black/25 text-sm ${
+                    isLocationOverLimit ? "border-red-400/60 focus-visible:ring-red-400/40" : "border-white/10"
+                  }`}
+                />
+                {isLocationOverLimit ? (
+                  <p className="text-xs text-red-300">
+                    Location must be {LOCATION_CHAR_LIMIT} characters or less.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            {profileSaveError ? (
+              <p className="mt-4 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {profileSaveError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProfilePanel(false);
+                  setProfileSaveError(null);
+                }}
+                disabled={isSavingProfile}
+                className="h-9 rounded-md border border-white/10 bg-transparent px-3.5 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveProfileChanges()}
+                disabled={isSavingProfile || isLocationOverLimit}
+                className="h-9 rounded-md bg-blue-600 px-3.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
+              >
+                {isSavingProfile ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <header className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 border-b backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">
@@ -115,9 +590,9 @@ export function SiteHeader() {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
             <ThemeToggle />
-            <div ref={profileRef} className="relative">
+            <div ref={profileRef} className="relative flex items-center">
               <Button
                 type="button"
                 onClick={() => {
@@ -129,64 +604,198 @@ export function SiteHeader() {
                 }}
                 variant="ghost"
                 size="icon"
-                className="rounded-full"
+                className="size-8 rounded-full p-0"
                 title={user ? user.email || "Profile" : "Sign In"}
               >
                 {user ? (
-                  profile?.avatarUrl ? (
+                  effectiveAvatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={profile.avatarUrl}
+                      src={effectiveAvatarUrl}
                       alt="Profile"
-                      className="h-8 w-8 rounded-full object-cover"
+                      className="h-7 w-7 rounded-full object-cover"
                       referrerPolicy="no-referrer"
                       loading="lazy"
                     />
                   ) : (
-                    <span className="bg-muted text-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold">
+                    <span className="bg-muted text-foreground flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold">
                       {user.email?.charAt(0).toUpperCase() || "U"}
                     </span>
                   )
                 ) : (
-                  <Icons.User size={18} />
+                  <Icons.User size={16} />
                 )}
               </Button>
-
-              {showProfileMenu && user && (
-                <div className="bg-popover text-popover-foreground absolute right-0 mt-2 w-56 overflow-hidden rounded-md border shadow-md">
-                  <div className="border-b px-4 py-3">
-                    <p className="text-xs font-medium truncate">
-                      {user.email}
-                    </p>
-                    <p className="text-muted-foreground mt-0.5 text-[10px]">Cloud synced</p>
+              {showProfileMenu && user ? (
+                <div className="absolute right-0 mt-3 w-[min(92vw,360px)] overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                      Account
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowProfileMenu(false)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/10 text-muted-foreground transition hover:border-white/20 hover:text-foreground"
+                      aria-label="Close profile panel"
+                    >
+                      <Icons.X size={14} />
+                    </button>
                   </div>
-                  <div className="border-b px-4 py-3">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Theme</p>
-                    <div className="mt-2">
-                      <ThemePicker />
+
+                  <div className="space-y-3 px-4 py-4">
+                    <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
+                      {effectiveAvatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={effectiveAvatarUrl}
+                          alt={effectiveFullName || "Profile"}
+                          className="h-11 w-11 rounded-full object-cover"
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-600 text-2xl font-semibold text-slate-100">
+                          {(effectiveFullName || user.email || "U").charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-base font-semibold text-foreground">
+                          {effectiveFullName || "User"}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">{accountMainId}</div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                      <div className="flex items-center justify-between">
+                        <div className="text-sm font-medium text-foreground">Subscription</div>
+                        <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                          {isLoadingEntitlements && !entitlements
+                            ? "..."
+                            : formatPlanTierLabel(effectiveEntitlements.planTier)}
+                        </span>
+                      </div>
+
+                      {showDailyPromptCounter ? (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span>Daily prompts</span>
+                            <span className="font-semibold text-foreground">
+                              {effectiveEntitlements.dailyLimit == null
+                                ? "No limit"
+                                : `${effectiveEntitlements.dailyUsed}/${effectiveEntitlements.dailyLimit}`}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10">
+                            <div
+                              className="h-1.5 rounded-full bg-white/40 transition-[width]"
+                              style={{
+                                width:
+                                  effectiveEntitlements.dailyLimit == null
+                                    ? "100%"
+                                    : `${dailyUsagePercent}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Monthly prompts</span>
+                          <span className="font-semibold text-foreground">
+                            {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/10">
+                          <div
+                            className="h-1.5 rounded-full bg-white/40 transition-[width]"
+                            style={{ width: `${monthlyUsagePercent}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-white/5 p-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Usage reset
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Next monthly reset</span>
+                          <span>{nextMonthlyResetLabel}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 border-t border-white/10 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          router.push(`/profile/${encodeURIComponent(user.id)}`);
+                        }}
+                        className={profileMenuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icons.User size={15} />
+                          Profile
+                        </span>
+                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          setShowProfilePanel(true);
+                        }}
+                        className={profileMenuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icons.Settings size={15} />
+                          Settings
+                        </span>
+                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
+                      </button>
+                      <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5">
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icons.Sparkles size={15} />
+                          Theme
+                        </span>
+                        <div className="w-32">
+                          <ThemePicker />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          setShowApiKeysModal(true);
+                        }}
+                        className={profileMenuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icons.Key size={15} />
+                          API Keys
+                        </span>
+                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await signOut();
+                          setShowProfileMenu(false);
+                        }}
+                        className={profileMenuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2.5 text-red-300">
+                          <Icons.LogOut size={15} />
+                          Log out
+                        </span>
+                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
+                      </button>
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      setShowApiKeysModal(true);
-                    }}
-                    className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-3 px-4 py-3 text-xs font-medium transition-colors"
-                  >
-                    <Icons.Key size={14} />
-                    API Keys
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await signOut();
-                      setShowProfileMenu(false);
-                    }}
-                    className="text-muted-foreground hover:bg-accent hover:text-destructive w-full px-4 py-3 text-left text-xs font-medium transition-colors"
-                  >
-                    Sign Out
-                  </button>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

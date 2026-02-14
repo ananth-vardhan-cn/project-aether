@@ -8,6 +8,7 @@ import { imageAssets, type ImageAsset } from '@/lib/images-data';
 import type { ComponentDetail, ComponentSummary } from '@/lib/components-types';
 import type { MarketplaceTemplate, TemplateManifest } from '@/lib/marketplace-types';
 import { generateSnippets, type CodeSnippet } from '../../lib/snippets';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getPromptLimits } from '../../lib/sanitize';
 
 export type MentionSource = 'components' | 'templates' | 'assets' | 'snippets' | 'chats';
@@ -608,6 +609,23 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                     text,
                     ref: { type: 'component', id: summary.slug, url: `/components/${summary.slug}` },
                 });
+                void (async () => {
+                    try {
+                        let accessToken: string | null = null;
+                        if (isSupabaseConfigured) {
+                            const { data: { session } } = await supabase.auth.getSession();
+                            accessToken = session?.access_token ?? null;
+                        }
+                        await fetch(`/api/components/${encodeURIComponent(summary.slug)}/remix`, {
+                            method: 'POST',
+                            cache: 'no-store',
+                            keepalive: true,
+                            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+                        });
+                    } catch {
+                        // Best effort analytics only.
+                    }
+                })();
                 setSelectedId('');
                 return;
             }

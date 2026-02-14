@@ -40,7 +40,7 @@ export function ThemeToggle() {
           value: "light",
           label: (
             <>
-              <Sun className="size-4" aria-hidden="true" />
+              <Sun className="size-2.5" aria-hidden="true" />
               <span className="sr-only">Light</span>
             </>
           ),
@@ -49,14 +49,14 @@ export function ThemeToggle() {
           value: "dark",
           label: (
             <>
-              <Moon className="size-4" aria-hidden="true" />
+              <Moon className="size-2.5" aria-hidden="true" />
               <span className="sr-only">Dark</span>
             </>
           ),
         },
       ]}
-      className="h-9 p-[3px] shadow-sm"
-      buttonClassName="h-full w-9 px-0 py-0"
+      className="h-6 p-[1.5px] shadow-sm"
+      buttonClassName="h-full w-6 px-0 py-0"
     />
   );
 }

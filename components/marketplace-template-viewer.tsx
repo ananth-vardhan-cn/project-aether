@@ -25,6 +25,7 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
   const [error, setError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<string>("");
   const [locked, setLocked] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
 
   useEffect(() => {
     // Best-effort analytics; never block rendering.
@@ -153,6 +154,29 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
     [normalizedFiles, selectedFile]
   );
 
+  useEffect(() => {
+    setCopyStatus("idle");
+  }, [selectedFile]);
+
+  useEffect(() => {
+    if (copyStatus === "idle") return;
+    const timeout = window.setTimeout(() => setCopyStatus("idle"), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [copyStatus]);
+
+  const handleCopyActiveFile = async () => {
+    if (!activeFile?.content?.trim()) {
+      setCopyStatus("error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(activeFile.content);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("error");
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-border bg-card p-4">
@@ -189,8 +213,8 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-border bg-card">
-              <div className="grid min-h-[520px] grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]">
-                <div className="border-b border-border bg-card p-3 md:border-b-0 md:border-r">
+              <div className="grid grid-cols-1 md:h-[520px] md:grid-cols-[260px_minmax(0,1fr)]">
+                <div className="border-b border-border bg-card p-3 md:overflow-y-auto md:border-b-0 md:border-r">
                   <p className="text-xs font-medium text-muted-foreground">Files</p>
                   <div className="mt-3 space-y-1">
                     {normalizedFiles.map((file) => (
@@ -210,10 +234,20 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
                   </div>
                 </div>
 
-                <div className="min-h-[520px] overflow-auto bg-[#0c1216] p-4">
-                  <p className="text-xs font-medium text-white/60">
-                    {activeFile?.name ?? "Select a file"}
-                  </p>
+                <div className="h-[520px] overflow-auto bg-[#0c1216] p-4 md:h-full">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="min-w-0 truncate text-xs font-medium text-white/60">
+                      {activeFile?.name ?? "Select a file"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyActiveFile()}
+                      disabled={!activeFile?.content?.trim()}
+                      className="inline-flex h-7 items-center justify-center rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-white/80 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Failed" : "Copy"}
+                    </button>
+                  </div>
                   <pre className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-white/80">
                     {activeFile?.content ?? ""}
                   </pre>

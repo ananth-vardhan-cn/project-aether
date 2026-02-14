@@ -175,6 +175,18 @@ interface GenerationStep {
   lineCount?: number;
 }
 
+type GenerationQuotaStatus = {
+  allowed: boolean;
+  reason: string;
+  planTier: string;
+  monthlyLimit: number;
+  monthlyUsed: number;
+  monthlyRemaining: number;
+  dailyLimit: number | null;
+  dailyUsed: number;
+  dailyRemaining: number | null;
+};
+
 /**
  * Get file type for display
  */
@@ -270,6 +282,102 @@ async function getUserApiKey(
   return null;
 }
 
+function asNumber(value: unknown) {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function normalizeQuotaStatus(value: unknown): GenerationQuotaStatus | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const dailyLimitRaw = row['daily_limit'];
+  const dailyRemainingRaw = row['daily_remaining'];
+  return {
+    allowed: Boolean(row['allowed']),
+    reason: typeof row['reason'] === 'string' ? row['reason'] : '',
+    planTier: typeof row['plan_tier'] === 'string' ? row['plan_tier'] : 'free',
+    monthlyLimit: Math.max(0, asNumber(row['monthly_limit'])),
+    monthlyUsed: Math.max(0, asNumber(row['monthly_used'])),
+    monthlyRemaining: Math.max(0, asNumber(row['monthly_remaining'])),
+    dailyLimit:
+      dailyLimitRaw == null || dailyLimitRaw === ''
+        ? null
+        : Math.max(0, asNumber(dailyLimitRaw)),
+    dailyUsed: Math.max(0, asNumber(row['daily_used'])),
+    dailyRemaining:
+      dailyRemainingRaw == null || dailyRemainingRaw === ''
+        ? null
+        : Math.max(0, asNumber(dailyRemainingRaw)),
+  };
+}
+
+function isLocalHostname(hostname: string) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function getAllowedAttachmentHosts() {
+  const hosts = new Set<string>();
+  const envCandidates = [Deno.env.get("SUPABASE_URL"), Deno.env.get("NEXT_PUBLIC_SUPABASE_URL")].filter(Boolean) as string[];
+  for (const candidate of envCandidates) {
+    try {
+      hosts.add(new URL(candidate).hostname.toLowerCase());
+    } catch {
+      // Ignore invalid env values and continue.
+    }
+  }
+  return hosts;
+}
+
+function isAllowedAttachmentUrl(rawUrl: string) {
+  try {
+    const parsed = new URL(rawUrl);
+    const protocol = parsed.protocol.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return false;
+    if (parsed.username || parsed.password) return false;
+
+    if (protocol === "https:") {
+      const allowedHosts = getAllowedAttachmentHosts();
+      if (allowedHosts.has(host)) return true;
+      return host.endsWith(".supabase.co");
+    }
+
+    if (protocol === "http:") {
+      return isLocalHostname(host);
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function quotaExceededMessage(status: GenerationQuotaStatus) {
+  if (status.reason === 'daily_limit_reached') {
+    const limitLabel = status.dailyLimit == null ? 'your daily prompt limit' : `your daily prompt limit (${status.dailyLimit})`;
+    return `You have reached ${limitLabel}. Try again tomorrow or upgrade your plan.`;
+  }
+  const monthLabel = status.monthlyLimit > 0 ? `(${status.monthlyLimit})` : '';
+  return `You have reached your monthly prompt limit ${monthLabel}. Upgrade your plan for more generations.`.trim();
+}
+
+async function consumeGenerationCredit(
+  supabase: ReturnType<typeof createClient>,
+  userId: string
+): Promise<GenerationQuotaStatus | null> {
+  const quotaRpc = await supabase.rpc('consume_generation_credit', { p_user_id: userId });
+  if (quotaRpc.error) {
+    const message = String(quotaRpc.error.message || '').toLowerCase();
+    // Graceful fallback for environments that haven't applied the migration yet.
+    if (message.includes('consume_generation_credit') || message.includes('generation_usage')) {
+      return null;
+    }
+    throw new Error(`Failed to consume generation credit: ${quotaRpc.error.message}`);
+  }
+  return normalizeQuotaStatus(quotaRpc.data);
+}
+
 /**
  * Generate content with Gemini
  */
@@ -318,6 +426,10 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
     const declaredSize = Number(att.size || 0);
     if (declaredSize && declaredSize > maxBytes) {
       throw new Error(`Attachment "${att.name}" is too large. Max 10MB.`);
+    }
+
+    if (!isAllowedAttachmentUrl(att.url)) {
+      throw new Error(`Attachment "${att.name}" URL is not allowed.`);
     }
 
     const res = await fetch(att.url, { redirect: 'follow' });
@@ -593,6 +705,39 @@ serve(async (req) => {
         JSON.stringify({ seo, tokenCount: totalTokens }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    if (taskType === 'app_generation') {
+      if (!userId) {
+        return new Response(
+          JSON.stringify({
+            error: "You must be signed in to generate apps.",
+            code: "AUTH_REQUIRED",
+          }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const quotaStatus = await consumeGenerationCredit(supabase, userId);
+      if (quotaStatus && !quotaStatus.allowed) {
+        return new Response(
+          JSON.stringify({
+            error: quotaExceededMessage(quotaStatus),
+            code: "GENERATION_QUOTA_EXCEEDED",
+            reason: quotaStatus.reason,
+            quota: {
+              planTier: quotaStatus.planTier,
+              monthlyLimit: quotaStatus.monthlyLimit,
+              monthlyUsed: quotaStatus.monthlyUsed,
+              monthlyRemaining: quotaStatus.monthlyRemaining,
+              dailyLimit: quotaStatus.dailyLimit,
+              dailyUsed: quotaStatus.dailyUsed,
+              dailyRemaining: quotaStatus.dailyRemaining,
+            },
+          }),
+          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     // Track existing files for create vs update
