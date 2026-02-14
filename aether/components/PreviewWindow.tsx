@@ -254,13 +254,16 @@ function buildFigmaImportScript(data: Record<string, unknown>) {
   const payload = ${serialized};
   const message = { pluginMessage: { type: "import", data: payload } };
   const targets = [window.parent, window.top, window];
+  const targetOrigins = [window.location.origin, "null"];
   let sent = false;
   for (const target of targets) {
     if (!target || typeof target.postMessage !== "function") continue;
-    try {
-      target.postMessage(message, "*");
-      sent = true;
-    } catch {}
+    for (const origin of targetOrigins) {
+      try {
+        target.postMessage(message, origin);
+        sent = true;
+      } catch {}
+    }
   }
   if (sent) {
     console.log("Figma import payload sent.");
@@ -529,13 +532,20 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const postCommand = useCallback((command: string, payload: Record<string, unknown> = {}) => {
         const frame = iframeRef.current;
         if (!frame?.contentWindow) return;
-        frame.contentWindow.postMessage({
+        const message = {
             source: BRIDGE_SOURCE,
             token: bridgeToken,
             type: 'command',
             command,
             payload,
-        }, '*');
+        };
+        for (const origin of [window.location.origin, 'null']) {
+            try {
+                frame.contentWindow.postMessage(message, origin);
+            } catch {
+                // Try the next allowed target origin.
+            }
+        }
     }, [bridgeToken]);
 
     const refreshFontsReport = useCallback(() => {

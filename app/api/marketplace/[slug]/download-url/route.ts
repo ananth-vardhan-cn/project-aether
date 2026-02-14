@@ -21,7 +21,7 @@ export async function GET(
 
     try {
       const admin = getSupabaseAdminClient();
-      await (admin as any).rpc("increment_marketplace_template_downloads", { p_slug: slug });
+      await admin.rpc("increment_marketplace_template_downloads", { p_slug: slug });
     } catch {
       // ignore
     }

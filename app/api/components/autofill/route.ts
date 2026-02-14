@@ -25,6 +25,30 @@ function normalizeWhitespace(value: string) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
+function isLocalHost(hostname: string) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function getSafeSupabaseFunctionBaseUrl() {
+  const raw = asString(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL).trim();
+  if (!raw) throw new Error("Supabase URL is not configured.");
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Supabase URL is invalid.");
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol !== "https:" && !(protocol === "http:" && isLocalHost(parsed.hostname))) {
+    throw new Error("Supabase URL must use HTTPS (or localhost HTTP in development).");
+  }
+
+  return parsed.origin.replace(/\/+$/, "");
+}
+
 function normalizeTag(raw: string) {
   const cleaned = normalizeWhitespace(raw.toLowerCase().replace(/[^a-z0-9\s-]/g, " "));
   if (!cleaned) return "";
@@ -129,11 +153,7 @@ Requirements:
 }
 
 async function getSeoSuggestions(token: string, prompt: string): Promise<SeoPayload | null> {
-  const supabaseUrl = asString(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL).replace(
-    /\/+$/,
-    ""
-  );
-  if (!supabaseUrl) throw new Error("Supabase URL is not configured.");
+  const supabaseUrl = getSafeSupabaseFunctionBaseUrl();
 
   const res = await fetch(`${supabaseUrl}/functions/v1/generate-app`, {
     method: "POST",

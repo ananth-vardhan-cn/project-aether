@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: RouteProps) {
     await enforceGate(request, gate);
 
     const admin = getSupabaseAdminClient();
-    await (admin as any).rpc("increment_component_downloads", { p_slug: slug });
+    await admin.rpc("increment_component_downloads", { p_slug: slug });
     return new NextResponse(null, { status: 204 });
   } catch (err: unknown) {
     if (err instanceof AccessError) {

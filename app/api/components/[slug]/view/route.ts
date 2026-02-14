@@ -13,7 +13,7 @@ export async function POST(_request: Request, { params }: RouteProps) {
   const { slug } = await params;
   try {
     const admin = getSupabaseAdminClient();
-    await (admin as any).rpc("increment_component_views", { p_slug: slug });
+    await admin.rpc("increment_component_views", { p_slug: slug });
   } catch {
     // ignore (analytics should never break the app)
   }

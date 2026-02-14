@@ -267,7 +267,7 @@ function mapTemplatePrivateAccess(template: TemplateRow, userId: string) {
 }
 
 async function fetchTemplateBySlug(slug: string): Promise<TemplateRow | null> {
-  const admin = getSupabaseAdminClient() as any;
+  const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("marketplace_templates")
     .select("*")
@@ -281,7 +281,7 @@ async function cloneCmsData(args: {
   sourceProjectId: string;
   targetProjectId: string;
 }): Promise<Map<string, string>> {
-  const admin = getSupabaseAdminClient() as any;
+  const admin = getSupabaseAdminClient();
   const { sourceProjectId, targetProjectId } = args;
 
   const { data: sourceCollectionsData, error: sourceCollectionsError } = await admin
@@ -391,7 +391,7 @@ async function cloneFromSourceProject(args: {
   userId: string;
   pageLimit: number;
 }): Promise<{ projectId: string; homePageSlug: string }> {
-  const admin = getSupabaseAdminClient() as any;
+  const admin = getSupabaseAdminClient();
   const sourceProjectId = asString(args.template.source_project_id || "").trim();
   if (!sourceProjectId) throw new Error("Missing source project.");
 
@@ -524,7 +524,7 @@ async function cloneFromManifest(args: {
   slug: string;
   pageLimit: number;
 }): Promise<{ projectId: string; homePageSlug: string }> {
-  const admin = getSupabaseAdminClient() as any;
+  const admin = getSupabaseAdminClient();
   const manifest = coerceManifest(args.template.manifest);
   if (!manifest || !Array.isArray(manifest.files) || manifest.files.length === 0) {
     throw new Error("Template manifest is unavailable for remix.");
@@ -651,9 +651,9 @@ export async function POST(
     }
 
     try {
-      const admin = getSupabaseAdminClient() as any;
-      await (admin as any).rpc("increment_marketplace_template_remixes", { p_slug: normalizedSlug });
-      await (admin as any).rpc("increment_marketplace_template_downloads", { p_slug: normalizedSlug });
+      const admin = getSupabaseAdminClient();
+      await admin.rpc("increment_marketplace_template_remixes", { p_slug: normalizedSlug });
+      await admin.rpc("increment_marketplace_template_downloads", { p_slug: normalizedSlug });
     } catch {
       // best effort analytics
     }

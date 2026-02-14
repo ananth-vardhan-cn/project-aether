@@ -311,6 +311,48 @@ function normalizeQuotaStatus(value: unknown): GenerationQuotaStatus | null {
   };
 }
 
+function isLocalHostname(hostname: string) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function getAllowedAttachmentHosts() {
+  const hosts = new Set<string>();
+  const envCandidates = [Deno.env.get("SUPABASE_URL"), Deno.env.get("NEXT_PUBLIC_SUPABASE_URL")].filter(Boolean) as string[];
+  for (const candidate of envCandidates) {
+    try {
+      hosts.add(new URL(candidate).hostname.toLowerCase());
+    } catch {
+      // Ignore invalid env values and continue.
+    }
+  }
+  return hosts;
+}
+
+function isAllowedAttachmentUrl(rawUrl: string) {
+  try {
+    const parsed = new URL(rawUrl);
+    const protocol = parsed.protocol.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return false;
+    if (parsed.username || parsed.password) return false;
+
+    if (protocol === "https:") {
+      const allowedHosts = getAllowedAttachmentHosts();
+      if (allowedHosts.has(host)) return true;
+      return host.endsWith(".supabase.co");
+    }
+
+    if (protocol === "http:") {
+      return isLocalHostname(host);
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function quotaExceededMessage(status: GenerationQuotaStatus) {
   if (status.reason === 'daily_limit_reached') {
     const limitLabel = status.dailyLimit == null ? 'your daily prompt limit' : `your daily prompt limit (${status.dailyLimit})`;
@@ -384,6 +426,10 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
     const declaredSize = Number(att.size || 0);
     if (declaredSize && declaredSize > maxBytes) {
       throw new Error(`Attachment "${att.name}" is too large. Max 10MB.`);
+    }
+
+    if (!isAllowedAttachmentUrl(att.url)) {
+      throw new Error(`Attachment "${att.name}" URL is not allowed.`);
     }
 
     const res = await fetch(att.url, { redirect: 'follow' });
