@@ -2,13 +2,14 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Repeat2 } from "lucide-react";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
+import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
@@ -65,54 +66,100 @@ export function MarketplaceBrowser({
   const [useFramerStyleCards, setUseFramerStyleCards] = useState(true);
   const [useAccentFrame, setUseAccentFrame] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fetchRequestIdRef = useRef(0);
 
-  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+  const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
     params.set("sort", sort);
     params.set("time", time);
     if (query.trim()) params.set("q", query.trim());
+    return params.toString();
+  }, [query, sort, time]);
+
+  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+    const requestId = fetchRequestIdRef.current + 1;
+    fetchRequestIdRef.current = requestId;
 
     if (append) setIsLoadingMore(true);
-    else setIsLoading(true);
+    else {
+      setIsLoading(true);
+      setIsLoadingMore(false);
+    }
 
     try {
-      const queryString = params.toString();
-      const body = await loadWithClientQueryCache<{
-        ok: boolean;
-        items?: MarketplaceTemplate[];
-        hasMore?: boolean;
-      }>({
-        key: `${MARKETPLACE_QUERY_CACHE_PREFIX}${queryString}`,
-        ttlMs: append ? 12_000 : 20_000,
-        shouldCacheValue: (value) => value.ok,
-        loader: async () => {
-          const res = await fetch(`/api/marketplace?${queryString}`, { cache: "no-store" });
-          if (!res.ok) {
-            return { ok: false };
-          }
-          const payload = (await res.json().catch(() => null)) as null | {
+      const queryString = buildQueryString(nextPage);
+      const body = await withPerfSpan(
+        "marketplace:list_fetch",
+        () =>
+          loadWithClientQueryCache<{
+            ok: boolean;
             items?: MarketplaceTemplate[];
             hasMore?: boolean;
-          };
-          return {
-            ok: true,
-            items: payload?.items || [],
-            hasMore: Boolean(payload?.hasMore),
-          };
-        },
-      });
+          }>({
+            key: `${MARKETPLACE_QUERY_CACHE_PREFIX}${queryString}`,
+            ttlMs: append ? 12_000 : 20_000,
+            shouldCacheValue: (value) => value.ok,
+            loader: async () => {
+              const res = await fetch(`/api/marketplace?${queryString}`, { cache: "no-store" });
+              if (!res.ok) {
+                return { ok: false };
+              }
+              const payload = (await res.json().catch(() => null)) as null | {
+                items?: MarketplaceTemplate[];
+                hasMore?: boolean;
+              };
+              return {
+                ok: true,
+                items: payload?.items || [],
+                hasMore: Boolean(payload?.hasMore),
+              };
+            },
+          }),
+        { append, page: nextPage, sort, time, queryLength: query.trim().length }
+      );
       if (!body.ok) return;
+      if (requestId !== fetchRequestIdRef.current) return;
       const nextItems = body.items || [];
       setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
       setHasMore(Boolean(body.hasMore));
       setPage(nextPage);
+      timeToNextPaint("marketplace:list_paint", {
+        append,
+        page: nextPage,
+        renderedCount: nextItems.length,
+      }, 2);
+
+      if (!append && body.hasMore) {
+        const prefetchQueryString = buildQueryString(nextPage + 1);
+        void loadWithClientQueryCache({
+          key: `${MARKETPLACE_QUERY_CACHE_PREFIX}${prefetchQueryString}`,
+          ttlMs: 12_000,
+          loader: async () => {
+            const res = await fetch(`/api/marketplace?${prefetchQueryString}`, { cache: "no-store" });
+            if (!res.ok) {
+              return { ok: false };
+            }
+            const payload = (await res.json().catch(() => null)) as null | {
+              items?: MarketplaceTemplate[];
+              hasMore?: boolean;
+            };
+            return {
+              ok: true,
+              items: payload?.items || [],
+              hasMore: Boolean(payload?.hasMore),
+            };
+          },
+          shouldCacheValue: (value) => value.ok,
+        });
+      }
     } finally {
+      if (requestId !== fetchRequestIdRef.current) return;
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [query, sort, time]);
+  }, [buildQueryString]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -218,6 +265,18 @@ export function MarketplaceBrowser({
 
   const hasPendingMissingCover = pendingUploads.some((item) => !item.cover);
   const submitDisabled = isUploading || hasPendingMissingCover;
+  const renderedMarketplaceCards = useMemo(
+    () =>
+      items.map((item) => (
+        <MarketplaceCard
+          key={item.id}
+          item={item}
+          useFramerStyleCards={useFramerStyleCards}
+          useAccentFrame={useAccentFrame}
+        />
+      )),
+    [items, useAccentFrame, useFramerStyleCards]
+  );
 
   return (
     <div className="space-y-6">
@@ -415,16 +474,7 @@ export function MarketplaceBrowser({
       </div>
 
       <div className="grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {items.length ? (
-          items.map((item) => (
-            <MarketplaceCard
-              key={item.id}
-              item={item}
-              useFramerStyleCards={useFramerStyleCards}
-              useAccentFrame={useAccentFrame}
-            />
-          ))
-        ) : (
+        {items.length ? renderedMarketplaceCards : (
           <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
             No marketplace templates yet. Upload a single HTML file to get started.
           </div>
@@ -484,11 +534,20 @@ const MarketplaceCard = memo(function MarketplaceCard({
     event.stopPropagation();
     router.push(creatorHref);
   };
+  const prefetchTemplateRoute = () => {
+    router.prefetch(`/marketplace/${item.slug}`);
+  };
+  const prefetchCreatorRoute = () => {
+    if (!creatorHref) return;
+    router.prefetch(creatorHref);
+  };
 
   if (!useFramerStyleCards) {
     return (
       <Link
         href={`/marketplace/${item.slug}`}
+        onMouseEnter={prefetchTemplateRoute}
+        onFocus={prefetchTemplateRoute}
         className="group block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:bg-muted/40 hover:shadow-md"
       >
         <div className="relative aspect-[16/10] bg-muted">
@@ -513,6 +572,8 @@ const MarketplaceCard = memo(function MarketplaceCard({
             <div
               className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
               onClick={navigateToCreator}
+              onMouseEnter={prefetchCreatorRoute}
+              onFocus={prefetchCreatorRoute}
               onKeyDown={(event) => {
                 if (!creatorHref) return;
                 if (event.key === "Enter" || event.key === " ") {
@@ -560,6 +621,8 @@ const MarketplaceCard = memo(function MarketplaceCard({
   return (
     <Link
       href={`/marketplace/${item.slug}`}
+      onMouseEnter={prefetchTemplateRoute}
+      onFocus={prefetchTemplateRoute}
       className="group block space-y-3"
     >
       {useAccentFrame ? (
@@ -621,6 +684,8 @@ const MarketplaceCard = memo(function MarketplaceCard({
                 referrerPolicy="no-referrer"
                 loading="lazy"
                 onClick={navigateToCreator}
+                onMouseEnter={prefetchCreatorRoute}
+                onFocus={prefetchCreatorRoute}
                 onKeyDown={(event) => {
                   if (!creatorHref) return;
                   if (event.key === "Enter" || event.key === " ") {
@@ -634,6 +699,8 @@ const MarketplaceCard = memo(function MarketplaceCard({
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
                 onClick={navigateToCreator}
+                onMouseEnter={prefetchCreatorRoute}
+                onFocus={prefetchCreatorRoute}
                 onKeyDown={(event) => {
                   if (!creatorHref) return;
                   if (event.key === "Enter" || event.key === " ") {
@@ -649,6 +716,8 @@ const MarketplaceCard = memo(function MarketplaceCard({
             <span
               className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
               onClick={navigateToCreator}
+              onMouseEnter={prefetchCreatorRoute}
+              onFocus={prefetchCreatorRoute}
               onKeyDown={(event) => {
                 if (!creatorHref) return;
                 if (event.key === "Enter" || event.key === " ") {

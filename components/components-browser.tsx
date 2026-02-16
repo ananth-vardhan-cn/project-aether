@@ -8,6 +8,7 @@ import { Loader2, Monitor, Smartphone, Sparkles, Tablet, Upload, X } from "lucid
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
+import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
@@ -59,54 +60,100 @@ export function ComponentsBrowser({
   const [isAutoFilling, setIsAutoFilling] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const publishThumbnailRef = useRef<HTMLInputElement | null>(null);
+  const fetchRequestIdRef = useRef(0);
 
-  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+  const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
     params.set("limit", String(PAGE_SIZE));
     params.set("sort", sort);
     params.set("time", time);
     if (query.trim()) params.set("q", query.trim());
+    return params.toString();
+  }, [query, sort, time]);
+
+  const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
+    const requestId = fetchRequestIdRef.current + 1;
+    fetchRequestIdRef.current = requestId;
 
     if (append) setIsLoadingMore(true);
-    else setIsLoading(true);
+    else {
+      setIsLoading(true);
+      setIsLoadingMore(false);
+    }
 
     try {
-      const queryString = params.toString();
-      const body = await loadWithClientQueryCache<{
-        ok: boolean;
-        items?: ComponentSummary[];
-        hasMore?: boolean;
-      }>({
-        key: `${COMPONENTS_QUERY_CACHE_PREFIX}${queryString}`,
-        ttlMs: append ? 12_000 : 20_000,
-        shouldCacheValue: (value) => value.ok,
-        loader: async () => {
-          const res = await fetch(`/api/components?${queryString}`, { cache: "no-store" });
-          if (!res.ok) {
-            return { ok: false };
-          }
-          const payload = (await res.json().catch(() => null)) as null | {
+      const queryString = buildQueryString(nextPage);
+      const body = await withPerfSpan(
+        "components:list_fetch",
+        () =>
+          loadWithClientQueryCache<{
+            ok: boolean;
             items?: ComponentSummary[];
             hasMore?: boolean;
-          };
-          return {
-            ok: true,
-            items: payload?.items || [],
-            hasMore: Boolean(payload?.hasMore),
-          };
-        },
-      });
+          }>({
+            key: `${COMPONENTS_QUERY_CACHE_PREFIX}${queryString}`,
+            ttlMs: append ? 12_000 : 20_000,
+            shouldCacheValue: (value) => value.ok,
+            loader: async () => {
+              const res = await fetch(`/api/components?${queryString}`, { cache: "no-store" });
+              if (!res.ok) {
+                return { ok: false };
+              }
+              const payload = (await res.json().catch(() => null)) as null | {
+                items?: ComponentSummary[];
+                hasMore?: boolean;
+              };
+              return {
+                ok: true,
+                items: payload?.items || [],
+                hasMore: Boolean(payload?.hasMore),
+              };
+            },
+          }),
+        { append, page: nextPage, sort, time, queryLength: query.trim().length }
+      );
       if (!body.ok) return;
+      if (requestId !== fetchRequestIdRef.current) return;
       const nextItems = body.items || [];
       setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
       setHasMore(Boolean(body.hasMore));
       setPage(nextPage);
+      timeToNextPaint("components:list_paint", {
+        append,
+        page: nextPage,
+        renderedCount: nextItems.length,
+      }, 2);
+
+      if (!append && body.hasMore) {
+        const prefetchQueryString = buildQueryString(nextPage + 1);
+        void loadWithClientQueryCache({
+          key: `${COMPONENTS_QUERY_CACHE_PREFIX}${prefetchQueryString}`,
+          ttlMs: 12_000,
+          loader: async () => {
+            const res = await fetch(`/api/components?${prefetchQueryString}`, { cache: "no-store" });
+            if (!res.ok) {
+              return { ok: false };
+            }
+            const payload = (await res.json().catch(() => null)) as null | {
+              items?: ComponentSummary[];
+              hasMore?: boolean;
+            };
+            return {
+              ok: true,
+              items: payload?.items || [],
+              hasMore: Boolean(payload?.hasMore),
+            };
+          },
+          shouldCacheValue: (value) => value.ok,
+        });
+      }
     } finally {
+      if (requestId !== fetchRequestIdRef.current) return;
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [query, sort, time]);
+  }, [buildQueryString]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -257,6 +304,18 @@ export function ComponentsBrowser({
       }),
     [publishCode, publishPreviewTheme]
   );
+  const renderedComponentCards = useMemo(
+    () =>
+      items.map((entry) => (
+        <ComponentCard
+          key={entry.slug}
+          entry={entry}
+          useFramerStyleCards={useFramerStyleCards}
+          useAccentFrame={useAccentFrame}
+        />
+      )),
+    [items, useAccentFrame, useFramerStyleCards]
+  );
 
   return (
     <div className="space-y-6">
@@ -302,14 +361,7 @@ export function ComponentsBrowser({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
-        {items.map((entry) => (
-          <ComponentCard
-            key={entry.slug}
-            entry={entry}
-            useFramerStyleCards={useFramerStyleCards}
-            useAccentFrame={useAccentFrame}
-          />
-        ))}
+        {renderedComponentCards}
       </div>
 
       {!items.length ? (
@@ -679,11 +731,20 @@ const ComponentCard = memo(function ComponentCard({
     event.stopPropagation();
     router.push(creatorHref);
   };
+  const prefetchComponentRoute = () => {
+    router.prefetch(`/components/${encodeURIComponent(entry.slug)}`);
+  };
+  const prefetchCreatorRoute = () => {
+    if (!creatorHref) return;
+    router.prefetch(creatorHref);
+  };
 
   if (!useFramerStyleCards) {
     return (
       <Link
         href={`/components/${encodeURIComponent(entry.slug)}`}
+        onMouseEnter={prefetchComponentRoute}
+        onFocus={prefetchComponentRoute}
         className="group block cursor-pointer overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         <div className="relative aspect-[16/10] bg-muted">
@@ -722,6 +783,8 @@ const ComponentCard = memo(function ComponentCard({
             <div
               className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
               onClick={navigateToCreator}
+              onMouseEnter={prefetchCreatorRoute}
+              onFocus={prefetchCreatorRoute}
               onKeyDown={(event) => {
                 if (!creatorHref) return;
                 if (event.key === "Enter" || event.key === " ") {
@@ -761,6 +824,8 @@ const ComponentCard = memo(function ComponentCard({
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
+      onMouseEnter={prefetchComponentRoute}
+      onFocus={prefetchComponentRoute}
       className="group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
       {useAccentFrame ? (
@@ -828,6 +893,8 @@ const ComponentCard = memo(function ComponentCard({
                 referrerPolicy="no-referrer"
                 loading="lazy"
                 onClick={navigateToCreator}
+                onMouseEnter={prefetchCreatorRoute}
+                onFocus={prefetchCreatorRoute}
                 onKeyDown={(event) => {
                   if (!creatorHref) return;
                   if (event.key === "Enter" || event.key === " ") {
@@ -841,6 +908,8 @@ const ComponentCard = memo(function ComponentCard({
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
                 onClick={navigateToCreator}
+                onMouseEnter={prefetchCreatorRoute}
+                onFocus={prefetchCreatorRoute}
                 onKeyDown={(event) => {
                   if (!creatorHref) return;
                   if (event.key === "Enter" || event.key === " ") {
@@ -856,6 +925,8 @@ const ComponentCard = memo(function ComponentCard({
             <span
               className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
               onClick={navigateToCreator}
+              onMouseEnter={prefetchCreatorRoute}
+              onFocus={prefetchCreatorRoute}
               onKeyDown={(event) => {
                 if (!creatorHref) return;
                 if (event.key === "Enter" || event.key === " ") {

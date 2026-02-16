@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ChatInterface } from './components/ChatInterface';
 import { PerfOverlay } from './components/PerfOverlay';
@@ -9,6 +9,7 @@ import { useApiKeys } from './hooks/useApiKeys';
 import { useAuth } from './hooks/useAuth';
 import { useProjectStore } from './hooks/useProjectStore';
 import type { PendingPrompt } from './BuildingWorkspace';
+import { timeToNextPaint } from './lib/perf';
 
 const AuthModal = dynamic(() => import('./components/AuthModal').then((mod) => mod.AuthModal), { ssr: false });
 const ApiKeysModal = dynamic(() => import('./components/ApiKeysModal').then((mod) => mod.ApiKeysModal), { ssr: false });
@@ -40,6 +41,7 @@ export default function App() {
   const { configured: configuredProviders } = useApiKeys();
 
   const [viewState, setViewState] = useState<ViewState>(ViewState.LANDING);
+  const previousViewStateRef = useRef<ViewState>(ViewState.LANDING);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [hasMountedBuildingView, setHasMountedBuildingView] = useState(false);
   const shouldRenderBuildingView = viewState === ViewState.BUILDING || hasMountedBuildingView;
@@ -52,6 +54,13 @@ export default function App() {
       setHasMountedBuildingView(true);
     }
   }, [hasMountedBuildingView, viewState]);
+
+  useEffect(() => {
+    const previous = previousViewStateRef.current;
+    if (previous === viewState) return;
+    previousViewStateRef.current = viewState;
+    timeToNextPaint('studio:view_switch', { from: previous, to: viewState }, 2);
+  }, [viewState]);
 
   useEffect(() => {
     // Ensure BUILDING workspace mounts when arriving via deep link (project/remix/cms/etc).
@@ -83,13 +92,17 @@ export default function App() {
       return;
     }
 
-    setPendingPrompt({ content, attachments });
-    setViewState(ViewState.BUILDING);
+    startTransition(() => {
+      setPendingPrompt({ content, attachments });
+      setViewState(ViewState.BUILDING);
+    });
   }, [isAuthenticated]);
 
   const handleLandingSelectProject = useCallback((id: string) => {
-    setCurrentProjectId(id);
-    setViewState(ViewState.BUILDING);
+    startTransition(() => {
+      setCurrentProjectId(id);
+      setViewState(ViewState.BUILDING);
+    });
   }, []);
 
   const handleLandingDeleteProject = useCallback((id: string) => {

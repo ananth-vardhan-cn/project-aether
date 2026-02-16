@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ApiKeysModal } from "@/aether/components/ApiKeysModal";
 import { AuthModal } from "@/aether/components/AuthModal";
 import { Logo } from "@/aether/components/ui/Logo";
@@ -10,6 +10,7 @@ import { Icons } from "@/aether/components/ui/Icons";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
 import { loadWithClientQueryCache } from "@/lib/client-query-cache";
+import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ThemePicker } from "@/components/theme-picker";
@@ -138,6 +139,18 @@ export function SiteHeader() {
   
   // Start as true if on studio page (assume landing until told otherwise)
   const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
+
+  const handleNavClick = useCallback((href: string) => {
+    const destination = String(href || "").trim();
+    if (!destination || destination === pathname) return;
+    timeToNextPaint("nav:section_switch", { from: pathname, to: destination }, 2);
+  }, [pathname]);
+
+  const prefetchRoute = useCallback((href: string) => {
+    const destination = String(href || "").trim();
+    if (!destination || destination === pathname) return;
+    router.prefetch(destination);
+  }, [pathname, router]);
   
   // Listen for studio view state changes
   useEffect(() => {
@@ -315,6 +328,21 @@ export function SiteHeader() {
   }, [showProfileMenu]);
 
   useEffect(() => {
+    if (!showProfileMenu) return;
+    timeToNextPaint("nav:profile_menu_open", { pathname }, 2);
+  }, [pathname, showProfileMenu]);
+
+  useEffect(() => {
+    if (!showProfilePanel) return;
+    timeToNextPaint("nav:profile_panel_open", { pathname }, 2);
+  }, [pathname, showProfilePanel]);
+
+  useEffect(() => {
+    if (!showProfileMenu || !user?.id) return;
+    router.prefetch(`/profile/${encodeURIComponent(user.id)}`);
+  }, [router, showProfileMenu, user?.id]);
+
+  useEffect(() => {
     if (!showProfileMenu || !user?.id || !session?.access_token) return;
 
     const controller = new AbortController();
@@ -323,29 +351,34 @@ export function SiteHeader() {
     const loadEntitlements = async () => {
       setIsLoadingEntitlements(true);
       try {
-        const responsePayload = await loadWithClientQueryCache<{
-          ok: boolean;
-          entitlements?: Partial<ProfileEntitlements>;
-        }>({
-          key: `profile:entitlements:${user.id}`,
-          ttlMs: 15_000,
-          shouldCacheValue: (value) => value.ok && Boolean(value.entitlements),
-          loader: async () => {
-            const response = await fetch("/api/entitlements", {
-              headers: { Authorization: `Bearer ${session.access_token}` },
-              cache: "no-store",
-              signal: controller.signal,
-            });
-            if (!response.ok) return { ok: false };
-            const payload = (await response.json().catch(() => null)) as null | {
+        const responsePayload = await withPerfSpan(
+          "profile:entitlements_fetch",
+          () =>
+            loadWithClientQueryCache<{
+              ok: boolean;
               entitlements?: Partial<ProfileEntitlements>;
-            };
-            return {
-              ok: true,
-              entitlements: payload?.entitlements,
-            };
-          },
-        });
+            }>({
+              key: `profile:entitlements:${user.id}`,
+              ttlMs: 15_000,
+              shouldCacheValue: (value) => value.ok && Boolean(value.entitlements),
+              loader: async () => {
+                const response = await fetch("/api/entitlements", {
+                  headers: { Authorization: `Bearer ${session.access_token}` },
+                  cache: "no-store",
+                  signal: controller.signal,
+                });
+                if (!response.ok) return { ok: false };
+                const payload = (await response.json().catch(() => null)) as null | {
+                  entitlements?: Partial<ProfileEntitlements>;
+                };
+                return {
+                  ok: true,
+                  entitlements: payload?.entitlements,
+                };
+              },
+            }),
+          { userId: user.id }
+        );
         if (!responsePayload.ok || !responsePayload.entitlements) {
           if (isActive) setEntitlements(null);
           return;
@@ -600,6 +633,9 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={() => handleNavClick(item.href)}
+                onMouseEnter={() => prefetchRoute(item.href)}
+                onFocus={() => prefetchRoute(item.href)}
                 className="text-muted-foreground transition-colors hover:text-foreground"
               >
                 {item.title}
@@ -750,6 +786,8 @@ export function SiteHeader() {
                           router.push(`/profile/${encodeURIComponent(user.id)}`);
                         }}
                         className={profileMenuItemClass}
+                        onMouseEnter={() => prefetchRoute(`/profile/${encodeURIComponent(user.id)}`)}
+                        onFocus={() => prefetchRoute(`/profile/${encodeURIComponent(user.id)}`)}
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Icons.User size={15} />
@@ -760,8 +798,10 @@ export function SiteHeader() {
                       <button
                         type="button"
                         onClick={() => {
-                          setShowProfileMenu(false);
-                          setShowProfilePanel(true);
+                          startTransition(() => {
+                            setShowProfileMenu(false);
+                            setShowProfilePanel(true);
+                          });
                         }}
                         className={profileMenuItemClass}
                       >
@@ -818,7 +858,14 @@ export function SiteHeader() {
         <div className="border-t md:hidden">
           <nav className="text-muted-foreground flex gap-3 overflow-x-auto px-4 py-3 text-sm font-medium">
             {siteConfig.nav.map((item) => (
-              <Link key={item.href} href={item.href} className="shrink-0">
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => handleNavClick(item.href)}
+                onMouseEnter={() => prefetchRoute(item.href)}
+                onFocus={() => prefetchRoute(item.href)}
+                className="shrink-0"
+              >
                 {item.title}
               </Link>
             ))}
