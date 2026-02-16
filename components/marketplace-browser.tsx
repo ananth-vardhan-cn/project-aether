@@ -2,12 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Repeat2 } from "lucide-react";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
+import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ const stripUploadExtension = (fileName: string) =>
   fileName.replace(/\.(html?|htm)$/i, "");
 
 const PAGE_SIZE = 24;
+const MARKETPLACE_QUERY_CACHE_PREFIX = "marketplace:list:";
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
@@ -76,15 +78,35 @@ export function MarketplaceBrowser({
     else setIsLoading(true);
 
     try {
-      const res = await fetch(`/api/marketplace?${params.toString()}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const body = (await res.json().catch(() => null)) as null | {
+      const queryString = params.toString();
+      const body = await loadWithClientQueryCache<{
+        ok: boolean;
         items?: MarketplaceTemplate[];
         hasMore?: boolean;
-      };
-      const nextItems = body?.items || [];
+      }>({
+        key: `${MARKETPLACE_QUERY_CACHE_PREFIX}${queryString}`,
+        ttlMs: append ? 12_000 : 20_000,
+        shouldCacheValue: (value) => value.ok,
+        loader: async () => {
+          const res = await fetch(`/api/marketplace?${queryString}`, { cache: "no-store" });
+          if (!res.ok) {
+            return { ok: false };
+          }
+          const payload = (await res.json().catch(() => null)) as null | {
+            items?: MarketplaceTemplate[];
+            hasMore?: boolean;
+          };
+          return {
+            ok: true,
+            items: payload?.items || [],
+            hasMore: Boolean(payload?.hasMore),
+          };
+        },
+      });
+      if (!body.ok) return;
+      const nextItems = body.items || [];
       setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
-      setHasMore(Boolean(body?.hasMore));
+      setHasMore(Boolean(body.hasMore));
       setPage(nextPage);
     } finally {
       if (append) setIsLoadingMore(false);
@@ -180,6 +202,7 @@ export function MarketplaceBrowser({
         await response.json().catch(() => null);
       }
       setPendingUploads([]);
+      invalidateClientQueryCacheByPrefix(MARKETPLACE_QUERY_CACHE_PREFIX);
       window.dispatchEvent(new CustomEvent("marketplace:templatesUpdated"));
       await fetchPage(1, false);
     } catch (uploadError) {
@@ -425,7 +448,7 @@ export function MarketplaceBrowser({
   );
 }
 
-function MarketplaceCard({
+const MarketplaceCard = memo(function MarketplaceCard({
   item,
   useFramerStyleCards,
   useAccentFrame,
@@ -656,13 +679,15 @@ function MarketplaceCard({
       </div>
     </Link>
   );
-}
+});
+
+MarketplaceCard.displayName = "MarketplaceCard";
 
 function isTemplateRemixable(template: MarketplaceTemplate) {
   return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
 }
 
-function Collage({ images }: { images: string[] }) {
+const Collage = memo(function Collage({ images }: { images: string[] }) {
   if (images.length === 0) {
     return (
       <div className="absolute inset-0 grid place-items-center">
@@ -724,7 +749,9 @@ function Collage({ images }: { images: string[] }) {
       </div>
     </div>
   );
-}
+});
+
+Collage.displayName = "Collage";
 
 function Thumb({ file, label }: { file: File; label: string }) {
   const [src, setSrc] = useState<string | null>(null);

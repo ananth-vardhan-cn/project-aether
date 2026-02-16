@@ -5,6 +5,7 @@ import type { File as ProjectFile } from "@/aether/types";
 import type { TemplateManifest } from "@/lib/marketplace-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { CodeBlock, type CodeBlockLanguage } from "@/components/ui/code-block";
 
 type TemplateViewerProps = {
   slug: string;
@@ -16,6 +17,15 @@ type FileResponse = {
   content?: string;
   binary?: boolean;
 };
+
+function toCodeLanguage(type?: ProjectFile["type"]): CodeBlockLanguage {
+  if (type === "html") return "html";
+  if (type === "css") return "css";
+  if (type === "javascript") return "javascript";
+  if (type === "typescript") return "typescript";
+  if (type === "json") return "json";
+  return "text";
+}
 
 export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: TemplateViewerProps) {
   const { session } = useAuth();
@@ -248,9 +258,13 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
                       {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Failed" : "Copy"}
                     </button>
                   </div>
-                  <pre className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-white/80">
-                    {activeFile?.content ?? ""}
-                  </pre>
+                  <div className="mt-3 h-[440px]">
+                    <CodeBlock
+                      code={activeFile?.content ?? ""}
+                      language={toCodeLanguage(activeFile?.type)}
+                      wrapLongLines
+                    />
+                  </div>
                 </div>
               </div>
             </div>

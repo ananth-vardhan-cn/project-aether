@@ -27,8 +27,7 @@ export async function GET(
     if (err instanceof AccessError) {
       return NextResponse.json(err.payload, { status: err.status });
     }
-    const message = err instanceof Error ? err.message : "Manifest not found.";
-    return NextResponse.json({ error: message }, { status: 404 });
+    return NextResponse.json({ error: "Manifest not found." }, { status: 404 });
   }
 }
 

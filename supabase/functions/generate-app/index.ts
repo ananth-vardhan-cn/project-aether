@@ -150,6 +150,7 @@ interface RequestBody {
   provider: AIProvider;
   modelId: string;
   dryRun?: boolean;
+  bypassCache?: boolean;
   attachments?: ChatAttachment[];
   taskType?: 'app_generation' | 'seo_suggestions';
 }
@@ -186,6 +187,32 @@ type GenerationQuotaStatus = {
   dailyUsed: number;
   dailyRemaining: number | null;
 };
+
+type GenerationQuotaExceededError = Error & {
+  code: 'GENERATION_QUOTA_EXCEEDED';
+  quotaStatus: GenerationQuotaStatus;
+};
+
+type ParsedGenerationProject = {
+  files: Array<{ name: string; content: string; type: string }>;
+  previewCode: string;
+  buildPlan: string;
+  buildSummary: string;
+};
+
+type CachedGenerationPayload = ParsedGenerationProject & {
+  tokenCount?: number;
+};
+
+type GenerationExecutionResult = {
+  project: ParsedGenerationProject;
+  totalTokens: number;
+  steps: GenerationStep[];
+};
+
+const APP_GENERATION_CACHE_VERSION = 'aether-app-generation-cache-v1';
+const APP_GENERATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const inflightGenerationRequests = new Map<string, Promise<GenerationExecutionResult>>();
 
 /**
  * Get file type for display
@@ -378,6 +405,243 @@ async function consumeGenerationCredit(
   return normalizeQuotaStatus(quotaRpc.data);
 }
 
+function createQuotaExceededError(status: GenerationQuotaStatus): GenerationQuotaExceededError {
+  const error = new Error(quotaExceededMessage(status)) as GenerationQuotaExceededError;
+  error.code = 'GENERATION_QUOTA_EXCEEDED';
+  error.quotaStatus = status;
+  return error;
+}
+
+function isQuotaExceededError(error: unknown): error is GenerationQuotaExceededError {
+  if (!error || typeof error !== 'object') return false;
+  const row = error as Partial<GenerationQuotaExceededError>;
+  return row.code === 'GENERATION_QUOTA_EXCEEDED' && Boolean(row.quotaStatus);
+}
+
+function normalizeCachePayload(value: unknown): CachedGenerationPayload | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  if (!Array.isArray(row.files) || typeof row.previewCode !== 'string') return null;
+  const files = row.files
+    .filter((entry): entry is { name: string; content: string; type: string } => {
+      if (!entry || typeof entry !== 'object') return false;
+      const candidate = entry as Record<string, unknown>;
+      return (
+        typeof candidate.name === 'string'
+        && typeof candidate.content === 'string'
+        && typeof candidate.type === 'string'
+      );
+    })
+    .map((entry) => ({
+      name: entry.name,
+      content: entry.content,
+      type: entry.type,
+    }));
+  if (!files.length) return null;
+  return {
+    files,
+    previewCode: String(row.previewCode || ''),
+    buildPlan: String(row.buildPlan || ''),
+    buildSummary: String(row.buildSummary || ''),
+    tokenCount: Math.max(0, asNumber(row.tokenCount)),
+  };
+}
+
+function stableSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableSerialize(entry)).join(',')}]`;
+  }
+  const row = value as Record<string, unknown>;
+  const keys = Object.keys(row).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableSerialize(row[key])}`).join(',')}}`;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const encoded = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  const bytes = new Uint8Array(digest);
+  return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function buildGenerationCacheKey(args: {
+  userId: string;
+  taskType: 'app_generation' | 'seo_suggestions';
+  provider: AIProvider;
+  modelId: string;
+  prompt: string;
+  currentFiles: Array<{ name: string; content: string; type: string }>;
+  attachments: ChatAttachment[];
+}): Promise<string> {
+  const material = stableSerialize({
+    version: APP_GENERATION_CACHE_VERSION,
+    userId: args.userId,
+    taskType: args.taskType,
+    provider: args.provider,
+    modelId: args.modelId,
+    prompt: args.prompt,
+    currentFiles: args.currentFiles,
+    attachments: args.attachments.map((attachment) => ({
+      id: String(attachment.id || ''),
+      name: String(attachment.name || ''),
+      mimeType: String(attachment.mimeType || ''),
+      size: Number(attachment.size || 0),
+      url: String(attachment.url || ''),
+      kind: String(attachment.kind || ''),
+    })),
+  });
+  return sha256Hex(material);
+}
+
+async function readGenerationCache(
+  supabase: ReturnType<typeof createClient>,
+  cacheKey: string,
+  userId: string
+): Promise<CachedGenerationPayload | null> {
+  const { data, error } = await supabase
+    .from('generation_cache')
+    .select('response_payload, token_count')
+    .eq('cache_key', cacheKey)
+    .eq('user_id', userId)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
+
+  if (error || !data) return null;
+  const normalized = normalizeCachePayload(data.response_payload);
+  if (!normalized) return null;
+  if (normalized.tokenCount == null) {
+    normalized.tokenCount = Math.max(0, asNumber(data.token_count));
+  }
+  return normalized;
+}
+
+async function bumpGenerationCacheHit(
+  supabase: ReturnType<typeof createClient>,
+  cacheKey: string,
+  userId: string
+) {
+  try {
+    const hitRpc = await supabase.rpc('bump_generation_cache_hit', {
+      p_cache_key: cacheKey,
+      p_user_id: userId,
+    });
+    if (hitRpc.error) {
+      const message = String(hitRpc.error.message || '').toLowerCase();
+      if (!message.includes('bump_generation_cache_hit')) {
+        throw hitRpc.error;
+      }
+      // Fallback for environments where migration isn't applied yet.
+      const { data } = await supabase
+        .from('generation_cache')
+        .select('hit_count')
+        .eq('cache_key', cacheKey)
+        .eq('user_id', userId)
+        .maybeSingle();
+      const nextHitCount = Math.max(0, asNumber(data?.hit_count)) + 1;
+      await supabase
+        .from('generation_cache')
+        .update({
+          hit_count: nextHitCount,
+          last_hit_at: new Date().toISOString(),
+        })
+        .eq('cache_key', cacheKey)
+        .eq('user_id', userId);
+    }
+  } catch (err) {
+    console.error('Failed to update generation cache hit counter:', err);
+  }
+}
+
+async function maybePruneExpiredGenerationCache(supabase: ReturnType<typeof createClient>) {
+  // Run lightweight cache maintenance opportunistically to avoid table bloat.
+  if (Math.random() > 0.01) return;
+  try {
+    const pruneRpc = await supabase.rpc('prune_generation_cache_expired', { p_limit: 300 });
+    if (pruneRpc.error) {
+      const message = String(pruneRpc.error.message || '').toLowerCase();
+      if (!message.includes('prune_generation_cache_expired')) {
+        throw pruneRpc.error;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to prune expired generation cache rows:', err);
+  }
+}
+
+async function writeGenerationCache(
+  supabase: ReturnType<typeof createClient>,
+  cacheKey: string,
+  userId: string,
+  provider: AIProvider,
+  modelId: string,
+  payload: CachedGenerationPayload
+) {
+  const now = Date.now();
+  const expiresAt = new Date(now + APP_GENERATION_CACHE_TTL_MS).toISOString();
+  const createdAt = new Date(now).toISOString();
+  const tokenCount = Math.max(0, asNumber(payload.tokenCount));
+  try {
+    await supabase
+      .from('generation_cache')
+      .upsert(
+        {
+          cache_key: cacheKey,
+          user_id: userId,
+          provider,
+          model_id: modelId,
+          task_type: 'app_generation',
+          response_payload: {
+            files: payload.files,
+            previewCode: payload.previewCode,
+            buildPlan: payload.buildPlan || '',
+            buildSummary: payload.buildSummary || '',
+            tokenCount,
+          },
+          token_count: tokenCount,
+          hit_count: 0,
+          created_at: createdAt,
+          last_hit_at: null,
+          expires_at: expiresAt,
+          updated_at: createdAt,
+        },
+        { onConflict: 'cache_key' }
+      );
+  } catch (err) {
+    console.error('Failed to write generation cache payload:', err);
+  }
+}
+
+function buildCompletedStepsFromProject(
+  project: ParsedGenerationProject,
+  existingFileNames: Set<string>
+) {
+  const steps: GenerationStep[] = [{
+    id: 'init',
+    label: 'Analyzing requirements',
+    status: 'completed',
+  }];
+  for (const file of project.files) {
+    const action = existingFileNames.has(file.name) ? 'Updating' : 'Creating';
+    steps.push({
+      id: file.name,
+      label: `${action} ${file.name}`,
+      status: 'completed',
+      fileType: getFileType(file.name),
+      lineCount: (file.content.match(/\n/g) || []).length + 1,
+    });
+  }
+  if (project.previewCode?.trim()) {
+    steps.push({
+      id: 'preview',
+      label: 'Generating live preview',
+      status: 'completed',
+    });
+  }
+  return steps;
+}
+
 /**
  * Generate content with Gemini
  */
@@ -558,9 +822,11 @@ serve(async (req) => {
       provider = 'gemini',
       modelId = 'gemini-3-flash-preview',
       dryRun = false,
+      bypassCache = false,
       attachments = [],
       taskType = 'app_generation',
     } = await req.json() as RequestBody;
+    const shouldBypassCache = Boolean(bypassCache);
 
     if (!prompt) {
       return new Response(
@@ -717,36 +983,15 @@ serve(async (req) => {
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-
-      const quotaStatus = await consumeGenerationCredit(supabase, userId);
-      if (quotaStatus && !quotaStatus.allowed) {
-        return new Response(
-          JSON.stringify({
-            error: quotaExceededMessage(quotaStatus),
-            code: "GENERATION_QUOTA_EXCEEDED",
-            reason: quotaStatus.reason,
-            quota: {
-              planTier: quotaStatus.planTier,
-              monthlyLimit: quotaStatus.monthlyLimit,
-              monthlyUsed: quotaStatus.monthlyUsed,
-              monthlyRemaining: quotaStatus.monthlyRemaining,
-              dailyLimit: quotaStatus.dailyLimit,
-              dailyUsed: quotaStatus.dailyUsed,
-              dailyRemaining: quotaStatus.dailyRemaining,
-            },
-          }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
     }
 
     // Track existing files for create vs update
-    const existingFileNames = new Set(currentFiles?.map(f => f.name) || []);
+    const existingFileNames = new Set(currentFiles?.map((file) => file.name) || []);
 
     // Build prompt with file context
     let finalPrompt = prompt;
     if (currentFiles && currentFiles.length > 0) {
-      const fileContext = currentFiles.map(f => `FILE: ${f.name}\n${f.content}`).join('\n\n');
+      const fileContext = currentFiles.map((file) => `FILE: ${file.name}\n${file.content}`).join('\n\n');
       finalPrompt = `
       CURRENT PROJECT FILES:
       ${fileContext}
@@ -761,139 +1006,265 @@ serve(async (req) => {
       `;
     }
 
-    // Initialize progress tracking
-    const steps: GenerationStep[] = [{
-      id: 'init',
-      label: 'Analyzing requirements',
-      status: 'in-progress'
-    }];
+    const cacheKey = taskType === 'app_generation' && userId
+      ? await buildGenerationCacheKey({
+          userId,
+          taskType: 'app_generation',
+          provider,
+          modelId,
+          prompt: sanitizedPrompt,
+          currentFiles: currentFiles || [],
+          attachments: attachments || [],
+        })
+      : null;
 
-    // Update session if provided
-    if (sessionId) {
-      await updateSessionProgress(supabase, sessionId, 'generating', steps);
+    if (cacheKey && !shouldBypassCache) {
+      void maybePruneExpiredGenerationCache(supabase);
+      const cached = await readGenerationCache(supabase, cacheKey, userId!);
+      if (cached) {
+        const project: ParsedGenerationProject = {
+          files: cached.files,
+          previewCode: cached.previewCode,
+          buildPlan: cached.buildPlan || '',
+          buildSummary: cached.buildSummary || '',
+        };
+        const steps = buildCompletedStepsFromProject(project, existingFileNames);
+        if (sessionId) {
+          await updateSessionProgress(supabase, sessionId, 'completed', steps, undefined, project.buildPlan || undefined);
+        }
+        void bumpGenerationCacheHit(supabase, cacheKey, userId!);
+        return new Response(
+          JSON.stringify({
+            ...project,
+            tokenCount: Math.max(0, asNumber(cached.tokenCount)),
+            cacheHit: true,
+            deduped: false,
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
-    let fullText = '';
-    const seenFiles = new Set<string>();
-    let streamedBuildPlan = '';
-    let totalTokens = 0;
-
-    // Chunk handler for all providers
-    const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
-      fullText += chunkText;
-
-      // Track token usage
-      if (usageMetadata?.candidatesTokenCount) {
-        totalTokens = usageMetadata.candidatesTokenCount;
+    const executeGeneration = async (): Promise<GenerationExecutionResult> => {
+      if (taskType === 'app_generation' && userId) {
+        const quotaStatus = await consumeGenerationCredit(supabase, userId);
+        if (quotaStatus && !quotaStatus.allowed) {
+          throw createQuotaExceededError(quotaStatus);
+        }
       }
 
-      // Extract build_plan as soon as it's complete in the stream
-      if (!streamedBuildPlan) {
-        const buildPlanMatch = fullText.match(/<build_plan>([\s\S]*?)<\/build_plan>/);
-        if (buildPlanMatch) {
-          streamedBuildPlan = buildPlanMatch[1].trim();
+      // Initialize progress tracking
+      const steps: GenerationStep[] = [{
+        id: 'init',
+        label: 'Analyzing requirements',
+        status: 'in-progress',
+      }];
+
+      // Update session if provided
+      if (sessionId) {
+        await updateSessionProgress(supabase, sessionId, 'generating', steps);
+      }
+
+      let fullText = '';
+      const seenFiles = new Set<string>();
+      let streamedBuildPlan = '';
+      let totalTokens = 0;
+
+      // Chunk handler for all providers
+      const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
+        fullText += chunkText;
+
+        // Track token usage
+        if (usageMetadata?.candidatesTokenCount) {
+          totalTokens = usageMetadata.candidatesTokenCount;
+        }
+
+        // Extract build_plan as soon as it's complete in the stream
+        if (!streamedBuildPlan) {
+          const buildPlanMatch = fullText.match(/<build_plan>([\s\S]*?)<\/build_plan>/);
+          if (buildPlanMatch) {
+            streamedBuildPlan = buildPlanMatch[1].trim();
+            if (sessionId) {
+              await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
+            }
+          }
+        }
+
+        // Mark init as completed after first chunk
+        if (steps[0].status === 'in-progress' && fullText.length > 50) {
+          steps[0].status = 'completed';
           if (sessionId) {
             await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
           }
         }
-      }
 
-      // Mark init as completed after first chunk
-      if (steps[0].status === 'in-progress' && fullText.length > 50) {
-        steps[0].status = 'completed';
-        if (sessionId) {
-          await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
-        }
-      }
+        // Find file names in the stream
+        const fileMatches = [...fullText.matchAll(/<file name="(.*?)">/g)];
 
-      // Find file names in the stream
-      const fileMatches = [...fullText.matchAll(/<file name="(.*?)">/g)];
+        for (const match of fileMatches) {
+          const fileName = match[1];
+          if (!seenFiles.has(fileName)) {
+            seenFiles.add(fileName);
 
-      for (const match of fileMatches) {
-        const fileName = match[1];
-        if (!seenFiles.has(fileName)) {
-          seenFiles.add(fileName);
+            const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
 
-          const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
-
-          steps.push({
-            id: fileName,
-            label: `${action} ${fileName}`,
-            status: 'in-progress',
-            fileType: getFileType(fileName)
-          });
-
-          if (sessionId) {
-            await updateSessionProgress(supabase, sessionId, 'generating', steps);
-          }
-        }
-      }
-
-      // Check for file completions
-      for (const fileName of seenFiles) {
-        const fileBlockRegex = new RegExp(`<file name="${fileName}">[\\s\\S]*?<\\/file>`);
-        if (fileBlockRegex.test(fullText)) {
-          const step = steps.find(s => s.id === fileName);
-          if (step && step.status !== 'completed') {
-            step.status = 'completed';
-
-            // Count lines in completed file
-            const fileMatch = fullText.match(new RegExp(`<file name="${fileName}">([\\s\\S]*?)<\\/file>`));
-            if (fileMatch) {
-              step.lineCount = (fileMatch[1].match(/\n/g) || []).length + 1;
-            }
+            steps.push({
+              id: fileName,
+              label: `${action} ${fileName}`,
+              status: 'in-progress',
+              fileType: getFileType(fileName),
+            });
 
             if (sessionId) {
               await updateSessionProgress(supabase, sessionId, 'generating', steps);
             }
           }
         }
+
+        // Check for file completions
+        for (const fileName of seenFiles) {
+          const fileBlockRegex = new RegExp(`<file name="${fileName}">[\\s\\S]*?<\\/file>`);
+          if (fileBlockRegex.test(fullText)) {
+            const step = steps.find((entry) => entry.id === fileName);
+            if (step && step.status !== 'completed') {
+              step.status = 'completed';
+
+              // Count lines in completed file
+              const fileMatch = fullText.match(new RegExp(`<file name="${fileName}">([\\s\\S]*?)<\\/file>`));
+              if (fileMatch) {
+                step.lineCount = (fileMatch[1].match(/\n/g) || []).length + 1;
+              }
+
+              if (sessionId) {
+                await updateSessionProgress(supabase, sessionId, 'generating', steps);
+              }
+            }
+          }
+        }
+      };
+
+      // Call the appropriate AI provider
+      switch (provider) {
+        case 'gemini':
+          {
+            const inlineParts = await toGeminiInlineDataParts(attachments);
+            const contents = inlineParts.length
+              ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
+              : finalPrompt;
+            await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk);
+          }
+          break;
+        case 'anthropic':
+          await generateWithClaude(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
+          break;
+        case 'openai':
+          await generateWithOpenAI(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
+          break;
       }
+
+      // Parse the final response
+      const project = parseXmlResponse(fullText);
+
+      // Add preview step
+      if (project.previewCode) {
+        steps.push({
+          id: 'preview',
+          label: 'Generating live preview',
+          status: 'completed',
+        });
+      }
+
+      // Mark session as completed
+      if (sessionId) {
+        await updateSessionProgress(supabase, sessionId, 'completed', steps, undefined, project.buildPlan || undefined);
+      }
+
+      return {
+        project,
+        totalTokens,
+        steps,
+      };
     };
 
-    // Call the appropriate AI provider
-    switch (provider) {
-      case 'gemini':
-        {
-          const inlineParts = await toGeminiInlineDataParts(attachments);
-          const contents = inlineParts.length
-            ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
-            : finalPrompt;
-          await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk);
-        }
-        break;
-      case 'anthropic':
-        await generateWithClaude(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-        break;
-      case 'openai':
-        await generateWithOpenAI(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-        break;
+    if (cacheKey && !shouldBypassCache && inflightGenerationRequests.has(cacheKey)) {
+      if (sessionId) {
+        await updateSessionProgress(
+          supabase,
+          sessionId,
+          'generating',
+          [{ id: 'dedupe', label: 'Reusing in-flight generation request', status: 'in-progress' }]
+        );
+      }
+      const shared = await inflightGenerationRequests.get(cacheKey)!;
+      if (sessionId) {
+        await updateSessionProgress(supabase, sessionId, 'completed', shared.steps, undefined, shared.project.buildPlan || undefined);
+      }
+      return new Response(
+        JSON.stringify({
+          ...shared.project,
+          tokenCount: shared.totalTokens,
+          cacheHit: false,
+          deduped: true,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
-    // Parse the final response
-    const project = parseXmlResponse(fullText);
+    const generationPromise = executeGeneration();
+    if (cacheKey && !shouldBypassCache) {
+      inflightGenerationRequests.set(
+        cacheKey,
+        generationPromise.finally(() => {
+          inflightGenerationRequests.delete(cacheKey);
+        })
+      );
+    }
 
-    // Add preview step
-    if (project.previewCode) {
-      steps.push({
-        id: 'preview',
-        label: 'Generating live preview',
-        status: 'completed'
+    const result = await generationPromise;
+
+    if (cacheKey) {
+      await writeGenerationCache(supabase, cacheKey, userId!, provider, modelId, {
+        files: result.project.files,
+        previewCode: result.project.previewCode,
+        buildPlan: result.project.buildPlan || '',
+        buildSummary: result.project.buildSummary || '',
+        tokenCount: result.totalTokens,
       });
     }
 
-    // Mark session as completed
-    if (sessionId) {
-      await updateSessionProgress(supabase, sessionId, 'completed', steps);
-    }
-
     return new Response(
-      JSON.stringify({ ...project, tokenCount: totalTokens }),
+      JSON.stringify({
+        ...result.project,
+        tokenCount: result.totalTokens,
+        cacheHit: false,
+        deduped: false,
+      }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
 
   } catch (error: unknown) {
     console.error("Error:", error);
+    if (isQuotaExceededError(error)) {
+      const quotaStatus = error.quotaStatus;
+      return new Response(
+        JSON.stringify({
+          error: quotaExceededMessage(quotaStatus),
+          code: "GENERATION_QUOTA_EXCEEDED",
+          reason: quotaStatus.reason,
+          quota: {
+            planTier: quotaStatus.planTier,
+            monthlyLimit: quotaStatus.monthlyLimit,
+            monthlyUsed: quotaStatus.monthlyUsed,
+            monthlyRemaining: quotaStatus.monthlyRemaining,
+            dailyLimit: quotaStatus.dailyLimit,
+            dailyUsed: quotaStatus.dailyUsed,
+            dailyRemaining: quotaStatus.dailyRemaining,
+          },
+        }),
+        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const errorMessage = error instanceof Error ? error.message : "Unknown error";
 
     // Check for common API errors
@@ -918,8 +1289,8 @@ serve(async (req) => {
   }
 });
 
-function parseXmlResponse(text: string) {
-  const project = {
+function parseXmlResponse(text: string): ParsedGenerationProject {
+  const project: ParsedGenerationProject = {
     files: [] as Array<{ name: string; content: string; type: string }>,
     previewCode: '',
     buildPlan: '',

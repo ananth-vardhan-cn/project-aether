@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type ProjectPage = {
@@ -73,22 +73,32 @@ export function useProjectPages(projectId: string | null): UseProjectPagesResult
     const [pages, setPages] = useState<ProjectPage[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const refreshRequestIdRef = useRef(0);
 
     const refreshPages = useCallback(async () => {
+        const requestId = refreshRequestIdRef.current + 1;
+        refreshRequestIdRef.current = requestId;
+
         if (!projectId) {
-            setPages([]);
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setPages([]);
+                setLoading(false);
+            }
             return;
         }
         if (!isSupabaseConfigured) {
-            setPages([]);
-            setLoading(false);
-            setError(null);
+            if (requestId === refreshRequestIdRef.current) {
+                setPages([]);
+                setLoading(false);
+                setError(null);
+            }
             return;
         }
 
-        setLoading(true);
-        setError(null);
+        if (requestId === refreshRequestIdRef.current) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const { data, error: fetchError } = await supabase
                 .from('project_pages')
@@ -101,12 +111,18 @@ export function useProjectPages(projectId: string | null): UseProjectPagesResult
             if (fetchError) throw fetchError;
 
             const rows = (data || []) as Array<Record<string, unknown>>;
-            setPages(rows.map(rowToProjectPage));
+            if (requestId === refreshRequestIdRef.current) {
+                setPages(rows.map(rowToProjectPage));
+            }
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to load project pages.';
-            setError(message);
+            if (requestId === refreshRequestIdRef.current) {
+                setError(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setLoading(false);
+            }
         }
     }, [projectId]);
 

@@ -11,52 +11,68 @@ import {
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { isAdminEmailServer } from "@/lib/admin-access";
 import { getUserEntitlements } from "@/lib/pro-access";
+import { startApiPerf } from "@/lib/server-perf";
+import { loadWithServerQueryCache } from "@/lib/server-query-cache";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+const MARKETPLACE_LIST_CACHE_TTL_MS = 5_000;
 
 export async function GET(request: Request) {
+  const perf = startApiPerf("api.marketplace.get", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   const url = new URL(request.url);
   const intent = String(url.searchParams.get("intent") || "").trim().toLowerCase();
+  perf.setMeta("intent", intent || "listing");
 
   if (intent === "slug-check") {
     try {
-      await requireSupabaseUser(request);
+      await perf.measure("auth", () => requireSupabaseUser(request));
       const slug = url.searchParams.get("slug") ?? "";
       const projectId = url.searchParams.get("projectId") ?? "";
-      const result = await isPublishSlugAvailable({ slug, excludeProjectId: projectId || null });
-      return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+      const result = await perf.measure("slug_check", () =>
+        isPublishSlugAvailable({ slug, excludeProjectId: projectId || null })
+      );
+      return done(NextResponse.json(result, { headers: { "Cache-Control": "no-store" } }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unable to check URL.";
-      const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-      return NextResponse.json({ error: message }, { status });
+      const unauthorized = message.toLowerCase().includes("unauthorized");
+      return done(NextResponse.json(
+        { error: unauthorized ? "Unauthorized." : "Unable to check URL." },
+        { status: unauthorized ? 401 : 400 }
+      ));
     }
   }
 
   if (intent === "studio-settings") {
     try {
-      const user = await requireSupabaseUser(request);
+      const user = await perf.measure("auth", () => requireSupabaseUser(request));
       const projectId = String(url.searchParams.get("projectId") || "").trim();
       const defaultTitle = String(url.searchParams.get("defaultTitle") || "").trim();
       const defaultPageSlug = String(url.searchParams.get("defaultPageSlug") || "").trim();
       if (!projectId) {
-        return NextResponse.json({ error: "Project id is required." }, { status: 400 });
+        return done(NextResponse.json({ error: "Project id is required." }, { status: 400 }));
       }
 
-      const entitlements = await getUserEntitlements(user.id);
-      const settings = await getStudioPublishState({
-        userId: user.id,
-        projectId,
-        defaultTitle,
-        defaultPageSlug,
-        canUsePrivate: entitlements.isPro,
-      });
-      return NextResponse.json({ settings }, { headers: { "Cache-Control": "no-store" } });
+      const entitlements = await perf.measure("entitlements", () => getUserEntitlements(user.id));
+      const settings = await perf.measure("studio_settings", () =>
+        getStudioPublishState({
+          userId: user.id,
+          projectId,
+          defaultTitle,
+          defaultPageSlug,
+          canUsePrivate: entitlements.isPro,
+        })
+      );
+      return done(NextResponse.json({ settings }, { headers: { "Cache-Control": "no-store" } }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unable to load publish settings.";
-      const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-      return NextResponse.json({ error: message }, { status });
+      const unauthorized = message.toLowerCase().includes("unauthorized");
+      return done(NextResponse.json(
+        { error: unauthorized ? "Unauthorized." : "Unable to load publish settings." },
+        { status: unauthorized ? 401 : 400 }
+      ));
     }
   }
 
@@ -66,19 +82,40 @@ export async function GET(request: Request) {
   const page = parsePositiveInt(url.searchParams.get("page"), 1);
   const limit = parsePositiveInt(url.searchParams.get("limit"), 24);
 
-  const { items, hasMore } = await listMarketplaceTemplates({ q, page, limit, sort, time });
-  return NextResponse.json(
-    { items, page, limit: Math.min(Math.max(limit, 1), 100), hasMore },
-    { headers: { "Cache-Control": "no-store" } }
+  const normalizedLimit = Math.min(Math.max(limit, 1), 100);
+  const cacheKey = [
+    "marketplace:list:v1",
+    `q=${encodeURIComponent(q.trim().toLowerCase())}`,
+    `sort=${sort}`,
+    `time=${time}`,
+    `page=${page}`,
+    `limit=${normalizedLimit}`,
+  ].join("|");
+  const listResult = await perf.measure("list_templates", () =>
+    loadWithServerQueryCache({
+      key: cacheKey,
+      ttlMs: MARKETPLACE_LIST_CACHE_TTL_MS,
+      loader: () => listMarketplaceTemplates({ q, page, limit: normalizedLimit, sort, time }),
+    })
   );
+  perf.setMeta("listCacheHit", listResult.cacheHit);
+  perf.setMeta("listDeduped", listResult.deduped);
+  const { items, hasMore } = listResult.value;
+  return done(NextResponse.json(
+    { items, page, limit: normalizedLimit, hasMore },
+    { headers: { "Cache-Control": "no-store" } }
+  ));
 }
 
 export async function POST(request: Request) {
+  const perf = startApiPerf("api.marketplace.post", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   try {
-    const user = await requireSupabaseUser(request);
-    const entitlements = await getUserEntitlements(user.id);
-    const formData = await request.formData();
+    const user = await perf.measure("auth", () => requireSupabaseUser(request));
+    const entitlements = await perf.measure("entitlements", () => getUserEntitlements(user.id));
+    const formData = await perf.measure("read_form_data", () => request.formData());
     const publishSource = String(formData.get("publish_source") || "").trim().toLowerCase();
+    perf.setMeta("publishSource", publishSource || "upload");
 
     if (publishSource === "studio") {
       const file = formData.get("file");
@@ -96,16 +133,16 @@ export async function POST(request: Request) {
       const faviconPageSlug = String(formData.get("seo_favicon_page_slug") || "").trim();
 
       if (!file || typeof file === "string") {
-        return NextResponse.json({ error: "Missing file." }, { status: 400 });
+        return done(NextResponse.json({ error: "Missing file." }, { status: 400 }));
       }
       if (!projectId) {
-        return NextResponse.json({ error: "Project id is required." }, { status: 400 });
+        return done(NextResponse.json({ error: "Project id is required." }, { status: 400 }));
       }
       if (!title) {
-        return NextResponse.json({ error: "Title is required." }, { status: 400 });
+        return done(NextResponse.json({ error: "Title is required." }, { status: 400 }));
       }
       if (!publishSlug) {
-        return NextResponse.json({ error: "URL slug is required." }, { status: 400 });
+        return done(NextResponse.json({ error: "URL slug is required." }, { status: 400 }));
       }
 
       let seoByPage: Record<string, StudioPublishSeoEntry> = {};
@@ -115,41 +152,43 @@ export async function POST(request: Request) {
           seoByPage = parsed as Record<string, StudioPublishSeoEntry>;
         }
       } catch {
-        return NextResponse.json({ error: "Invalid SEO payload." }, { status: 400 });
+        return done(NextResponse.json({ error: "Invalid SEO payload." }, { status: 400 }));
       }
 
       const isPrivate = entitlements.isPro ? isPrivateRaw : false;
       const shareSourceCode = entitlements.isPro ? shareSourceCodeRaw : true;
 
-      const item = await publishStudioTemplateFromProject({
-        userId: user.id,
-        projectId,
-        file,
-        cover: cover instanceof File ? cover : null,
-        title,
-        author: author || user.email?.split("@")[0] || "You",
-        publishSlug,
-        pageSlug,
-        seoByPage,
-        richDescription: "",
-        priceCents: null,
-        purchaseUrl: null,
-        isPrivate,
-        includeWatermark,
-        shareSourceCode,
-        canUsePrivate: entitlements.isPro,
-        faviconFile: favicon instanceof File ? favicon : null,
-        faviconPageSlug: faviconPageSlug || null,
-      });
+      const item = await perf.measure("publish_studio_template", () =>
+        publishStudioTemplateFromProject({
+          userId: user.id,
+          projectId,
+          file,
+          cover: cover instanceof File ? cover : null,
+          title,
+          author: author || user.email?.split("@")[0] || "You",
+          publishSlug,
+          pageSlug,
+          seoByPage,
+          richDescription: "",
+          priceCents: null,
+          purchaseUrl: null,
+          isPrivate,
+          includeWatermark,
+          shareSourceCode,
+          canUsePrivate: entitlements.isPro,
+          faviconFile: favicon instanceof File ? favicon : null,
+          faviconPageSlug: faviconPageSlug || null,
+        })
+      );
 
-      return NextResponse.json({ item }, { status: 201 });
+      return done(NextResponse.json({ item }, { status: 201 }));
     }
 
     if (!isAdminEmailServer(user.email)) {
-      return NextResponse.json(
+      return done(NextResponse.json(
         { error: "Only admin accounts can upload templates right now." },
         { status: 403 }
-      );
+      ));
     }
 
     const file = formData.get("file");
@@ -160,26 +199,31 @@ export async function POST(request: Request) {
     const author = formData.get("author")?.toString().trim() ?? "";
 
     if (!file || typeof file === "string") {
-      return NextResponse.json({ error: "Missing file." }, { status: 400 });
+      return done(NextResponse.json({ error: "Missing file." }, { status: 400 }));
     }
     if (!cover || typeof cover === "string") {
-      return NextResponse.json({ error: "Cover image is required." }, { status: 400 });
+      return done(NextResponse.json({ error: "Cover image is required." }, { status: 400 }));
     }
 
-    const item = await createMarketplaceTemplateFromUpload({
-      userId: user.id,
-      file,
-      cover,
-      screenshots: screenshots.filter((value): value is File => value instanceof File),
-      nameInput,
-      description,
-      author,
-    });
+    const item = await perf.measure("create_marketplace_template_upload", () =>
+      createMarketplaceTemplateFromUpload({
+        userId: user.id,
+        file,
+        cover,
+        screenshots: screenshots.filter((value): value is File => value instanceof File),
+        nameInput,
+        description,
+        author,
+      })
+    );
 
-    return NextResponse.json({ item }, { status: 201 });
+    return done(NextResponse.json({ item }, { status: 201 }));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Upload failed.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    return done(NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Upload failed." },
+      { status: unauthorized ? 401 : 400 }
+    ));
   }
 }

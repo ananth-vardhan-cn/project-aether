@@ -6,6 +6,10 @@ export const runtime = "nodejs";
 
 const AVATAR_BUCKET = "aether-assets";
 const MAX_AVATAR_BYTES = 8 * 1024 * 1024;
+const MAX_FULL_NAME_CHARS = 120;
+const MAX_BIO_CHARS = 500;
+const MAX_WEBSITE_CHARS = 240;
+const MAX_LOCATION_CHARS = 120;
 
 function sanitizeExt(fileName: string, fallback = "png") {
   const lastDot = fileName.lastIndexOf(".");
@@ -19,6 +23,22 @@ function asOptionalString(value: unknown) {
   return next || null;
 }
 
+function normalizeWebsite(value: string | null) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch {
+    throw new Error("Website URL is invalid.");
+  }
+  if (!/^https?:$/i.test(parsed.protocol)) {
+    throw new Error("Website URL must use http or https.");
+  }
+  return parsed.toString();
+}
+
 export async function PATCH(request: Request) {
   try {
     const user = await requireSupabaseUser(request);
@@ -28,19 +48,35 @@ export async function PATCH(request: Request) {
     const updates: Record<string, unknown> = {};
     const fullNameRaw = formData.get("full_name");
     if (typeof fullNameRaw === "string") {
-      updates.full_name = asOptionalString(fullNameRaw);
+      const normalized = asOptionalString(fullNameRaw);
+      if (normalized && normalized.length > MAX_FULL_NAME_CHARS) {
+        return NextResponse.json({ error: `Full name is too long (max ${MAX_FULL_NAME_CHARS} characters).` }, { status: 400 });
+      }
+      updates.full_name = normalized;
     }
     const bioRaw = formData.get("bio");
     if (typeof bioRaw === "string") {
-      updates.bio = asOptionalString(bioRaw);
+      const normalized = asOptionalString(bioRaw);
+      if (normalized && normalized.length > MAX_BIO_CHARS) {
+        return NextResponse.json({ error: `Bio is too long (max ${MAX_BIO_CHARS} characters).` }, { status: 400 });
+      }
+      updates.bio = normalized;
     }
     const websiteRaw = formData.get("website");
     if (typeof websiteRaw === "string") {
-      updates.website = asOptionalString(websiteRaw);
+      const normalized = asOptionalString(websiteRaw);
+      if (normalized && normalized.length > MAX_WEBSITE_CHARS) {
+        return NextResponse.json({ error: `Website is too long (max ${MAX_WEBSITE_CHARS} characters).` }, { status: 400 });
+      }
+      updates.website = normalizeWebsite(normalized);
     }
     const locationRaw = formData.get("location");
     if (typeof locationRaw === "string") {
-      updates.location = asOptionalString(locationRaw);
+      const normalized = asOptionalString(locationRaw);
+      if (normalized && normalized.length > MAX_LOCATION_CHARS) {
+        return NextResponse.json({ error: `Location is too long (max ${MAX_LOCATION_CHARS} characters).` }, { status: 400 });
+      }
+      updates.location = normalized;
     }
 
     const avatar = formData.get("avatar");
@@ -104,7 +140,10 @@ export async function PATCH(request: Request) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to update profile.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    return NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Failed to update profile." },
+      { status: unauthorized ? 401 : 400 }
+    );
   }
 }

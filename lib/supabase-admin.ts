@@ -25,9 +25,7 @@ export function getSupabaseAdminClient(): SupabaseAdmin {
   const url = getSupabaseUrl();
   const key = getSupabaseServiceRoleKey();
   if (!url || !key) {
-    throw new Error(
-      'Supabase admin client is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the server.'
-    );
+    throw new Error('Server is not configured.');
   }
 
   return createClient<SupabaseDatabase>(url, key, {
@@ -40,13 +38,13 @@ export async function requireSupabaseUser(request: Request): Promise<User> {
   const match = header.match(/^Bearer\s+(.+)$/i);
   const token = match?.[1]?.trim();
   if (!token) {
-    throw new Error('Unauthorized: missing Bearer token.');
+    throw new Error('Unauthorized.');
   }
 
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) {
-    throw new Error('Unauthorized: invalid session.');
+    throw new Error('Unauthorized.');
   }
   return data.user;
 }

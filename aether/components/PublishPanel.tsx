@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from './ui/Icons';
 import type { File as ProjectFile } from '../types';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 import { inlineProjectAssetsForSrcDoc } from '../lib/previewPipeline';
 
 /* eslint-disable @next/next/no-img-element */
@@ -50,19 +51,8 @@ const PUBLISH_INLINE_CONFIG = {
 
 async function getFreshAccessToken() {
     if (!isSupabaseConfigured) return null;
-
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return null;
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    const expiresAt = typeof session.expires_at === 'number' ? session.expires_at : null;
-    if (expiresAt && expiresAt < nowSec + 30) {
-        const refreshed = await supabase.auth.refreshSession().catch(() => null);
-        const token = refreshed?.data?.session?.access_token;
-        if (token) return token;
-    }
-
-    return session.access_token;
+    const { accessToken } = await getClientAuthSession();
+    return accessToken;
 }
 
 function slugify(value: string) {

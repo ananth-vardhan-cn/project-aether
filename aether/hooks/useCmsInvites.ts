@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type CmsInviteRole = 'editor' | 'viewer';
@@ -42,26 +42,38 @@ const rowToInvite = (row: Record<string, unknown>): CmsInvite => ({
     updatedAt: String(row.updated_at || ''),
 });
 
-export function useCmsInvites(projectId: string | null): UseCmsInvitesResult {
+export function useCmsInvites(projectId: string | null, enabled = true): UseCmsInvitesResult {
     const [invites, setInvites] = useState<CmsInvite[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const refreshRequestIdRef = useRef(0);
 
     const refreshInvites = useCallback(async () => {
+        if (!enabled) return;
+
+        const requestId = refreshRequestIdRef.current + 1;
+        refreshRequestIdRef.current = requestId;
+
         if (!projectId) {
-            setInvites([]);
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setInvites([]);
+                setLoading(false);
+            }
             return;
         }
         if (!isSupabaseConfigured) {
-            setInvites([]);
-            setLoading(false);
-            setError(null);
+            if (requestId === refreshRequestIdRef.current) {
+                setInvites([]);
+                setLoading(false);
+                setError(null);
+            }
             return;
         }
 
-        setLoading(true);
-        setError(null);
+        if (requestId === refreshRequestIdRef.current) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const { data, error: fetchError } = await supabase
                 .from('cms_invites')
@@ -71,14 +83,20 @@ export function useCmsInvites(projectId: string | null): UseCmsInvitesResult {
             if (fetchError) throw fetchError;
 
             const rows = (data || []) as Array<Record<string, unknown>>;
-            setInvites(rows.map(rowToInvite));
+            if (requestId === refreshRequestIdRef.current) {
+                setInvites(rows.map(rowToInvite));
+            }
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to load CMS invites.';
-            setError(message);
+            if (requestId === refreshRequestIdRef.current) {
+                setError(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setLoading(false);
+            }
         }
-    }, [projectId]);
+    }, [enabled, projectId]);
 
     useEffect(() => {
         refreshInvites();

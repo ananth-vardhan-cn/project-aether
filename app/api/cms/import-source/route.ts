@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type ImportSource = "google_sheets" | "notion_document";
+
+const MAX_IMPORT_URL_CHARS = 2_000;
+const MAX_IMPORT_RESPONSE_BYTES = 2 * 1024 * 1024;
+const IMPORT_FETCH_TIMEOUT_MS = 15_000;
+const IMPORT_RATE_LIMIT = {
+  limit: 30,
+  windowMs: 60_000,
+} as const;
 
 function decodeHtmlEntities(input: string) {
   return String(input || "")
@@ -85,6 +94,19 @@ function isAllowedNotionHost(hostname: string) {
   return /(^|\.)notion\.so$/i.test(hostname) || /(^|\.)notion\.site$/i.test(hostname);
 }
 
+function isAllowedGoogleFetchHost(hostname: string) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "docs.google.com" || host.endsWith(".googleusercontent.com");
+}
+
+async function readTextResponseWithLimit(response: Response, maxBytes: number) {
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.byteLength > maxBytes) {
+    throw new Error(`Imported file is too large. Max ${Math.round(maxBytes / 1024 / 1024)}MB.`);
+  }
+  return buffer.toString("utf-8");
+}
+
 async function fetchGoogleSheetsData(rawUrl: string) {
   const url = new URL(rawUrl);
   const fetchUrl = buildGoogleCsvExportUrl(url);
@@ -92,13 +114,25 @@ async function fetchGoogleSheetsData(rawUrl: string) {
     method: "GET",
     cache: "no-store",
     headers: { Accept: "text/csv,text/plain,*/*" },
+    signal: AbortSignal.timeout(IMPORT_FETCH_TIMEOUT_MS),
   });
+
+  const resolvedHost = (() => {
+    try {
+      return new URL(response.url).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  if (!isAllowedGoogleFetchHost(resolvedHost)) {
+    throw new Error("Google Sheets import resolved to an unsupported host.");
+  }
 
   if (!response.ok) {
     throw new Error(`Google Sheets fetch failed (${response.status}).`);
   }
 
-  const data = (await response.text()).trim();
+  const data = (await readTextResponseWithLimit(response, MAX_IMPORT_RESPONSE_BYTES)).trim();
   if (!data) throw new Error("Google Sheets returned empty content.");
   return { data, resolvedUrl: fetchUrl, format: "csv" as const };
 }
@@ -113,13 +147,24 @@ async function fetchNotionData(rawUrl: string) {
     method: "GET",
     cache: "no-store",
     headers: { Accept: "text/csv,text/plain,text/html,*/*" },
+    signal: AbortSignal.timeout(IMPORT_FETCH_TIMEOUT_MS),
   });
+  const resolvedHost = (() => {
+    try {
+      return new URL(response.url).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  if (!isAllowedNotionHost(resolvedHost)) {
+    throw new Error("Notion import resolved to an unsupported host.");
+  }
   if (!response.ok) {
     throw new Error(`Notion fetch failed (${response.status}).`);
   }
 
   const contentType = String(response.headers.get("content-type") || "").toLowerCase();
-  const rawText = await response.text();
+  const rawText = await readTextResponseWithLimit(response, MAX_IMPORT_RESPONSE_BYTES);
   const text = rawText.trim();
   if (!text) throw new Error("Notion link returned empty content.");
 
@@ -140,13 +185,32 @@ async function fetchNotionData(rawUrl: string) {
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit({
+      key: `api:cms:import-source:${clientIp}`,
+      limit: IMPORT_RATE_LIMIT.limit,
+      windowMs: IMPORT_RATE_LIMIT.windowMs,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many import requests. Please wait and try again." },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
     const body = (await request.json().catch(() => null)) as null | {
       source?: ImportSource;
       link?: string;
     };
 
     const source = (body?.source || "").trim() as ImportSource;
-    const link = String(body?.link || "").trim();
+    const link = String(body?.link || "").trim().slice(0, MAX_IMPORT_URL_CHARS);
 
     if (!link) {
       return NextResponse.json({ error: "Import link is required." }, { status: 400 });

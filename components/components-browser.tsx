@@ -3,10 +3,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Monitor, Smartphone, Sparkles, Tablet, Upload, X } from "lucide-react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
+import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ type ComponentsBrowserProps = {
 };
 
 const PAGE_SIZE = 30;
+const COMPONENTS_QUERY_CACHE_PREFIX = "components:list:";
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
@@ -70,15 +72,35 @@ export function ComponentsBrowser({
     else setIsLoading(true);
 
     try {
-      const res = await fetch(`/api/components?${params.toString()}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const body = (await res.json().catch(() => null)) as null | {
+      const queryString = params.toString();
+      const body = await loadWithClientQueryCache<{
+        ok: boolean;
         items?: ComponentSummary[];
         hasMore?: boolean;
-      };
-      const nextItems = body?.items || [];
+      }>({
+        key: `${COMPONENTS_QUERY_CACHE_PREFIX}${queryString}`,
+        ttlMs: append ? 12_000 : 20_000,
+        shouldCacheValue: (value) => value.ok,
+        loader: async () => {
+          const res = await fetch(`/api/components?${queryString}`, { cache: "no-store" });
+          if (!res.ok) {
+            return { ok: false };
+          }
+          const payload = (await res.json().catch(() => null)) as null | {
+            items?: ComponentSummary[];
+            hasMore?: boolean;
+          };
+          return {
+            ok: true,
+            items: payload?.items || [],
+            hasMore: Boolean(payload?.hasMore),
+          };
+        },
+      });
+      if (!body.ok) return;
+      const nextItems = body.items || [];
       setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
-      setHasMore(Boolean(body?.hasMore));
+      setHasMore(Boolean(body.hasMore));
       setPage(nextPage);
     } finally {
       if (append) setIsLoadingMore(false);
@@ -219,6 +241,7 @@ export function ComponentsBrowser({
       setPublishRemixUrl("");
       setPublishThumbnail(null);
       setPublishing(false);
+      invalidateClientQueryCacheByPrefix(COMPONENTS_QUERY_CACHE_PREFIX);
       await fetchPage(1, false);
     } catch (err: unknown) {
       setPublishError(err instanceof Error ? err.message : "Publish failed.");
@@ -585,7 +608,7 @@ export function ComponentsBrowser({
   );
 }
 
-function PreviewCanvas({
+const PreviewCanvas = memo(function PreviewCanvas({
   code,
   doc,
   viewport,
@@ -625,9 +648,11 @@ function PreviewCanvas({
       )}
     </div>
   );
-}
+});
 
-function ComponentCard({
+PreviewCanvas.displayName = "PreviewCanvas";
+
+const ComponentCard = memo(function ComponentCard({
   entry,
   useFramerStyleCards,
   useAccentFrame,
@@ -853,4 +878,6 @@ function ComponentCard({
       </div>
     </Link>
   );
-}
+});
+
+ComponentCard.displayName = "ComponentCard";

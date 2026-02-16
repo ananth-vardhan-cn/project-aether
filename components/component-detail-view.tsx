@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -287,9 +288,9 @@ export function ComponentDetailView({
                         : "Copy"}
                   </button>
                 </div>
-                <pre className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-white/80">
-                  {code}
-                </pre>
+                <div className="mt-3 h-[440px]">
+                  <CodeBlock code={code} language="html" wrapLongLines />
+                </div>
               </div>
             </div>
           </div>

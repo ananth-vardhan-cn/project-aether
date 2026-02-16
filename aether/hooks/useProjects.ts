@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { isSupabaseConfigured, supabase, ProjectRow } from '../lib/supabase';
 import { insertDefaultHomePage } from '../lib/projectPagesSync';
 import { Project, File, Message } from '../types';
@@ -45,23 +45,33 @@ export function useProjects(userId: string | undefined, userEmail?: string | nul
     const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const refreshRequestIdRef = useRef(0);
 
     // Fetch all projects for the user
     const refreshProjects = useCallback(async () => {
+        const requestId = refreshRequestIdRef.current + 1;
+        refreshRequestIdRef.current = requestId;
+
         if (!userId) {
-            setProjects([]);
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setProjects([]);
+                setLoading(false);
+            }
             return;
         }
         if (!isSupabaseConfigured) {
-            setProjects([]);
-            setLoading(false);
-            setError('Supabase is not configured.');
+            if (requestId === refreshRequestIdRef.current) {
+                setProjects([]);
+                setLoading(false);
+                setError('Supabase is not configured.');
+            }
             return;
         }
 
-        setLoading(true);
-        setError(null);
+        if (requestId === refreshRequestIdRef.current) {
+            setLoading(true);
+            setError(null);
+        }
 
         try {
             let invitedProjectIds: string[] = [];
@@ -96,13 +106,19 @@ export function useProjects(userId: string | undefined, userEmail?: string | nul
 
             if (fetchError) throw fetchError;
 
-            setProjects((data || []).map(rowToProject));
+            if (requestId === refreshRequestIdRef.current) {
+                setProjects((data || []).map(rowToProject));
+            }
         } catch (err: unknown) {
             console.error('Error fetching projects:', err);
             const message = err instanceof Error ? err.message : 'Failed to load projects.';
-            setError(message);
+            if (requestId === refreshRequestIdRef.current) {
+                setError(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setLoading(false);
+            }
         }
     }, [userEmail, userId]);
 

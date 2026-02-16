@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from './ui/Icons';
 import { supabase } from '../lib/supabase';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 import { imageAssets } from '@/lib/images-data';
 
 type ImageSource = 'aether' | 'unsplash' | 'mine';
@@ -226,8 +227,8 @@ export function BackgroundImageModal({
             setLibraryMine([]);
             return;
           }
-          const { data: session } = await supabase.auth.getSession();
-          const userId = session.session?.user?.id || "";
+          const authSession = await getClientAuthSession();
+          const userId = authSession.userId || "";
           if (!userId) {
             setLibraryMine([]);
             return;

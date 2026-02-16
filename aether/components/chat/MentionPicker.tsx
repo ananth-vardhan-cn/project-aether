@@ -8,14 +8,41 @@ import { imageAssets, type ImageAsset } from '@/lib/images-data';
 import type { ComponentDetail, ComponentSummary } from '@/lib/components-types';
 import type { MarketplaceTemplate, TemplateManifest } from '@/lib/marketplace-types';
 import { generateSnippets, type CodeSnippet } from '../../lib/snippets';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { getClientAuthSession } from '../../lib/clientAuthSession';
 import { getPromptLimits } from '../../lib/sanitize';
+import { CodeBlock, type CodeBlockLanguage } from '@/components/ui/code-block';
 
 export type MentionSource = 'components' | 'templates' | 'assets' | 'snippets' | 'chats';
 
 const MAX_RESULTS = 120;
 // Keep inserted reference payloads bounded by the overall context limit.
 const MAX_REFERENCE_CHARS = getPromptLimits().maxContextLength;
+const MENTION_CACHE_TTL_MS = 2 * 60 * 1000;
+
+type TimedCacheEntry<T> = {
+    value: T;
+    expiresAt: number;
+};
+
+let componentsCache: TimedCacheEntry<ComponentSummary[]> | null = null;
+let templatesCache: TimedCacheEntry<MarketplaceTemplate[]> | null = null;
+const componentDetailCache = new Map<string, TimedCacheEntry<ComponentDetail>>();
+const templateManifestCache = new Map<string, TimedCacheEntry<TemplateManifest>>();
+const templateEntryCache = new Map<string, TimedCacheEntry<{ path: string; content: string }>>();
+
+function getCachedValue<T>(entry: TimedCacheEntry<T> | null | undefined): T | null {
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) return null;
+    return entry.value;
+}
+
+function putCachedValue<T>(value: T): TimedCacheEntry<T> {
+    return {
+        value,
+        expiresAt: Date.now() + MENTION_CACHE_TTL_MS,
+    };
+}
 
 export type MentionDraftAttachment = {
     name: string;
@@ -153,6 +180,16 @@ function formatBytes(bytes: unknown) {
     return `${scaled.toFixed(scaled >= 10 || idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
+function toCodeLanguage(type?: string): CodeBlockLanguage {
+    if (type === 'html') return 'html';
+    if (type === 'css') return 'css';
+    if (type === 'javascript') return 'javascript';
+    if (type === 'typescript') return 'typescript';
+    if (type === 'json') return 'json';
+    if (type === 'js') return 'javascript';
+    return 'text';
+}
+
 function truncateForPrompt(text: string, maxChars: number) {
     const raw = String(text || '');
     if (raw.length <= maxChars) return raw;
@@ -278,23 +315,63 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
 
         const controller = new AbortController();
         const run = async () => {
-            setCodeLoading(true);
+            let servedFromCache = false;
+            let cachedTemplateManifest: TemplateManifest | null = null;
+            if (source === 'components') {
+                const cachedDetail = getCachedValue(componentDetailCache.get(selectedId));
+                if (cachedDetail) {
+                    setComponentDetail(cachedDetail);
+                    servedFromCache = true;
+                }
+            }
+            if (source === 'templates') {
+                cachedTemplateManifest = getCachedValue(templateManifestCache.get(selectedId));
+                if (cachedTemplateManifest) {
+                    setTemplateManifest(cachedTemplateManifest);
+                    if (cachedTemplateManifest.entryPath) {
+                        const cachedEntry = getCachedValue(templateEntryCache.get(selectedId));
+                        if (cachedEntry && cachedEntry.path === cachedTemplateManifest.entryPath) {
+                            setTemplateEntry(cachedEntry);
+                            servedFromCache = true;
+                        } else {
+                            setTemplateEntry(null);
+                            servedFromCache = false;
+                        }
+                    } else {
+                        setTemplateEntry(null);
+                        servedFromCache = true;
+                    }
+                }
+            }
+
+            setCodeLoading(!servedFromCache);
             setError(null);
             try {
                 if (source === 'components') {
+                    if (servedFromCache) return;
                     const data = await fetchJson<{ item: ComponentDetail }>(`/api/components/${encodeURIComponent(selectedId)}`, controller.signal);
-                    setComponentDetail(data.item || null);
+                    const item = data.item || null;
+                    setComponentDetail(item);
+                    if (item) {
+                        componentDetailCache.set(selectedId, putCachedValue(item));
+                    }
                 }
 
                 if (source === 'templates') {
-                    const manifest = await fetchJson<TemplateManifest>(`/api/marketplace/${encodeURIComponent(selectedId)}/manifest`, controller.signal);
+                    if (servedFromCache) return;
+                    const manifest = cachedTemplateManifest ?? await fetchJson<TemplateManifest>(`/api/marketplace/${encodeURIComponent(selectedId)}/manifest`, controller.signal);
                     setTemplateManifest(manifest || null);
+                    if (manifest && !cachedTemplateManifest) {
+                        templateManifestCache.set(selectedId, putCachedValue(manifest));
+                    }
                     setTemplateEntry(null);
                     if (manifest?.entryPath) {
                         try {
                             const file = await fetchJson<{ content?: string; binary?: boolean }>(`/api/marketplace/${encodeURIComponent(selectedId)}/file?path=${encodeURIComponent(manifest.entryPath)}`, controller.signal);
                             if (file?.content) {
-                                setTemplateEntry({ path: manifest.entryPath, content: file.content });
+                                const entry = { path: manifest.entryPath, content: file.content };
+                                setTemplateEntry(entry);
+                                templateEntryCache.set(selectedId, putCachedValue(entry));
                             }
                         } catch {
                             // ignore
@@ -317,23 +394,39 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
         const load = async () => {
             setError(null);
             if (source === 'components') {
-                setItemsLoading(true);
+                const cached = getCachedValue(componentsCache);
+                if (cached) {
+                    setComponents(cached);
+                }
+                setItemsLoading(!cached);
                 try {
                     const data = await fetchJson<{ items: ComponentSummary[] }>('/api/components', controller.signal);
-                    setComponents(Array.isArray(data.items) ? data.items : []);
+                    const items = Array.isArray(data.items) ? data.items : [];
+                    setComponents(items);
+                    componentsCache = putCachedValue(items);
                 } catch (e: unknown) {
-                    setError(e instanceof Error ? e.message : 'Failed to load components.');
+                    if (!cached) {
+                        setError(e instanceof Error ? e.message : 'Failed to load components.');
+                    }
                 } finally {
                     setItemsLoading(false);
                 }
             }
             if (source === 'templates') {
-                setItemsLoading(true);
+                const cached = getCachedValue(templatesCache);
+                if (cached) {
+                    setTemplates(cached);
+                }
+                setItemsLoading(!cached);
                 try {
                     const data = await fetchJson<{ items: MarketplaceTemplate[] }>('/api/marketplace', controller.signal);
-                    setTemplates(Array.isArray(data.items) ? data.items : []);
+                    const items = Array.isArray(data.items) ? data.items : [];
+                    setTemplates(items);
+                    templatesCache = putCachedValue(items);
                 } catch (e: unknown) {
-                    setError(e instanceof Error ? e.message : 'Failed to load templates.');
+                    if (!cached) {
+                        setError(e instanceof Error ? e.message : 'Failed to load templates.');
+                    }
                 } finally {
                     setItemsLoading(false);
                 }
@@ -581,9 +674,17 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
 
             if (source === 'components') {
                 const summary = selected as ComponentSummary;
-                const detail = tab === 'code'
-                    ? await fetchJson<{ item: ComponentDetail }>(`/api/components/${encodeURIComponent(summary.slug)}`)
-                    : null;
+                let detailItem: ComponentDetail | null = null;
+                if (tab === 'code') {
+                    detailItem = getCachedValue(componentDetailCache.get(summary.slug));
+                    if (!detailItem) {
+                        const detail = await fetchJson<{ item: ComponentDetail }>(`/api/components/${encodeURIComponent(summary.slug)}`);
+                        detailItem = detail.item || null;
+                        if (detailItem) {
+                            componentDetailCache.set(summary.slug, putCachedValue(detailItem));
+                        }
+                    }
+                }
 
                 const metaLines = [
                     `Component: ${summary.title}`,
@@ -595,8 +696,8 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                 ].filter(Boolean);
 
                 let body = metaLines.join('\n');
-                if (tab === 'code' && detail?.item?.code) {
-                    body += `\n\n\`\`\`tsx\n${detail.item.code}\n\`\`\``;
+                if (tab === 'code' && detailItem?.code) {
+                    body += `\n\n\`\`\`tsx\n${detailItem.code}\n\`\`\``;
                 }
 
                 const text = truncateForPrompt(body, MAX_REFERENCE_CHARS);
@@ -613,8 +714,8 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                     try {
                         let accessToken: string | null = null;
                         if (isSupabaseConfigured) {
-                            const { data: { session } } = await supabase.auth.getSession();
-                            accessToken = session?.access_token ?? null;
+                            const authSession = await getClientAuthSession();
+                            accessToken = authSession.accessToken;
                         }
                         await fetch(`/api/components/${encodeURIComponent(summary.slug)}/remix`, {
                             method: 'POST',
@@ -650,7 +751,11 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                     body += `\nPreview: /api/marketplace/${t.slug}/preview`;
                 }
 
-                const manifest = await fetchJson<TemplateManifest>(`/api/marketplace/${encodeURIComponent(t.slug)}/manifest`);
+                let manifest = getCachedValue(templateManifestCache.get(t.slug));
+                if (!manifest) {
+                    manifest = await fetchJson<TemplateManifest>(`/api/marketplace/${encodeURIComponent(t.slug)}/manifest`);
+                    templateManifestCache.set(t.slug, putCachedValue(manifest));
+                }
                 if (tab === 'code') {
                     const manifestText = JSON.stringify(manifest, null, 2);
                     const remainingForManifest = Math.max(200, MAX_REFERENCE_CHARS - body.length - 120);
@@ -660,10 +765,17 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
 
                 if (manifest.entryPath) {
                     try {
-                        const file = await fetchJson<{ content?: string; binary?: boolean }>(`/api/marketplace/${encodeURIComponent(t.slug)}/file?path=${encodeURIComponent(manifest.entryPath)}`);
-                        if (file?.content) {
+                        let entry = getCachedValue(templateEntryCache.get(t.slug));
+                        if (!entry || entry.path !== manifest.entryPath) {
+                            const file = await fetchJson<{ content?: string; binary?: boolean }>(`/api/marketplace/${encodeURIComponent(t.slug)}/file?path=${encodeURIComponent(manifest.entryPath)}`);
+                            if (file?.content) {
+                                entry = { path: manifest.entryPath, content: file.content };
+                                templateEntryCache.set(t.slug, putCachedValue(entry));
+                            }
+                        }
+                        if (entry?.content) {
                             const remainingForEntry = Math.max(200, MAX_REFERENCE_CHARS - body.length - 120);
-                            const entrySnippet = truncateForPrompt(file.content, remainingForEntry);
+                            const entrySnippet = truncateForPrompt(entry.content, remainingForEntry);
                             body += `\n\nEntry (${manifest.entryPath}):\n\`\`\`html\n${entrySnippet}\n\`\`\``;
                         }
                     } catch {
@@ -874,11 +986,15 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                         </div>
                     </div>
 
-                    <pre className='flex-1 min-h-0 whitespace-pre text-xs font-mono rounded-2xl border border-border bg-black/40 text-foreground p-4 overflow-auto'>
-                        {showMain
-                            ? (mainCode || 'Main file not found for this template.')
-                            : (manifestCode || 'Manifest not loaded yet.')}
-                    </pre>
+                    <div className='flex-1 min-h-0'>
+                        <CodeBlock
+                            code={showMain
+                                ? (mainCode || 'Main file not found for this template.')
+                                : (manifestCode || 'Manifest not loaded yet.')}
+                            language={showMain ? 'html' : 'json'}
+                            wrapLongLines={false}
+                        />
+                    </div>
                 </div>
             );
         }
@@ -931,9 +1047,13 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                         </div>
                     </div>
 
-                    <pre className='flex-1 min-h-0 whitespace-pre text-xs font-mono rounded-2xl border border-border bg-black/40 text-foreground p-4 overflow-auto'>
-                        {code || 'Select a component to load its code.'}
-                    </pre>
+                    <div className='flex-1 min-h-0'>
+                        <CodeBlock
+                            code={code || 'Select a component to load its code.'}
+                            language='html'
+                            wrapLongLines={false}
+                        />
+                    </div>
                 </div>
             );
         }
@@ -958,9 +1078,13 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                             Copy
                         </button>
                     </div>
-                    <pre className='flex-1 min-h-0 whitespace-pre-wrap text-xs font-mono rounded-2xl border border-border bg-black/40 text-foreground p-4 overflow-auto'>
-                        {s.code}
-                    </pre>
+                    <div className='flex-1 min-h-0'>
+                        <CodeBlock
+                            code={s.code}
+                            language={toCodeLanguage(s.kind)}
+                            wrapLongLines
+                        />
+                    </div>
                 </div>
             );
         }
@@ -1049,9 +1173,13 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                                 </button>
                             </div>
                         </div>
-                        <pre className='flex-1 min-h-0 whitespace-pre text-xs font-mono rounded-2xl border border-border bg-black/40 text-foreground p-4 overflow-auto'>
-                            {code || 'No code available.'}
-                        </pre>
+                        <div className='flex-1 min-h-0'>
+                            <CodeBlock
+                                code={code || 'No code available.'}
+                                language={toCodeLanguage(activeFile?.type)}
+                                wrapLongLines={false}
+                            />
+                        </div>
                     </div>
                 );
             }
@@ -1066,9 +1194,13 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
             return (
                 <div className='h-full w-full p-4 overflow-hidden flex flex-col'>
                     <div className='text-sm font-semibold text-foreground mb-2'>Transcript</div>
-                    <pre className='flex-1 min-h-0 whitespace-pre-wrap text-xs font-mono rounded-2xl border border-border bg-black/40 text-foreground p-4 overflow-auto'>
-                        {transcript || 'No messages found.'}
-                    </pre>
+                    <div className='flex-1 min-h-0'>
+                        <CodeBlock
+                            code={transcript || 'No messages found.'}
+                            language='text'
+                            wrapLongLines
+                        />
+                    </div>
                 </div>
             );
         }

@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { pickCmsItemBySlug, pickPreferredCmsItem, renderCmsDynamicPage } from "@/aether/lib/cmsRuntime";
+import { fileNameToPageSlug, normalizePageSlug, pageSlugToFileName } from "@/lib/page-path";
+import { buildShareCanonicalUrl, normalizeItemSlug, requestedPathSegments } from "@/lib/share-route-helpers";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { startApiPerf } from "@/lib/server-perf";
+import { loadWithServerQueryCache } from "@/lib/server-query-cache";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const SHARE_ROUTE_RATE_LIMIT = {
+  limit: 120,
+  windowMs: 60_000,
+} as const;
+const SHARE_PROJECT_LOOKUP_CACHE_TTL_MS = 5_000;
 
 type SharedProjectPayload = {
   id: string;
@@ -13,133 +24,87 @@ type SharedProjectPayload = {
   createdAt: string;
 };
 
-function normalizePageSlug(input: string) {
-  const value = String(input || "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9/_:-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^[-/]+|[-/]+$/g, "");
-  return value || "home";
-}
-
-function pageSlugToFileName(slug: string) {
-  const normalized = normalizePageSlug(slug);
-  return normalized === "home" ? "index.html" : `${normalized}.html`;
-}
-
-function fileNameToPageSlug(fileName: string) {
-  const raw = String(fileName || "").trim().toLowerCase();
-  if (!raw) return "home";
-  if (raw === "index.html" || raw === "index.htm") return "home";
-  return normalizePageSlug(raw.replace(/\.(html|htm)$/i, ""));
-}
-
-function normalizeRequestedPath(input: string) {
-  const value = String(input || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\\/g, "/")
-    .replace(/[#?].*$/, "")
-    .replace(/^\/+|\/+$/g, "");
-  return value;
-}
-
-function requestedPathSegments(input: string) {
-  return normalizeRequestedPath(input)
-    .split("/")
-    .map((part) => normalizePageSlug(part).replace(/\//g, "-"))
-    .filter(Boolean);
-}
-
-function normalizeItemSlug(input: string) {
-  return String(input || "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function buildShareCanonicalUrl(
-  request: Request,
-  shareId: string,
-  pathSegments: string[]
-) {
-  const envSite = String(process.env.NEXT_PUBLIC_SITE_URL || "").trim();
-  if (envSite) {
-    const base = envSite.replace(/\/+$/, "");
-    const tail = pathSegments.length > 0 ? `/${pathSegments.join("/")}` : "";
-    return `${base}/share/${encodeURIComponent(shareId)}${tail}`;
-  }
-
-  try {
-    const requestUrl = new URL(request.url);
-    const origin = `${requestUrl.protocol}//${requestUrl.host}`;
-    const tail = pathSegments.length > 0 ? `/${pathSegments.join("/")}` : "";
-    return `${origin}/share/${encodeURIComponent(shareId)}${tail}`;
-  } catch {
-    return "";
-  }
-}
-
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ shareId: string }> }
 ) {
+  const perf = startApiPerf("api.share.get", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   const { shareId } = await params;
+  if (!/^[a-zA-Z0-9_-]{6,128}$/.test(String(shareId || "").trim())) {
+    return done(NextResponse.json({ error: "Invalid share id." }, { status: 400 }));
+  }
+  const clientIp = getClientIp(request);
+  const rateLimit = checkRateLimit({
+    key: `api:share:${clientIp}`,
+    limit: SHARE_ROUTE_RATE_LIMIT.limit,
+    windowMs: SHARE_ROUTE_RATE_LIMIT.windowMs,
+  });
+  if (!rateLimit.allowed) {
+    return done(NextResponse.json(
+      { error: "Too many requests. Please wait and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } }
+    ));
+  }
   const routeSegments = requestedPathSegments(new URL(request.url).searchParams.get("path") || "");
+  perf.setMeta("pathSegments", routeSegments.length);
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey =
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
 
   if (!supabaseUrl || !serviceRoleKey) {
-    return NextResponse.json(
-      {
-        error:
-          "Public share API is not configured. Set SUPABASE_SERVICE_ROLE_KEY on the server.",
-      },
+    return done(NextResponse.json(
+      { error: "Public share API is not configured." },
       { status: 500 }
-    );
+    ));
   }
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data, error } = await admin
-    .from("projects")
-    .select("id,name,files,preview_code,created_at,share_id,is_public")
-    .eq("share_id", shareId)
-    .eq("is_public", true)
-    .maybeSingle();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  const projectLookup = await perf.measure("fetch_project", () =>
+    loadWithServerQueryCache({
+      key: `share:project:v1:${shareId}`,
+      ttlMs: SHARE_PROJECT_LOOKUP_CACHE_TTL_MS,
+      loader: async () => {
+        const { data, error } = await admin
+          .from("projects")
+          .select("id,name,files,preview_code,created_at,share_id,is_public")
+          .eq("share_id", shareId)
+          .eq("is_public", true)
+          .maybeSingle();
+        if (error) throw error;
+        return data || null;
+      },
+    })
+  );
+  perf.setMeta("projectCacheHit", projectLookup.cacheHit);
+  perf.setMeta("projectDeduped", projectLookup.deduped);
+  const data = projectLookup.value;
 
   if (!data) {
-    return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    return done(NextResponse.json({ error: "Project not found." }, { status: 404 }));
   }
 
   const legacyFiles = Array.isArray(data.files)
     ? (data.files as SharedProjectPayload["files"])
     : [];
 
-  const { data: pageRows, error: pageError } = await admin
-    .from("project_pages")
-    .select(
-      "page_slug, code, sort_order, updated_at, is_dynamic_page, cms_collection_id, cms_item_slug, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field"
-    )
-    .eq("project_id", data.id)
-    .order("sort_order", { ascending: true })
-    .order("updated_at", { ascending: false });
+  const { data: pageRows, error: pageError } = await perf.measure("fetch_project_pages", () =>
+    admin
+      .from("project_pages")
+      .select(
+        "page_slug, code, sort_order, updated_at, is_dynamic_page, cms_collection_id, cms_item_slug, seo_cms_title_field, seo_cms_description_field, seo_cms_keywords_field, seo_cms_image_field"
+      )
+      .eq("project_id", data.id)
+      .order("sort_order", { ascending: true })
+      .order("updated_at", { ascending: false })
+  );
 
   if (pageError) {
-    return NextResponse.json({ error: pageError.message }, { status: 500 });
+    return done(NextResponse.json({ error: "Unable to load shared project." }, { status: 500 }));
   }
 
   let finalFiles = legacyFiles;
@@ -156,12 +121,14 @@ export async function GET(
     const collectionItemsMap = new Map<string, Array<{ data: Record<string, unknown>; is_published: boolean }>>();
     const collectionSlugById = new Map<string, string>();
     if (dynamicCollectionIds.length > 0) {
-      const { data: collectionRows, error: collectionError } = await admin
-        .from("cms_collections")
-        .select("id, slug")
-        .in("id", dynamicCollectionIds);
+      const { data: collectionRows, error: collectionError } = await perf.measure("fetch_dynamic_collections", () =>
+        admin
+          .from("cms_collections")
+          .select("id, slug")
+          .in("id", dynamicCollectionIds)
+      );
       if (collectionError) {
-        return NextResponse.json({ error: collectionError.message }, { status: 500 });
+        return done(NextResponse.json({ error: "Unable to load shared project." }, { status: 500 }));
       }
       for (const row of collectionRows || []) {
         const id = String(row.id || "");
@@ -169,14 +136,16 @@ export async function GET(
         collectionSlugById.set(id, normalizePageSlug(String(row.slug || "")));
       }
 
-      const { data: itemRows, error: itemError } = await admin
-        .from("cms_items")
-        .select("collection_id, data, is_published, updated_at")
-        .in("collection_id", dynamicCollectionIds)
-        .eq("is_published", true)
-        .order("updated_at", { ascending: false });
+      const { data: itemRows, error: itemError } = await perf.measure("fetch_dynamic_items", () =>
+        admin
+          .from("cms_items")
+          .select("collection_id, data, is_published, updated_at")
+          .in("collection_id", dynamicCollectionIds)
+          .eq("is_published", true)
+          .order("updated_at", { ascending: false })
+      );
       if (itemError) {
-        return NextResponse.json({ error: itemError.message }, { status: 500 });
+        return done(NextResponse.json({ error: "Unable to load shared project." }, { status: 500 }));
       }
       for (const row of itemRows || []) {
         const collectionId = String(row.collection_id || "");
@@ -202,6 +171,7 @@ export async function GET(
       }
     }
 
+    const htmlRenderStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     const htmlFiles: Array<{ name: string; content: string; type: string }> = [];
     const usedSlugs = new Set<string>();
     for (const row of pageRows) {
@@ -277,6 +247,10 @@ export async function GET(
         type: "html",
       });
     }
+    perf.mark(
+      "render_share_html_pages",
+      htmlRenderStartedAt
+    );
 
     finalFiles = [...htmlFiles, ...legacyNonHtml];
   }
@@ -301,9 +275,9 @@ export async function GET(
     createdAt: data.created_at ?? new Date().toISOString(),
   };
 
-  return NextResponse.json(payload, {
+  return done(NextResponse.json(payload, {
     headers: {
       "Cache-Control": "no-store",
     },
-  });
+  }));
 }
