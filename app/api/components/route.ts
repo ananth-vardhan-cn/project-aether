@@ -2,11 +2,16 @@ import { NextResponse } from "next/server";
 
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
+import { startApiPerf } from "@/lib/server-perf";
+import { loadWithServerQueryCache } from "@/lib/server-query-cache";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+const COMPONENTS_LIST_CACHE_TTL_MS = 5_000;
 export async function GET(request: Request) {
+  const perf = startApiPerf("api.components.get", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
   const sort = parseListingSort(url.searchParams.get("sort"));
@@ -14,18 +19,37 @@ export async function GET(request: Request) {
   const page = parsePositiveInt(url.searchParams.get("page"), 1);
   const limit = parsePositiveInt(url.searchParams.get("limit"), 30);
 
-  const { items, hasMore } = await listComponentsSupabase({
-    q,
-    page,
-    limit,
-    sort,
-    time,
-  });
-
-  return NextResponse.json(
-    { items, page, limit: Math.min(Math.max(limit, 1), 100), hasMore },
-    { headers: { "Cache-Control": "no-store" } }
+  const normalizedLimit = Math.min(Math.max(limit, 1), 100);
+  const cacheKey = [
+    "components:list:v1",
+    `q=${encodeURIComponent(q.trim().toLowerCase())}`,
+    `sort=${sort}`,
+    `time=${time}`,
+    `page=${page}`,
+    `limit=${normalizedLimit}`,
+  ].join("|");
+  const listResult = await perf.measure("list_components", () =>
+    loadWithServerQueryCache({
+      key: cacheKey,
+      ttlMs: COMPONENTS_LIST_CACHE_TTL_MS,
+      loader: () =>
+        listComponentsSupabase({
+          q,
+          page,
+          limit: normalizedLimit,
+          sort,
+          time,
+        }),
+    })
   );
+  perf.setMeta("listCacheHit", listResult.cacheHit);
+  perf.setMeta("listDeduped", listResult.deduped);
+  const { items, hasMore } = listResult.value;
+
+  return done(NextResponse.json(
+    { items, page, limit: normalizedLimit, hasMore },
+    { headers: { "Cache-Control": "no-store" } }
+  ));
 }
 
 function normalizeTagsFromString(value: string) {
@@ -37,20 +61,23 @@ function normalizeTagsFromString(value: string) {
 }
 
 export async function POST(request: Request) {
+  const perf = startApiPerf("api.components.post", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   const contentType = request.headers.get("content-type") || "";
   const isMultipart = contentType.includes("multipart/form-data");
+  perf.setMeta("isMultipart", isMultipart);
 
   try {
-    const user = await requireSupabaseUser(request);
+    const user = await perf.measure("auth", () => requireSupabaseUser(request));
 
     if (!isMultipart) {
-      return NextResponse.json(
+      return done(NextResponse.json(
         { error: "Use multipart/form-data and include a thumbnail image." },
         { status: 415 }
-      );
+      ));
     }
 
-    const form = await request.formData();
+    const form = await perf.measure("read_form_data", () => request.formData());
     const title = String(form.get("title") || "").trim();
     const description = String(form.get("description") || "").trim();
     const code = String(form.get("code") || "");
@@ -62,36 +89,43 @@ export async function POST(request: Request) {
 
     const file = form.get("thumbnail");
     if (!file || typeof file === "string" || !("arrayBuffer" in file)) {
-      return NextResponse.json(
+      return done(NextResponse.json(
         { error: "Thumbnail image is required." },
         { status: 400 }
-      );
+      ));
     }
 
     const f = file as File;
-    const bytes = Buffer.from(await f.arrayBuffer());
+    const bytes = await perf.measure("read_thumbnail_bytes", async () =>
+      Buffer.from(await f.arrayBuffer())
+    );
     if (!bytes.length) {
-      return NextResponse.json(
+      return done(NextResponse.json(
         { error: "Thumbnail image is required." },
         { status: 400 }
-      );
+      ));
     }
 
-    const created = await createComponentSupabase({
-      userId: user.id,
-      title,
-      description,
-      tags,
-      code,
-      premium,
-      background,
-      thumbnail: { fileName: f.name || "thumb.png", bytes },
-    });
-    return NextResponse.json({ item: created }, { status: 201 });
+    const created = await perf.measure("create_component", () =>
+      createComponentSupabase({
+        userId: user.id,
+        title,
+        description,
+        tags,
+        code,
+        premium,
+        background,
+        thumbnail: { fileName: f.name || "thumb.png", bytes },
+      })
+    );
+    return done(NextResponse.json({ item: created }, { status: 201 }));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to create component.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    return done(NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Failed to create component." },
+      { status: unauthorized ? 401 : 400 }
+    ));
   }
 }
 

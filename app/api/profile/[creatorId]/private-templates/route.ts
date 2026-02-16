@@ -29,7 +29,10 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ items }, { headers: { "Cache-Control": "no-store" } });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to load private templates.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    return NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Failed to load private templates." },
+      { status: unauthorized ? 401 : 400 }
+    );
   }
 }

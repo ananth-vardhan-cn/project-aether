@@ -5,6 +5,8 @@ import type { AIModel, AIProvider, ChatAttachment, File, Project } from '../../t
 import { ModelSelector } from '../ModelSelector';
 import { Icons } from '../ui/Icons';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { getClientAuthSession } from '../../lib/clientAuthSession';
+import { timeToNextPaint } from '../../lib/perf';
 import { MentionMenu, MentionPickerModal, type MentionDraftAttachment, type MentionSource } from './MentionPicker';
 
 type Props = {
@@ -197,6 +199,7 @@ export function ChatInputBox({
     };
 
     const openMentionMenu = useCallback((anchorEl?: HTMLElement | null) => {
+        timeToNextPaint('mention_menu_open', { source: 'chat_input' }, 1);
         const element = anchorEl ?? containerRef.current;
         const rect = element?.getBoundingClientRect() || null;
         setMentionAnchorEl(element ?? null);
@@ -225,8 +228,8 @@ export function ChatInputBox({
             throw new Error('Supabase is not configured.');
         }
 
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.user?.id) {
+        const { userId } = await getClientAuthSession();
+        if (!userId) {
             throw new Error('Sign in to upload files.');
         }
 
@@ -241,7 +244,7 @@ export function ChatInputBox({
             : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
         const safeName = sanitizeFilename(file.name || `upload${ext}`);
-        const objectPath = `chat/users/${session.user.id}/${objectId}-${safeName}`;
+        const objectPath = `chat/users/${userId}/${objectId}-${safeName}`;
 
         const { error } = await supabase.storage
             .from(ATTACHMENTS_BUCKET)

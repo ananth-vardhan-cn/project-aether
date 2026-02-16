@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type CmsCollection = {
@@ -40,26 +40,38 @@ const normalizeCollectionSlug = (input: string) => {
     return next || 'collection';
 };
 
-export function useCmsCollections(projectId: string | null): UseCmsCollectionsResult {
+export function useCmsCollections(projectId: string | null, enabled = true): UseCmsCollectionsResult {
     const [collections, setCollections] = useState<CmsCollection[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const refreshRequestIdRef = useRef(0);
 
     const refreshCollections = useCallback(async () => {
+        if (!enabled) return;
+
+        const requestId = refreshRequestIdRef.current + 1;
+        refreshRequestIdRef.current = requestId;
+
         if (!projectId) {
-            setCollections([]);
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setCollections([]);
+                setLoading(false);
+            }
             return;
         }
         if (!isSupabaseConfigured) {
-            setCollections([]);
-            setLoading(false);
-            setError(null);
+            if (requestId === refreshRequestIdRef.current) {
+                setCollections([]);
+                setLoading(false);
+                setError(null);
+            }
             return;
         }
 
-        setLoading(true);
-        setError(null);
+        if (requestId === refreshRequestIdRef.current) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const { data, error: fetchError } = await supabase
                 .from('cms_collections')
@@ -68,14 +80,20 @@ export function useCmsCollections(projectId: string | null): UseCmsCollectionsRe
                 .order('updated_at', { ascending: false });
             if (fetchError) throw fetchError;
             const rows = (data || []) as Array<Record<string, unknown>>;
-            setCollections(rows.map(rowToCollection));
+            if (requestId === refreshRequestIdRef.current) {
+                setCollections(rows.map(rowToCollection));
+            }
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to load CMS collections.';
-            setError(message);
+            if (requestId === refreshRequestIdRef.current) {
+                setError(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setLoading(false);
+            }
         }
-    }, [projectId]);
+    }, [enabled, projectId]);
 
     useEffect(() => {
         refreshCollections();

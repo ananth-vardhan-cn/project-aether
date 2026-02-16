@@ -13,8 +13,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ entitlements }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unauthorized.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    return NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Unable to load entitlements." },
+      { status: unauthorized ? 401 : 400 }
+    );
   }
 }
 

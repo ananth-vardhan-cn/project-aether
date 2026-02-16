@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 import { File, GenerationStep, GeneratedProject, AIModel, type ChatAttachment } from '../types';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
@@ -101,26 +102,17 @@ type GenerateAppResponse = {
     build_summary?: string;
     tokenCount?: number;
     token_count?: number;
+    cacheHit?: boolean;
+    deduped?: boolean;
     error?: string;
 };
 
 async function getFreshAccessToken() {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
+    const { accessToken } = await getClientAuthSession();
+    if (!accessToken) {
         throw new Error('You must be signed in to generate apps');
     }
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    const expiresAt = typeof session.expires_at === 'number' ? session.expires_at : null;
-
-    // If the token is expired/near-expiry, proactively refresh before invoking Edge Functions.
-    if (expiresAt && expiresAt < nowSec + 30) {
-        const refreshed = await supabase.auth.refreshSession().catch(() => null);
-        const refreshedToken = refreshed?.data?.session?.access_token;
-        if (refreshedToken) return refreshedToken;
-    }
-
-    return session.access_token;
+    return accessToken;
 }
 
 export const generateAppCodeStream = async (
@@ -129,7 +121,8 @@ export const generateAppCodeStream = async (
     onStepChange: (steps: GenerationStep[]) => void,
     onBuildPlanChange?: (buildPlan: string) => void,
     selectedModel?: AIModel,
-    attachments?: ChatAttachment[]
+    attachments?: ChatAttachment[],
+    requestOptions?: { bypassCache?: boolean }
 ): Promise<GeneratedProject> => {
 
     if (!isSupabaseConfigured) {
@@ -163,7 +156,15 @@ export const generateAppCodeStream = async (
     if (sessionError) {
         console.error('Failed to create generation session:', sessionError);
         // Fallback to non-realtime mode
-        return generateWithoutRealtime(prompt, currentFiles, onStepChange, provider, modelId, attachments);
+        return generateWithoutRealtime(
+            prompt,
+            currentFiles,
+            onStepChange,
+            provider,
+            modelId,
+            attachments,
+            requestOptions
+        );
     }
 
     const generationSessionId = sessionData.id;
@@ -217,6 +218,7 @@ export const generateAppCodeStream = async (
                         sessionId: generationSessionId,
                         provider,
                         modelId,
+                        bypassCache: Boolean(requestOptions?.bypassCache),
                         currentFiles: currentFiles.map(f => ({
                             name: f.name,
                             content: f.content,
@@ -251,6 +253,8 @@ export const generateAppCodeStream = async (
                     buildPlan: typedData?.buildPlan || typedData?.build_plan || '',
                     buildSummary: typedData?.buildSummary || typedData?.build_summary || '',
                     tokenCount: typedData?.tokenCount || typedData?.token_count || 0,
+                    cacheHit: Boolean(typedData?.cacheHit),
+                    deduped: Boolean(typedData?.deduped),
                 };
             } catch (err: unknown) {
                 lastError = err;
@@ -296,7 +300,8 @@ async function generateWithoutRealtime(
     onStepChange: (steps: GenerationStep[]) => void,
     provider: string = 'gemini',
     modelId: string = 'gemini-3-flash-preview',
-    attachments?: ChatAttachment[]
+    attachments?: ChatAttachment[],
+    requestOptions?: { bypassCache?: boolean }
 ): Promise<GeneratedProject> {
     const accessToken = await getFreshAccessToken();
     const existingFileNames = new Set(currentFiles.map(f => f.name));
@@ -318,6 +323,7 @@ async function generateWithoutRealtime(
                     prompt,
                     provider,
                     modelId,
+                    bypassCache: Boolean(requestOptions?.bypassCache),
                     currentFiles: currentFiles.map(f => ({
                         name: f.name,
                         content: f.content,
@@ -385,5 +391,7 @@ async function generateWithoutRealtime(
         buildPlan: data.buildPlan || data.build_plan || '',
         buildSummary: data.buildSummary || data.build_summary || '',
         tokenCount: data.tokenCount || data.token_count || 0,
+        cacheHit: Boolean(data.cacheHit),
+        deduped: Boolean(data.deduped),
     };
 }

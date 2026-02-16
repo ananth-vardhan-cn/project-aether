@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 import type { User, Session } from '@supabase/supabase-js';
 
 export type UserProfile = {
@@ -131,7 +132,7 @@ export function useAuth() {
         };
 
         // Get initial session
-        supabase.auth.getSession().then(({ data: { session } }) => {
+        void getClientAuthSession().then(({ session }) => {
             applySession(session);
         });
 
@@ -143,7 +144,7 @@ export function useAuth() {
         );
 
         const handleProfileRefresh = () => {
-            void supabase.auth.getSession().then(({ data: { session } }) => {
+            void getClientAuthSession().then(({ session }) => {
                 applySession(session);
             });
         };

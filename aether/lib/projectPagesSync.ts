@@ -1,5 +1,6 @@
 import { File } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
+import { fileNameToPageSlug as toPageSlug, normalizePageSlug, pageSlugToFileName as toFileName } from '@/lib/page-path';
 
 export const FREE_PROJECT_PAGE_LIMIT = 2;
 export const PROJECT_PAGE_LIMIT = 100;
@@ -16,16 +17,6 @@ export function resolveProjectPageLimit(subscriptionTier?: unknown, subscription
     return isPaidActive ? PROJECT_PAGE_LIMIT : FREE_PROJECT_PAGE_LIMIT;
 }
 
-function normalizeSlug(input: string) {
-    return input
-        .toLowerCase()
-        .trim()
-        .replace(/\s+/g, '-')
-        .replace(/[^a-z0-9/_:-]/g, '')
-        .replace(/-+/g, '-')
-        .replace(/^[-/]+|[-/]+$/g, '') || 'home';
-}
-
 function labelFromSlug(slug: string) {
     if (slug === 'home') return 'Home';
     return slug
@@ -36,16 +27,11 @@ function labelFromSlug(slug: string) {
 }
 
 export function fileNameToPageSlug(fileName: string) {
-    const raw = String(fileName || '').trim().toLowerCase();
-    if (!raw) return 'home';
-    if (raw === 'index.html' || raw === 'index.htm') return 'home';
-    const noExt = raw.replace(/\.(html|htm)$/i, '');
-    return normalizeSlug(noExt || 'home');
+    return toPageSlug(fileName);
 }
 
 export function pageSlugToFileName(slug: string) {
-    const normalized = normalizeSlug(slug);
-    return normalized === 'home' ? 'index.html' : `${normalized}.html`;
+    return toFileName(slug);
 }
 
 export async function insertDefaultHomePage(projectId: string) {
@@ -110,7 +96,7 @@ type UpsertDynamicProjectPageInput = {
 export async function upsertDynamicProjectPage(projectId: string, input: UpsertDynamicProjectPageInput) {
     if (!isSupabaseConfigured || !projectId || !input?.collectionId) return;
 
-    const pageSlug = normalizeSlug(input.pageSlug || 'dynamic-page');
+    const pageSlug = normalizePageSlug(input.pageSlug || 'dynamic-page');
     const name = String(input.name || labelFromSlug(pageSlug) || 'Dynamic Page');
 
     try {
@@ -142,7 +128,7 @@ export async function deleteProjectPageBySlug(projectId: string, pageSlug: strin
             .from('project_pages')
             .delete()
             .eq('project_id', projectId)
-            .eq('page_slug', normalizeSlug(pageSlug));
+            .eq('page_slug', normalizePageSlug(pageSlug));
     } catch {
         // best effort during rollout
     }

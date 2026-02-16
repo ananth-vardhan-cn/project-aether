@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { File } from '../types';
 
@@ -38,30 +38,57 @@ export function useProjectVersions() {
     const [versions, setVersions] = useState<ProjectVersion[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const requestIdRef = useRef(0);
+    const cacheRef = useRef<Map<string, { versions: ProjectVersion[]; updatedAt: number }>>(new Map());
 
     // Fetch all versions for a project
     const fetchVersions = useCallback(async (projectId: string) => {
+        const id = String(projectId || '').trim();
+        if (!id) {
+            setVersions([]);
+            setLoading(false);
+            return;
+        }
         if (!isSupabaseConfigured) {
             setVersions([]);
             setError('Supabase is not configured.');
             return;
         }
-        setLoading(true);
+
+        const requestId = requestIdRef.current + 1;
+        requestIdRef.current = requestId;
+
+        const cached = cacheRef.current.get(id);
+        const hasCached = Boolean(cached?.versions?.length);
+        if (cached) {
+            setVersions(cached.versions);
+        }
+        if (!hasCached) {
+            setLoading(true);
+        }
         setError(null);
+
         try {
             const { data, error: fetchError } = await supabase
                 .from('project_versions')
                 .select('*')
-                .eq('project_id', projectId)
+                .eq('project_id', id)
                 .order('version_number', { ascending: false });
 
             if (fetchError) throw fetchError;
-            setVersions((data || []).map(rowToVersion));
+            if (requestId !== requestIdRef.current) return;
+            const next = (data || []).map(rowToVersion);
+            setVersions(next);
+            cacheRef.current.set(id, { versions: next, updatedAt: Date.now() });
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to fetch versions.';
+            if (requestId !== requestIdRef.current) return;
             setError(message);
-            setVersions([]);
+            if (!hasCached) {
+                setVersions([]);
+            }
         } finally {
+            if (requestId !== requestIdRef.current) return;
             setLoading(false);
         }
     }, []);

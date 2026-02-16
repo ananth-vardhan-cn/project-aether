@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 
 import { requireSupabaseUser } from "@/lib/supabase-admin";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const MAX_COMPONENT_CODE_CHARS = 120_000;
+const AUTOFILL_TIMEOUT_MS = 20_000;
+const AUTOFILL_RATE_LIMIT = {
+  limit: 20,
+  windowMs: 60_000,
+} as const;
 
 type SeoPayload = {
   title?: unknown;
@@ -168,6 +176,7 @@ async function getSeoSuggestions(token: string, prompt: string): Promise<SeoPayl
       prompt,
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(AUTOFILL_TIMEOUT_MS),
   });
 
   const body = (await res.json().catch(() => null)) as null | {
@@ -185,7 +194,26 @@ async function getSeoSuggestions(token: string, prompt: string): Promise<SeoPayl
 
 export async function POST(request: Request) {
   try {
-    await requireSupabaseUser(request);
+    const user = await requireSupabaseUser(request);
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit({
+      key: `api:components:autofill:${user.id}:${clientIp}`,
+      limit: AUTOFILL_RATE_LIMIT.limit,
+      windowMs: AUTOFILL_RATE_LIMIT.windowMs,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many auto-fill requests. Please wait and try again." },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
     const token = getBearerToken(request);
     if (!token) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
@@ -195,6 +223,12 @@ export async function POST(request: Request) {
     const code = asString(body?.code).trim();
     if (!code) {
       return NextResponse.json({ error: "Component code is required." }, { status: 400 });
+    }
+    if (code.length > MAX_COMPONENT_CODE_CHARS) {
+      return NextResponse.json(
+        { error: `Component code is too large. Maximum ${MAX_COMPONENT_CODE_CHARS} characters.` },
+        { status: 400 }
+      );
     }
 
     const fallback = fallbackMetadataFromCode(code);
@@ -218,7 +252,11 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unable to auto-fill metadata.";
-    const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    const unauthorized = message.toLowerCase().includes("unauthorized");
+    const status = unauthorized ? 401 : 500;
+    return NextResponse.json(
+      { error: unauthorized ? "Unauthorized." : "Unable to auto-fill metadata right now." },
+      { status }
+    );
   }
 }

@@ -1,23 +1,45 @@
 'use client';
+/* eslint-disable react-hooks/refs */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import type { User } from '@supabase/supabase-js';
 import type { AIModel, AIProvider, File, GenerationStep, Project } from '../types';
 import { Icons } from './ui/Icons';
 import { CodeEditor } from './ui/CodeEditor';
-import { exportProjectAsZip } from '../lib/exportProject';
 import { findPrimaryHtml, setFileContent } from '../lib/siteFiles';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { saveAs } from 'file-saver';
 import { generateSnippets, type CodeSnippet } from '../lib/snippets';
-import { createDesignBridgeScript, DESIGN_BRIDGE_SOURCE } from '../lib/designBridge';
-import { BACKGROUND_PRESETS, applyBackgroundToHtml, getActiveBackgroundFromHtml, removeBackgroundFromHtml, type BackgroundPreset } from '../lib/backgroundComponents';
+import { createDesignBridgeScript } from '../lib/designBridge';
+import { BACKGROUND_PRESETS, getActiveBackgroundFromHtml, type BackgroundPreset } from '../lib/backgroundComponents';
 import { useElementSize } from '../hooks/useElementSize';
-import { DesignPanel, type TextLayer } from './preview/DesignPanel';
-import { LayersPanel, type LayerNode } from './preview/LayersPanel';
-import { SelectionToolsModal, type ColorsReport, type FontsReport } from './SelectionToolsModal';
+import { usePreviewBridgeMessages } from '../hooks/usePreviewBridgeMessages';
+import { usePreviewEditActions } from '../hooks/usePreviewEditActions';
+import { usePreviewExportFlow } from '../hooks/usePreviewExportFlow';
+import { startPerfSpan, type PerfSpanHandle } from '../lib/perf';
+import type { TextLayer } from './preview/DesignPanel';
+import type { LayerNode } from './preview/LayersPanel';
+import type { ColorsReport, FontsReport } from './SelectionToolsModal';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
 import { isAdminEmailClient } from '@/lib/admin-access';
+import {
+    BRIDGE_SOURCE,
+    clampPreviewZoom,
+    escapeRegExp,
+    generateBridgeToken,
+    getTransitionStartStyle,
+    HOVER_ATTR,
+    ID_ATTR,
+    lineNumberForIndex,
+    parseNonNegativeInt,
+    parseTransitionType,
+    PREVIEW_PIPELINE_CONFIG,
+    PREVIEW_ZOOM_OPTIONS,
+    PREVIEW_ZOOM_STORAGE_KEY,
+    startTagIndexForAttributeIndex,
+    stripStudioAttributesFromFragment,
+    toCssEasing,
+    SELECTED_ATTR,
+} from '../lib/preview-window-helpers';
 import {
     annotateHtmlForCodeMapping,
     editorLanguageForFileName,
@@ -25,11 +47,23 @@ import {
     inlineProjectAssetsForSrcDoc,
     injectDesignBridge,
     injectPreviewRuntime,
-    stripStudioArtifacts,
     type PreviewPipelineConfig,
 } from '../lib/previewPipeline';
 
 type ProjectVersion = import('../hooks/useProjectVersions').ProjectVersion;
+
+const DesignPanel = dynamic(
+    () => import('./preview/DesignPanel').then((mod) => mod.DesignPanel),
+    { ssr: false }
+);
+const LayersPanel = dynamic(
+    () => import('./preview/LayersPanel').then((mod) => mod.LayersPanel),
+    { ssr: false }
+);
+const SelectionToolsModal = dynamic(
+    () => import('./SelectionToolsModal').then((mod) => mod.SelectionToolsModal),
+    { ssr: false }
+);
 
 type PreviewMode = 'preview' | 'design' | 'code';
 type DeviceViewport = 'desktop' | 'tablet' | 'mobile';
@@ -89,189 +123,37 @@ type SelectionPayload = {
     textLayers?: TextLayer[];
 };
 
-function escapeRegExp(value: string) {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const BACKGROUND_PRESETS_CACHE_KEY = 'aether:background-presets:v1';
+const BACKGROUND_PRESETS_CACHE_TTL_MS = 2 * 60 * 1000;
 
-function lineNumberForIndex(text: string, index: number) {
-    if (index <= 0) return 1;
-    let line = 1;
-    for (let i = 0; i < index && i < text.length; i += 1) {
-        if (text.charCodeAt(i) === 10) line += 1;
-    }
-    return line;
-}
-
-function startTagIndexForAttributeIndex(text: string, attributeIndex: number) {
-    if (attributeIndex <= 0) return 0;
-    const lastClose = text.lastIndexOf('>', attributeIndex);
-    let searchFrom = attributeIndex;
-    while (searchFrom >= 0) {
-        const candidate = text.lastIndexOf('<', searchFrom);
-        if (candidate === -1) return 0;
-        if (candidate > lastClose) return candidate;
-        searchFrom = candidate - 1;
-    }
-    return 0;
-}
-
-function generateBridgeToken() {
-    if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID();
-    return `${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`;
-}
-
-function stripStudioAttributesFromFragment(html: string, config: PreviewPipelineConfig) {
-    const fragment = (html ?? '').trim();
-    if (!fragment) return '';
-    const doc = new DOMParser().parseFromString(
-        `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="__aether_fragment__">${fragment}</div></body></html>`,
-        'text/html'
-    );
-    const root = doc.getElementById('__aether_fragment__');
-    if (!root) return fragment;
-    root.querySelectorAll(`link[${config.inlineOrigHrefAttr}]`).forEach((node) => {
-        const link = node as HTMLLinkElement;
-        const original = link.getAttribute(config.inlineOrigHrefAttr);
-        if (original != null) link.setAttribute('href', original);
-        link.removeAttribute(config.inlineOrigHrefAttr);
-    });
-    root.querySelectorAll(`script[${config.inlineOrigSrcAttr}]`).forEach((node) => {
-        const script = node as HTMLScriptElement;
-        const original = script.getAttribute(config.inlineOrigSrcAttr);
-        if (original != null) script.setAttribute('src', original);
-        script.removeAttribute(config.inlineOrigSrcAttr);
-    });
-    root.querySelectorAll(`[${config.injectAttr}]`).forEach((node) => node.remove());
-    root.querySelectorAll(`[${config.idAttr}]`).forEach((node) => node.removeAttribute(config.idAttr));
-    root.querySelectorAll(`[${config.selectedAttr}]`).forEach((node) => node.removeAttribute(config.selectedAttr));
-    root.querySelectorAll(`[${config.hoverAttr}]`).forEach((node) => node.removeAttribute(config.hoverAttr));
-    return root.innerHTML.trim();
-}
-
-const BRIDGE_SOURCE = DESIGN_BRIDGE_SOURCE;
-const INJECT_ATTR = 'data-aether-studio-injected';
-const ID_ATTR = 'data-aether-studio-id';
-const SELECTED_ATTR = 'data-aether-studio-selected';
-const HOVER_ATTR = 'data-aether-studio-hover';
-const INLINE_ORIG_HREF_ATTR = 'data-aether-studio-inline-orig-href';
-const INLINE_ORIG_SRC_ATTR = 'data-aether-studio-inline-orig-src';
-
-const PREVIEW_PIPELINE_CONFIG: PreviewPipelineConfig = {
-    injectAttr: INJECT_ATTR,
-    idAttr: ID_ATTR,
-    selectedAttr: SELECTED_ATTR,
-    hoverAttr: HOVER_ATTR,
-    inlineOrigHrefAttr: INLINE_ORIG_HREF_ATTR,
-    inlineOrigSrcAttr: INLINE_ORIG_SRC_ATTR,
+type BackgroundPresetsCachePayload = {
+    updatedAt: number;
+    items: BackgroundPreset[];
 };
 
-const PREVIEW_ZOOM_STORAGE_KEY = 'aether:previewZoom';
-const PREVIEW_ZOOM_MIN = 0.25;
-const PREVIEW_ZOOM_MAX = 1;
-const PREVIEW_ZOOM_OPTIONS = [0.25, 0.5, 0.75, 1] as const;
-
-function clampPreviewZoom(value: number) {
-    if (!Number.isFinite(value)) return 1;
-    return Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
+function readBackgroundPresetsCache(): BackgroundPresetsCachePayload | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.sessionStorage.getItem(BACKGROUND_PRESETS_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Partial<BackgroundPresetsCachePayload>;
+        const updatedAt = Number(parsed.updatedAt);
+        if (!Number.isFinite(updatedAt)) return null;
+        if (Date.now() - updatedAt > BACKGROUND_PRESETS_CACHE_TTL_MS) return null;
+        if (!Array.isArray(parsed.items)) return null;
+        return { updatedAt, items: parsed.items };
+    } catch {
+        return null;
+    }
 }
 
-type TransitionAxis = 'x' | 'y';
-type TransitionDirection = 1 | -1;
-type ResolvedTransitionType = {
-    base: 'instant' | 'fade' | 'slide' | 'scale' | 'wipe' | 'blur' | 'push';
-    axis: TransitionAxis;
-    direction: TransitionDirection;
-};
-
-function parseTransitionType(rawType: string): ResolvedTransitionType {
-    const normalized = String(rawType || '').trim().toLowerCase();
-    const isLeft = normalized.includes('left');
-    const isRight = normalized.includes('right');
-    const isUp = normalized.includes('up');
-    const axis: TransitionAxis = isLeft || isRight ? 'x' : 'y';
-    const direction: TransitionDirection = isLeft || isUp ? -1 : 1;
-
-    if (normalized.startsWith('slide')) return { base: 'slide', axis, direction };
-    if (normalized.startsWith('scale')) return { base: 'scale', axis, direction };
-    if (normalized.startsWith('wipe')) return { base: 'wipe', axis, direction };
-    if (normalized.startsWith('blur')) return { base: 'blur', axis, direction };
-    if (normalized.startsWith('push')) return { base: 'push', axis, direction };
-    if (normalized.startsWith('fade')) return { base: 'fade', axis: 'y', direction: 1 };
-    return { base: 'instant', axis: 'y', direction: 1 };
-}
-
-function parseNonNegativeInt(value: string, fallback: number) {
-    const parsed = Number.parseInt(String(value || '').trim(), 10);
-    if (!Number.isFinite(parsed) || Number.isNaN(parsed)) return fallback;
-    return Math.max(0, parsed);
-}
-
-function toCssEasing(easing: string) {
-    const normalized = String(easing || '').trim().toLowerCase();
-    if (normalized === 'ease in') return 'ease-in';
-    if (normalized === 'ease out') return 'ease-out';
-    if (normalized === 'linear') return 'linear';
-    return 'ease-in-out';
-}
-
-function getTransitionStartStyle(type: ResolvedTransitionType, distancePx: number): React.CSSProperties {
-    const offset = Math.max(0, distancePx) * type.direction;
-
-    if (type.base === 'instant') return {};
-    if (type.base === 'fade') return { opacity: 0 };
-    if (type.base === 'slide') {
-        return type.axis === 'x'
-            ? { opacity: 0, transform: `translateX(${offset}px)` }
-            : { opacity: 0, transform: `translateY(${offset}px)` };
+function writeBackgroundPresetsCache(payload: BackgroundPresetsCachePayload) {
+    if (typeof window === 'undefined') return;
+    try {
+        window.sessionStorage.setItem(BACKGROUND_PRESETS_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+        // Ignore cache write failures.
     }
-    if (type.base === 'scale') {
-        return type.axis === 'x'
-            ? { opacity: 0, transform: `translateX(${offset}px) scale(0.95)` }
-            : { opacity: 0, transform: `translateY(${offset}px) scale(0.95)` };
-    }
-    if (type.base === 'wipe') {
-        if (type.axis === 'x') {
-            return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' };
-        }
-        return { opacity: 0.2, clipPath: type.direction === -1 ? 'inset(100% 0 0 0)' : 'inset(0 0 100% 0)' };
-    }
-    if (type.base === 'blur') {
-        return type.axis === 'x'
-            ? { opacity: 0, filter: 'blur(12px)', transform: `translateX(${offset}px)` }
-            : { opacity: 0, filter: 'blur(12px)', transform: `translateY(${offset}px)` };
-    }
-    if (type.base === 'push') {
-        return type.axis === 'x'
-            ? { opacity: 0, transform: `translateX(${offset * 1.4}px)` }
-            : { opacity: 0, transform: `translateY(${offset * 1.4}px)` };
-    }
-    return {};
-}
-
-function buildFigmaImportScript(data: Record<string, unknown>) {
-    const serialized = JSON.stringify(data);
-    return `(() => {
-  const payload = ${serialized};
-  const message = { pluginMessage: { type: "import", data: payload } };
-  const targets = [window.parent, window.top, window];
-  const targetOrigins = [window.location.origin, "null"];
-  let sent = false;
-  for (const target of targets) {
-    if (!target || typeof target.postMessage !== "function") continue;
-    for (const origin of targetOrigins) {
-      try {
-        target.postMessage(message, origin);
-        sent = true;
-      } catch {}
-    }
-  }
-  if (sent) {
-    console.log("Figma import payload sent.");
-    console.log("If nothing imports, open the HTML to Figma plugin UI and run this script there.");
-  } else {
-    console.warn("Unable to reach plugin host. Run this script in the HTML to Figma plugin UI console.");
-  }
-})();`;
 }
 
 export const PreviewWindow: React.FC<PreviewWindowProps> = ({
@@ -434,6 +316,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const [outerHtmlPayload, setOuterHtmlPayload] = useState<{ id: string; html: string } | null>(null);
     const [isOuterHtmlLoading, setIsOuterHtmlLoading] = useState(false);
     const pageTransitionTimerRef = useRef<number | null>(null);
+    const iframeLoadSpanRef = useRef<PerfSpanHandle | null>(null);
 
     const primaryHtmlFile = useMemo(() => findPrimaryHtml(files), [files]);
     const primaryHtmlName = primaryHtmlFile?.name || 'index.html';
@@ -539,12 +422,12 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             command,
             payload,
         };
-        for (const origin of [window.location.origin, 'null']) {
-            try {
-                frame.contentWindow.postMessage(message, origin);
-            } catch {
-                // Try the next allowed target origin.
-            }
+        try {
+            // Design/code preview runs in a sandboxed srcDoc iframe (opaque origin).
+            // Commands must target "*" to reach that frame reliably.
+            frame.contentWindow.postMessage(message, '*');
+        } catch {
+            // noop
         }
     }, [bridgeToken]);
 
@@ -695,6 +578,27 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     const iframeKey = useMemo(() => {
         return `${projectId ?? 'project'}:${currentPageName}:${viewMode}:${frameNonce}`;
     }, [currentPageName, frameNonce, projectId, viewMode]);
+
+    useEffect(() => {
+        iframeLoadSpanRef.current?.end({ status: 'replaced' });
+        iframeLoadSpanRef.current = startPerfSpan('preview_iframe_load', {
+            projectId: projectId ?? null,
+            page: currentPageName,
+            mode: viewMode,
+        });
+    }, [currentPageName, iframeKey, projectId, viewMode]);
+
+    useEffect(() => {
+        return () => {
+            iframeLoadSpanRef.current?.end({ status: 'unmount' });
+            iframeLoadSpanRef.current = null;
+        };
+    }, []);
+
+    const handleIframeLoad = useCallback(() => {
+        iframeLoadSpanRef.current?.end({ status: 'loaded' });
+        iframeLoadSpanRef.current = null;
+    }, []);
 
     useEffect(() => {
         setShowLayers(false);
@@ -968,7 +872,9 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                     : fallbackDefault;
             setDesignPanelDefaultPos(nextDefault);
             setDesignPanelPos((prev) => {
-                if (!prev || isDesignPanelDocked) return nextDefault;
+                // Preserve current panel location when content-driven size changes
+                // (e.g. switching Edit/Prompt to Code mode) and only clamp it to viewport.
+                if (!prev) return nextDefault;
                 return clampDesignPanelPos(prev.x, prev.y, rect.width, rect.height);
             });
         });
@@ -1328,6 +1234,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [codePreviewWidth, isCodeSplitHorizontal]);
 
     const snippets = useMemo((): CodeSnippet[] => {
+        if (!showSnippets) return [] as CodeSnippet[];
+
         const base = (() => {
             try {
                 return generateSnippets(normalizedFiles);
@@ -1338,7 +1246,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
 
         // Aura-like: show effect/pattern snippets only (no section/block snippets).
         return base.filter((snippet) => snippet.source !== 'section' && !(snippet.tags || []).includes('section'));
-    }, [normalizedFiles]);
+    }, [normalizedFiles, showSnippets]);
 
     const filteredSnippets = useMemo(() => {
         const q = snippetQuery.trim().toLowerCase();
@@ -1582,380 +1490,118 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         }
     }, [activeSnippet, editable, files, isDesignView, onFilesChange, postCommand, selected?.id, snippetClassBlock?.className, snippetClassBlock?.css]);
 
-    useEffect(() => {
-        const iframe = iframeRef.current;
-        if (!iframe) return;
+    usePreviewBridgeMessages({
+        iframeRef,
+        bridgeToken,
+        activeTool,
+        isDesignView,
+        showLayers,
+        pinnedSelectionToolsSet,
+        isDraggingDesignPanel,
+        selectedId,
+        files,
+        currentPageName,
+        onFilesChange,
+        onPreviewError,
+        postCommand,
+        computeDockedDesignPanelPos,
+        designPanelRef,
+        pendingSelectedElementScreenRectRef,
+        lastSelectedElementScreenRectRef,
+        lastIframeHtmlRef,
+        setSelected,
+        setOuterHtmlPayload,
+        setIsOuterHtmlLoading,
+        setIsDesignPanelDocked,
+        setDesignPanelDefaultPos,
+        setDesignPanelPos,
+        setLayersTree,
+        setFontsReport,
+        setColorsReport,
+    });
 
-        const handleMessage = (event: MessageEvent) => {
-            if (!iframeRef.current?.contentWindow || event.source !== iframeRef.current.contentWindow) return;
-            const data = event.data;
-            if (!data || data.source !== BRIDGE_SOURCE) return;
-            if (data.token !== bridgeToken) return;
-
-            if (data.type === 'selection') {
-                const nextSelection = data.payload || null;
-                setSelected(nextSelection);
-                setOuterHtmlPayload(null);
-                setIsOuterHtmlLoading(false);
-                setIsDesignPanelDocked(true);
-                if (isDesignView && !activeTool && nextSelection?.id) {
-                    postCommand('getElementRect', { id: nextSelection.id });
-                }
-                return;
-            }
-
-            if (data.type === 'elementRect') {
-                if (isDraggingDesignPanel) return;
-                const id = data.payload?.id ? String(data.payload.id) : '';
-                const rect = data.payload?.rect;
-                const viewport = data.payload?.viewport;
-                if (!id || !rect || !viewport) return;
-                if (!selectedId || selectedId !== id) return;
-
-                const iframe = iframeRef.current;
-                if (!iframe) return;
-                const iframeRect = iframe.getBoundingClientRect();
-
-                const viewportWidth = Number(viewport.width) || 0;
-                const viewportHeight = Number(viewport.height) || 0;
-                if (viewportWidth <= 0 || viewportHeight <= 0) return;
-
-                const scaleX = iframeRect.width / viewportWidth;
-                const scaleY = iframeRect.height / viewportHeight;
-
-                const elementRect = {
-                    left: iframeRect.left + Number(rect.left || 0) * scaleX,
-                    top: iframeRect.top + Number(rect.top || 0) * scaleY,
-                    width: Number(rect.width || 0) * scaleX,
-                    height: Number(rect.height || 0) * scaleY,
-                };
-
-                const panel = designPanelRef.current;
-                if (!panel) {
-                    pendingSelectedElementScreenRectRef.current = elementRect;
-                    return;
-                }
-                const panelRect = panel.getBoundingClientRect();
-                const next = computeDockedDesignPanelPos(elementRect, panelRect.width, panelRect.height);
-                lastSelectedElementScreenRectRef.current = elementRect;
-                pendingSelectedElementScreenRectRef.current = null;
-                setDesignPanelDefaultPos(next);
-                setDesignPanelPos(next);
-                return;
-            }
-
-            if (data.type === 'ready') {
-                if (isDesignView && showLayers) {
-                    postCommand('getLayers', {});
-                }
-                if (activeTool === 'fonts' || pinnedSelectionToolsSet.has('fonts')) {
-                    postCommand('getFontsReport', {});
-                }
-                if (activeTool === 'colors' || pinnedSelectionToolsSet.has('colors')) {
-                    postCommand('getColorsReport', {});
-                }
-                return;
-            }
-
-            if (data.type === 'layers') {
-                const nextTree = data.payload?.tree ?? null;
-                setLayersTree(nextTree as LayerNode | null);
-                return;
-            }
-
-            if (data.type === 'outerHtml') {
-                const id = data.payload?.id ? String(data.payload.id) : '';
-                const html = data.payload?.html ? String(data.payload.html) : '';
-                if (!id || !html) {
-                    setIsOuterHtmlLoading(false);
-                    return;
-                }
-                setOuterHtmlPayload({ id, html });
-                setIsOuterHtmlLoading(false);
-                return;
-            }
-
-            if (data.type === 'error') {
-                const message = data.payload?.message ? String(data.payload.message) : 'Unknown runtime error';
-                onPreviewError?.(message);
-                return;
-            }
-
-            if (data.type === 'fontsReport') {
-                setFontsReport((data.payload ?? null) as FontsReport | null);
-                return;
-            }
-
-            if (data.type === 'colorsReport') {
-                setColorsReport((data.payload ?? null) as ColorsReport | null);
-                return;
-            }
-
-            if (data.type === 'html') {
-                const nextHtml = data.payload?.html ? String(data.payload.html) : '';
-                if (!nextHtml || !onFilesChange) return;
-                const cleaned = stripStudioArtifacts(nextHtml, PREVIEW_PIPELINE_CONFIG);
-                lastIframeHtmlRef.current = cleaned;
-                onFilesChange(setFileContent(files, currentPageName, cleaned, 'html'));
-            }
-        };
-
-        window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
-    }, [activeTool, bridgeToken, computeDockedDesignPanelPos, currentPageName, files, isDesignView, isDraggingDesignPanel, onFilesChange, onPreviewError, pinnedSelectionToolsSet, postCommand, selectedId, showLayers]);
-
-    const cloneFiles = useCallback((input: File[]) => input.map((file) => ({ ...file })), []);
-
-    const pushUndo = useCallback(() => {
-        if (!editable || !onFilesChange) return;
-        setUndoStack((prev) => [...prev, cloneFiles(files)]);
-        setRedoStack([]);
-    }, [cloneFiles, editable, files, onFilesChange]);
-
-    const handleUndo = useCallback(() => {
-        if (!editable || !onFilesChange) return;
-        setUndoStack((prev) => {
-            if (prev.length === 0) return prev;
-            const next = prev.slice(0, -1);
-            const snapshot = prev[prev.length - 1];
-            setRedoStack((redoPrev) => [...redoPrev, cloneFiles(files)]);
-            onFilesChange(cloneFiles(snapshot));
-            setSelected(null);
-            return next;
-        });
-    }, [cloneFiles, editable, files, onFilesChange]);
-
-    const handleRedo = useCallback(() => {
-        if (!editable || !onFilesChange) return;
-        setRedoStack((prev) => {
-            if (prev.length === 0) return prev;
-            const next = prev.slice(0, -1);
-            const snapshot = prev[prev.length - 1];
-            setUndoStack((undoPrev) => [...undoPrev, cloneFiles(files)]);
-            onFilesChange(cloneFiles(snapshot));
-            setSelected(null);
-            return next;
-        });
-    }, [cloneFiles, editable, files, onFilesChange]);
-
-    const applyText = useCallback((text: string) => {
-        if (!editable || !selected?.id) return;
-        pushUndo();
-        postCommand('setText', { id: selected.id, text });
-    }, [editable, postCommand, pushUndo, selected?.id]);
-
-    const applyAttr = useCallback((name: string, value: string) => {
-        if (!editable || !selected?.id) return;
-        pushUndo();
-        postCommand('setAttr', { id: selected.id, name, value });
-    }, [editable, postCommand, pushUndo, selected?.id]);
-
-    const handleRemoveUnusedFonts = useCallback(() => {
-        if (!editable) return;
-        pushUndo();
-        postCommand('removeUnusedFonts', {});
-    }, [editable, postCommand, pushUndo]);
-
-    const handleApplyTypography = useCallback((settings: unknown) => {
-        if (!editable) return;
-        pushUndo();
-        postCommand('setTypography', settings as Record<string, unknown>);
-    }, [editable, postCommand, pushUndo]);
-
-    const handleApplyDetectedFontStyle = useCallback((styleKey: string, update: { weight?: number; tracking?: string; italic?: boolean }) => {
-        if (!editable) return;
-        if (!styleKey) return;
-        pushUndo();
-        postCommand('setDetectedFontStyle', { styleKey, ...update });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleDisableImportedFont = useCallback((family: string) => {
-        if (!editable) return;
-        const name = String(family || '').trim();
-        if (!name) return;
-        pushUndo();
-        postCommand('disableFont', { family: name });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleSetFontClassFamily = useCallback((fromClass: string, toClass: string, customFamily?: string) => {
-        if (!editable) return;
-        const from = String(fromClass || '').trim();
-        const to = String(toClass || '').trim();
-        if (!from || !to) return;
-        pushUndo();
-        postCommand('setFontClassFamily', { fromClass: from, toClass: to, customFamily: customFamily || '' });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleSetFontClassStyle = useCallback((className: string, update: { weight?: number; tracking?: string; italic?: boolean }) => {
-        if (!editable) return;
-        const cn = String(className || '').trim();
-        if (!cn) return;
-        pushUndo();
-        postCommand('setFontClassStyle', { className: cn, ...update });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleHighlightFontClass = useCallback((className: string, enabled: boolean) => {
-        const cn = String(className || '').trim();
-        if (!cn) return;
-        postCommand('setClassHighlight', { className: cn, enabled: Boolean(enabled) });
-    }, [postCommand]);
-
-    const handleApplyColorToSelection = useCallback((property: string, value: string) => {
-        if (!editable) return;
-        if (!selected?.id) return;
-        pushUndo();
-        postCommand('setStyleProperty', { id: selected.id, property, value });
-    }, [editable, postCommand, pushUndo, selected?.id]);
-
-    const handleInvertColorMode = useCallback(() => {
-        if (!editable) return;
-        pushUndo();
-        postCommand('invertColorMode', {});
-    }, [editable, postCommand, pushUndo]);
-
-    const handleReplaceThemeColor = useCallback((fromBase: string, toBase: string) => {
-        if (!editable) return;
-        const from = String(fromBase || '').trim();
-        const to = String(toBase || '').trim();
-        if (!from || !to) return;
-        if (from === to) return;
-        pushUndo();
-        postCommand('replaceThemeColor', { fromBase: from, toBase: to });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleReplaceThemeColorsBulk = useCallback((fromBases: string[], toBase: string) => {
-        if (!editable) return;
-        const to = String(toBase || '').trim();
-        if (!to) return;
-        const list = Array.isArray(fromBases) ? fromBases.map((b) => String(b || '').trim()).filter(Boolean) : [];
-        if (list.length === 0) return;
-        pushUndo();
-        postCommand('replaceThemeColorsBulk', { fromBases: list, toBase: to });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleApplyThemePreset = useCallback((toBase: string) => {
-        if (!editable) return;
-        const to = String(toBase || '').trim();
-        if (!to) return;
-        pushUndo();
-        postCommand('applyThemePreset', { toBase: to });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleRemoveThemeColor = useCallback((base: string) => {
-        if (!editable) return;
-        const b = String(base || '').trim();
-        if (!b) return;
-        pushUndo();
-        postCommand('removeThemeColor', { base: b });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleReplaceColorClass = useCallback((className: string, toValue: string) => {
-        if (!editable) return;
-        const cn = String(className || '').trim();
-        const value = String(toValue || '').trim();
-        if (!cn || !value) return;
-        pushUndo();
-        postCommand('replaceColorClass', { className: cn, toValue: value });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleReplaceColorClassWithTokens = useCallback((fromClass: string, toTokens: string) => {
-        if (!editable) return;
-        const from = String(fromClass || '').trim();
-        const tokens = String(toTokens || '').trim();
-        if (!from || !tokens) return;
-        pushUndo();
-        postCommand('replaceColorClassWithTokens', { fromClass: from, toTokens: tokens });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleUpdateGradientRecipe = useCallback((fromRecipe: string, toRecipe: string) => {
-        if (!editable) return;
-        const from = String(fromRecipe || '').trim();
-        const to = String(toRecipe || '').trim();
-        if (!from || !to) return;
-        if (from === to) return;
-        pushUndo();
-        postCommand('updateGradientRecipe', { fromRecipe: from, toRecipe: to });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleRemoveColorClass = useCallback((className: string) => {
-        if (!editable) return;
-        const cn = String(className || '').trim();
-        if (!cn) return;
-        pushUndo();
-        postCommand('removeColorClass', { className: cn });
-    }, [editable, postCommand, pushUndo]);
-
-    const handleHighlightColor = useCallback((payload: { className?: string; themeBase?: string; enabled: boolean }) => {
-        postCommand('setColorHighlight', payload as unknown as Record<string, unknown>);
-    }, [postCommand]);
-
-    const handleStandardizeColorsToTailwindPalette = useCallback(() => {
-        if (!editable) return;
-        const ok = window.confirm(
-            'Standardize colors to Tailwind palette tokens?\n\nThis converts inline styles and custom Tailwind colors (e.g. bg-brand-*) into the closest Tailwind palette classes so theme/preset swaps affect more of the site. Closest-match conversion may slightly change exact colors.'
-        );
-        if (!ok) return;
-        pushUndo();
-        postCommand('standardizeColorsToTailwindPalette', {});
-    }, [editable, postCommand, pushUndo]);
+    const {
+        applyAttr,
+        applyOuterHtml,
+        applyText,
+        canRedo,
+        canUndo,
+        handleApplyBackground,
+        handleApplyColorToSelection,
+        handleApplyDetectedFontStyle,
+        handleApplyThemePreset,
+        handleApplyTypography,
+        handleDelete,
+        handleDisableImportedFont,
+        handleDuplicate,
+        handleHighlightColor,
+        handleHighlightFontClass,
+        handleInvertColorMode,
+        handleRedo,
+        handleRemoveBackground,
+        handleRemoveColorClass,
+        handleRemoveThemeColor,
+        handleRemoveUnusedFonts,
+        handleReplaceColorClass,
+        handleReplaceColorClassWithTokens,
+        handleReplaceThemeColor,
+        handleReplaceThemeColorsBulk,
+        handleSelectTextLayer,
+        handleSetFontClassFamily,
+        handleSetFontClassStyle,
+        handleStandardizeColorsToTailwindPalette,
+        handleUndo,
+        handleUpdateGradientRecipe,
+        requestOuterHtml,
+    } = usePreviewEditActions({
+        editable,
+        files,
+        onFilesChange,
+        selectedId,
+        currentPageName,
+        currentPageHtml,
+        undoStack,
+        redoStack,
+        iframeRef,
+        postCommand,
+        setUndoStack,
+        setRedoStack,
+        clearSelected: () => setSelected(null),
+        setIsOuterHtmlLoading,
+    });
 
     const [backgroundPresets, setBackgroundPresets] = useState<BackgroundPreset[]>(BACKGROUND_PRESETS);
 
     useEffect(() => {
+        const cache = readBackgroundPresetsCache();
+        if (cache?.items?.length) {
+            setBackgroundPresets(cache.items);
+        }
+
+        const controller = new AbortController();
         // Merge built-in backgrounds with any user-published background components.
-        fetch('/api/backgrounds', { cache: 'no-store' })
+        fetch('/api/backgrounds', { cache: 'no-store', signal: controller.signal })
             .then((res) => (res.ok ? res.json() : null))
             .then((body: null | { items?: BackgroundPreset[] }) => {
+                if (controller.signal.aborted) return;
                 const items = Array.isArray(body?.items) ? body!.items! : null;
                 if (!items || !items.length) return;
                 setBackgroundPresets(items);
+                writeBackgroundPresetsCache({ updatedAt: Date.now(), items });
             })
             .catch(() => {});
+        return () => controller.abort();
     }, []);
 
     const activeBackground = useMemo(() => {
         return getActiveBackgroundFromHtml(currentPageHtml ?? '');
     }, [currentPageHtml]);
 
-    const handleApplyBackground = useCallback((preset: BackgroundPreset) => {
-        if (!editable || !onFilesChange) return;
-        pushUndo();
-        const next = applyBackgroundToHtml(currentPageHtml ?? '', preset);
-        onFilesChange(setFileContent(files, currentPageName, next, 'html'));
-    }, [currentPageHtml, currentPageName, editable, files, onFilesChange, pushUndo]);
-
-    const handleRemoveBackground = useCallback(() => {
-        if (!editable || !onFilesChange) return;
-        pushUndo();
-        const next = removeBackgroundFromHtml(currentPageHtml ?? '');
-        onFilesChange(setFileContent(files, currentPageName, next, 'html'));
-    }, [currentPageHtml, currentPageName, editable, files, onFilesChange, pushUndo]);
-
-    const handleSelectTextLayer = useCallback((id: string) => {
-        if (!id) return;
-        postCommand('selectById', { id });
-    }, [postCommand]);
-
-    const requestOuterHtml = useCallback((id: string) => {
-        if (!id) return;
-        if (!iframeRef.current?.contentWindow) return;
-        setIsOuterHtmlLoading(true);
-        postCommand('getOuterHtml', { id });
-    }, [postCommand]);
-
     const cleanedOuterHtml = useMemo(() => {
         if (!selected?.id) return '';
         if (!outerHtmlPayload || outerHtmlPayload.id !== selected.id) return '';
         return stripStudioAttributesFromFragment(outerHtmlPayload.html, PREVIEW_PIPELINE_CONFIG);
     }, [outerHtmlPayload, selected?.id]);
-
-    const applyOuterHtml = useCallback((html: string) => {
-        if (!editable || !selected?.id) return;
-        const trimmed = (html ?? '').trim();
-        if (!trimmed) return;
-        pushUndo();
-        postCommand('setOuterHtml', { id: selected.id, html: trimmed });
-    }, [editable, postCommand, pushUndo, selected?.id]);
 
     const applyPromptEdit = useCallback((instruction: string) => {
         if (!selected?.id) return;
@@ -1995,280 +1641,39 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         onSendPrompt(prompt);
     }, [cleanedOuterHtml, currentPageName, onSendPrompt, selected?.attrs?.class, selected?.id, selected?.tagName]);
 
-    const handlePickImage = useCallback(() => {
-        setUploadError(null);
-        if (!user) {
-            onAuthClick?.();
-            return;
-        }
-        if (!editable) return;
-        imageInputRef.current?.click();
-    }, [editable, onAuthClick, user]);
-
-    const uploadImageToSupabase = useCallback(async (file: globalThis.File) => {
-        if (!user) {
-            onAuthClick?.();
-            throw new Error('Sign in to upload images.');
-        }
-        if (!canAdminUploadImages) {
-            throw new Error('Only admin accounts can upload images right now.');
-        }
-
-        if (!editable) {
-            throw new Error('Editing is disabled right now.');
-        }
-
-        if (!projectId) {
-            throw new Error('Missing project id. Create/select a project first.');
-        }
-
-        if (!isSupabaseConfigured) {
-            throw new Error('Supabase is not configured.');
-        }
-
-        const ext = (() => {
-            const idx = file.name.lastIndexOf('.');
-            if (idx === -1) return '';
-            return file.name.slice(idx).toLowerCase();
-        })();
-        const objectId = typeof crypto?.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-        const objectPath = `projects/${projectId}/${objectId}${ext}`;
-
-        const { error } = await supabase.storage
-            .from('aether-assets')
-            .upload(objectPath, file, {
-                cacheControl: '3600',
-                upsert: false,
-                contentType: file.type || undefined,
-            });
-
-        if (error) {
-            throw error;
-        }
-
-        const { data } = supabase.storage.from('aether-assets').getPublicUrl(objectPath);
-        const publicUrl = data?.publicUrl ?? '';
-        if (!publicUrl) {
-            throw new Error('Unable to get public URL for uploaded image.');
-        }
-
-        return publicUrl;
-    }, [canAdminUploadImages, editable, onAuthClick, projectId, user]);
-
-    const uploadLibraryImageToSupabase = useCallback(async (file: globalThis.File) => {
-        if (!user) {
-            onAuthClick?.();
-            throw new Error('Sign in to upload images.');
-        }
-        if (!canAdminUploadImages) {
-            throw new Error('Only admin accounts can upload images right now.');
-        }
-
-        if (!isSupabaseConfigured) {
-            throw new Error('Supabase is not configured.');
-        }
-
-        const ext = (() => {
-            const idx = file.name.lastIndexOf('.');
-            if (idx === -1) return '';
-            return file.name.slice(idx).toLowerCase();
-        })();
-        const objectId = typeof crypto?.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-        const objectPath = `library/users/${user.id}/${objectId}${ext}`;
-
-        const { error } = await supabase.storage
-            .from('aether-assets')
-            .upload(objectPath, file, {
-                cacheControl: '3600',
-                upsert: false,
-                contentType: file.type || undefined,
-            });
-
-        if (error) {
-            throw error;
-        }
-
-        const { data } = supabase.storage.from('aether-assets').getPublicUrl(objectPath);
-        const publicUrl = data?.publicUrl ?? '';
-        if (!publicUrl) {
-            throw new Error('Unable to get public URL for uploaded image.');
-        }
-
-        return publicUrl;
-    }, [canAdminUploadImages, onAuthClick, user]);
-
-    const handleImageFileChange = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0] ?? null;
-        event.target.value = '';
-        if (!file) return;
-
-        setUploadError(null);
-
-        try {
-            setIsUploadingImage(true);
-            const publicUrl = await uploadImageToSupabase(file);
-            applyAttr('src', publicUrl);
-        } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : 'Image upload failed.';
-            setUploadError(message);
-        } finally {
-            setIsUploadingImage(false);
-        }
-    }, [applyAttr, uploadImageToSupabase]);
-
-    const handleDuplicate = useCallback(() => {
-        if (!editable || !selected?.id) return;
-        pushUndo();
-        postCommand('duplicate', { id: selected.id });
-    }, [editable, postCommand, pushUndo, selected?.id]);
-
-    const handleDelete = useCallback(() => {
-        if (!editable || !selected?.id) return;
-        pushUndo();
-        postCommand('delete', { id: selected.id });
-    }, [editable, postCommand, pushUndo, selected?.id]);
-
-    const canUndo = editable && undoStack.length > 0;
-    const canRedo = editable && redoStack.length > 0;
-
-    const handleExport = useCallback(async () => {
-        if (exporting) return;
-        setExporting(true);
-        try {
-            await exportProjectAsZip(projectTitle || 'aether-project', files);
-        } finally {
-            setExporting(false);
-        }
-    }, [exporting, files, projectTitle]);
+    const {
+        handleCopyHtml,
+        handleCopyToFigma,
+        handleDownloadHtml,
+        handleExportZip,
+        handleImageFileChange,
+        handlePickImage,
+        uploadLibraryImageToSupabase,
+    } = usePreviewExportFlow({
+        editable,
+        user,
+        canAdminUploadImages,
+        projectId,
+        files,
+        projectTitle,
+        currentPageName,
+        currentPageHtml: currentPageHtml ?? '',
+        exporting,
+        imageInputRef,
+        iframeRef,
+        copyTimerRef,
+        figmaCopyTimerRef,
+        onAuthClick,
+        applyAttr,
+        setExporting,
+        setShowExportMenu,
+        setUploadError,
+        setIsUploadingImage,
+        setCopyStatus,
+        setFigmaCopyStatus,
+    });
 
     const canDownloadZip = normalizedFiles.length > 1 || htmlPages.length > 1;
-
-    const copyHtmlToClipboard = useCallback(async (html: string) => {
-        const payload = html ?? '';
-        if (!payload.trim()) {
-            throw new Error('No HTML available to copy.');
-        }
-
-        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-            const htmlBlob = new Blob([payload], { type: 'text/html' });
-            const textBlob = new Blob([payload], { type: 'text/plain' });
-            await navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })]);
-            return;
-        }
-
-        if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(payload);
-            return;
-        }
-
-        throw new Error('Clipboard API is not available in this browser context.');
-    }, []);
-
-    const handleCopyHtml = useCallback(async () => {
-        const html = currentPageHtml ?? '';
-        if (!html.trim()) {
-            setCopyStatus('error');
-            return;
-        }
-        try {
-            await copyHtmlToClipboard(html);
-            setCopyStatus('copied');
-            if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-            copyTimerRef.current = window.setTimeout(() => setCopyStatus('idle'), 1500);
-        } catch {
-            setCopyStatus('error');
-        }
-    }, [copyHtmlToClipboard, currentPageHtml]);
-
-    const handleDownloadHtml = useCallback(() => {
-        const html = currentPageHtml ?? '';
-        if (!html.trim()) return;
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-        const fileName = currentPageName || 'index.html';
-        saveAs(blob, fileName);
-    }, [currentPageHtml, currentPageName]);
-
-    const handleExportZip = useCallback(async () => {
-        setShowExportMenu(false);
-        await handleExport();
-    }, [handleExport]);
-
-    const handleCopyToFigma = useCallback(async () => {
-        const frame = iframeRef.current;
-        const doc = frame?.contentDocument ?? frame?.contentWindow?.document ?? null;
-        const root = doc?.body ?? null;
-
-        if (!root) {
-            setFigmaCopyStatus('error');
-            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
-            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
-            return;
-        }
-        const docForConversion = root.ownerDocument;
-
-        const attrsToStrip = [ID_ATTR, SELECTED_ATTR, HOVER_ATTR];
-            const removedAttributes: Array<{ element: Element; attr: string; value: string }> = [];
-            const removedInjectedNodes: Array<{ node: Element; parent: Node; next: ChildNode | null }> = [];
-
-        try {
-            const injectedNodes = Array.from(docForConversion.querySelectorAll(`[${INJECT_ATTR}]`));
-            const removableInjectedNodes = injectedNodes.filter((node) =>
-                !injectedNodes.some((parent) => parent !== node && parent.contains(node))
-            );
-            for (const node of removableInjectedNodes) {
-                const parent = node.parentNode;
-                if (!parent) continue;
-                removedInjectedNodes.push({ node, parent, next: node.nextSibling });
-                parent.removeChild(node);
-            }
-
-            for (const attr of attrsToStrip) {
-                docForConversion.querySelectorAll(`[${attr}]`).forEach((element) => {
-                    const value = element.getAttribute(attr);
-                    if (value == null) return;
-                    removedAttributes.push({ element, attr, value });
-                    element.removeAttribute(attr);
-                });
-            }
-
-            const { htmlToFigma } = await import('@builder.io/html-to-figma/browser');
-            const layers = htmlToFigma(root, true, false);
-
-            const payload = {
-                version: 1,
-                source: 'aether-studio',
-                pageName: currentPageName,
-                projectTitle: projectTitle || currentPageName,
-                layers,
-            };
-            const script = buildFigmaImportScript(payload);
-            await navigator.clipboard.writeText(script);
-            setFigmaCopyStatus('copied');
-            setShowExportMenu(false);
-            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
-            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
-        } catch {
-            setFigmaCopyStatus('error');
-            if (figmaCopyTimerRef.current) window.clearTimeout(figmaCopyTimerRef.current);
-            figmaCopyTimerRef.current = window.setTimeout(() => setFigmaCopyStatus('idle'), 1800);
-        } finally {
-            for (let index = removedInjectedNodes.length - 1; index >= 0; index -= 1) {
-                const entry = removedInjectedNodes[index];
-                if (entry.next && entry.next.parentNode === entry.parent) {
-                    entry.parent.insertBefore(entry.node, entry.next);
-                } else {
-                    entry.parent.appendChild(entry.node);
-                }
-            }
-            for (const entry of removedAttributes) {
-                entry.element.setAttribute(entry.attr, entry.value);
-            }
-        }
-    }, [currentPageName, projectTitle]);
 
     const topButton =
         'px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground ' +
@@ -3061,6 +2466,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                         key={iframeKey}
                                         ref={iframeRef} 
                                         srcDoc={srcDoc} 
+                                        onLoad={handleIframeLoad}
                                         sandbox="allow-scripts allow-forms allow-modals" 
                                         style={previewZoomStyle}
                                         className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
@@ -3106,6 +2512,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                         key={iframeKey}
                                         ref={iframeRef}
                                         srcDoc={srcDoc}
+                                        onLoad={handleIframeLoad}
                                         sandbox="allow-scripts allow-forms allow-modals"
                                         style={previewZoomStyle}
                                         className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
@@ -3128,6 +2535,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                                 key={iframeKey}
                                                 ref={iframeRef}
                                                 srcDoc={srcDoc}
+                                                onLoad={handleIframeLoad}
                                                 sandbox="allow-scripts allow-forms allow-modals"
                                                 style={previewZoomStyle}
                                                 className={`border-none ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}

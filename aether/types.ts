@@ -73,6 +73,8 @@ export interface GeneratedProject {
   buildPlan?: string;      // Brief overview of what's being built
   buildSummary?: string;   // Detailed report of features/design
   tokenCount?: number;     // Total tokens used for generation
+  cacheHit?: boolean;      // True when served from exact-match generation cache
+  deduped?: boolean;       // True when joined an in-flight matching request
 }
 
 // AI Provider types for multi-model support

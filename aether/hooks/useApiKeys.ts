@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 
 export type AIProvider = 'gemini' | 'anthropic' | 'openai';
 
@@ -34,8 +35,8 @@ export function useApiKeys(): UseApiKeysReturn {
             return;
         }
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session) {
+            const authSession = await getClientAuthSession();
+            if (!authSession.session) {
                 setConfigured({ gemini: false, anthropic: false, openai: false });
                 return;
             }
@@ -150,7 +151,7 @@ async function requireSupabaseSession() {
     if (!isSupabaseConfigured) {
         throw new Error('Supabase is not configured.');
     }
-    const { data: { session } } = await supabase.auth.getSession();
+    const { session } = await getClientAuthSession();
     if (!session) {
         throw new Error('Sign in to manage API keys.');
     }

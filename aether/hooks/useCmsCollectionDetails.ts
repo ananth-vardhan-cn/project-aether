@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type CmsFieldType =
@@ -120,29 +120,41 @@ function defaultValueForFieldType(fieldType: CmsFieldType): unknown {
     return '';
 }
 
-export function useCmsCollectionDetails(collectionId: string | null): UseCmsCollectionDetailsResult {
+export function useCmsCollectionDetails(collectionId: string | null, enabled = true): UseCmsCollectionDetailsResult {
     const [fields, setFields] = useState<CmsField[]>([]);
     const [items, setItems] = useState<CmsItem[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const refreshRequestIdRef = useRef(0);
 
     const refresh = useCallback(async () => {
+        if (!enabled) return;
+
+        const requestId = refreshRequestIdRef.current + 1;
+        refreshRequestIdRef.current = requestId;
+
         if (!collectionId) {
-            setFields([]);
-            setItems([]);
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setFields([]);
+                setItems([]);
+                setLoading(false);
+            }
             return;
         }
         if (!isSupabaseConfigured) {
-            setFields([]);
-            setItems([]);
-            setLoading(false);
-            setError(null);
+            if (requestId === refreshRequestIdRef.current) {
+                setFields([]);
+                setItems([]);
+                setLoading(false);
+                setError(null);
+            }
             return;
         }
 
-        setLoading(true);
-        setError(null);
+        if (requestId === refreshRequestIdRef.current) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const [fieldsResult, itemsResult] = await Promise.all([
                 supabase
@@ -162,15 +174,21 @@ export function useCmsCollectionDetails(collectionId: string | null): UseCmsColl
 
             const fieldRows = (fieldsResult.data || []) as Array<Record<string, unknown>>;
             const itemRows = (itemsResult.data || []) as Array<Record<string, unknown>>;
-            setFields(fieldRows.map(rowToField));
-            setItems(itemRows.map(rowToItem));
+            if (requestId === refreshRequestIdRef.current) {
+                setFields(fieldRows.map(rowToField));
+                setItems(itemRows.map(rowToItem));
+            }
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : 'Failed to load CMS details.';
-            setError(message);
+            if (requestId === refreshRequestIdRef.current) {
+                setError(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === refreshRequestIdRef.current) {
+                setLoading(false);
+            }
         }
-    }, [collectionId]);
+    }, [collectionId, enabled]);
 
     useEffect(() => {
         refresh();

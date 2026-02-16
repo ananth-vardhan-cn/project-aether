@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -28,7 +29,33 @@ type UnsplashSearchResult = {
   };
 };
 
+const MAX_QUERY_CHARS = 180;
+const UNSPLASH_TIMEOUT_MS = 12_000;
+const UNSPLASH_RATE_LIMIT = {
+  limit: 60,
+  windowMs: 60_000,
+} as const;
+
 export async function GET(request: Request) {
+  const clientIp = getClientIp(request);
+  const rateLimit = checkRateLimit({
+    key: `api:unsplash:${clientIp}`,
+    limit: UNSPLASH_RATE_LIMIT.limit,
+    windowMs: UNSPLASH_RATE_LIMIT.windowMs,
+  });
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait and try again." },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(rateLimit.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   const accessKey = process.env.UNSPLASH_ACCESS_KEY;
   if (!accessKey) {
     return NextResponse.json(
@@ -38,7 +65,7 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const query = (url.searchParams.get("q") || "").trim();
+  const query = (url.searchParams.get("q") || "").trim().slice(0, MAX_QUERY_CHARS);
   const perPage = Math.min(36, Math.max(1, Number(url.searchParams.get("perPage") || "24")));
   const page = Math.min(10, Math.max(1, Number(url.searchParams.get("page") || "1")));
 
@@ -51,24 +78,32 @@ export async function GET(request: Request) {
   apiUrl.searchParams.set("page", String(page));
   apiUrl.searchParams.set("per_page", String(perPage));
 
-  const res = await fetch(apiUrl.toString(), {
-    headers: {
-      Authorization: `Client-ID ${accessKey}`,
-      "Accept-Version": "v1",
-    },
-    cache: "no-store",
-  });
+  let results: UnsplashSearchResult[] = [];
+  try {
+    const res = await fetch(apiUrl.toString(), {
+      headers: {
+        Authorization: `Client-ID ${accessKey}`,
+        "Accept-Version": "v1",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(UNSPLASH_TIMEOUT_MS),
+    });
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: `Unsplash error (${res.status}).` },
+        { status: 502, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const json = (await res.json().catch(() => null)) as null | { results?: UnsplashSearchResult[] };
+    results = Array.isArray(json?.results) ? json.results : [];
+  } catch {
     return NextResponse.json(
-      { error: `Unsplash error (${res.status}). ${text || ""}`.trim() },
+      { error: "Unable to reach Unsplash right now." },
       { status: 502, headers: { "Cache-Control": "no-store" } }
     );
   }
-
-  const json = (await res.json().catch(() => null)) as null | { results?: UnsplashSearchResult[] };
-  const results = Array.isArray(json?.results) ? json!.results! : [];
 
   const mapped = results
     .map((item) => {

@@ -9,6 +9,11 @@
     "dev:turbo": "next dev --turbo",
     "build": "next build",
     "start": "next start",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:unit": "vitest run tests/lib",
+    "test:contracts": "vitest run tests/api",
+    "test:smoke": "node scripts/smoke-local.mjs",
     "lint": "eslint",
     "quality:knip": "knip",
     "quality:knip:report": "node scripts/run-capture.mjs --out reports/knip.json -- knip --no-exit-code --no-progress --reporter json",
@@ -60,6 +65,7 @@
     "knip": "^5.83.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.0.18"
   }
 }

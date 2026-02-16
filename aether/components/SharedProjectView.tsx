@@ -4,6 +4,7 @@ import { Logo } from './ui/Logo';
 import { File } from '../types';
 import { getPreviewHtml } from '../lib/siteFiles';
 import { exportProjectAsZip } from '../lib/exportProject';
+import { CodeBlock, type CodeBlockLanguage } from '@/components/ui/code-block';
 
 interface SharedProject {
     id: string;
@@ -17,6 +18,15 @@ interface SharedProjectViewProps {
     shareId: string;
     initialPath?: string;
     onBack: () => void;
+}
+
+function toCodeLanguage(type?: File["type"]): CodeBlockLanguage {
+    if (type === 'html') return 'html';
+    if (type === 'css') return 'css';
+    if (type === 'javascript') return 'javascript';
+    if (type === 'typescript') return 'typescript';
+    if (type === 'json') return 'json';
+    return 'text';
 }
 
 export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, initialPath, onBack }) => {
@@ -221,9 +231,13 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                             <div className="px-4 py-3 border-b border-white/10 text-xs font-mono text-white/60">
                                 {activeFileName || 'Select a file'}
                             </div>
-                            <pre className="p-4 text-xs leading-relaxed text-white/80 whitespace-pre-wrap font-mono">
-                                {typedFiles.find((f) => f.name === activeFileName)?.content || ''}
-                            </pre>
+                            <div className="h-full p-4">
+                                <CodeBlock
+                                    code={typedFiles.find((f) => f.name === activeFileName)?.content || ''}
+                                    language={toCodeLanguage(typedFiles.find((f) => f.name === activeFileName)?.type)}
+                                    wrapLongLines
+                                />
+                            </div>
                         </div>
                     </div>
                 ) : (

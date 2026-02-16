@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { AccessError, enforceGate, getMarketplaceTemplateGate } from "@/lib/access-gating";
-import type { TemplateFileEntry, TemplateManifest } from "@/lib/marketplace-types";
+import { buildPagesFromFiles, coerceManifest, dedupeProjectFiles, injectBaseHref, parseProjectFiles, pickPreviewCode, type ProjectFile } from "@/lib/marketplace-remix-helpers";
 import { getMarketplaceStoragePaths } from "@/lib/marketplace-supabase";
+import { inferProjectFileType, isHtmlPath, normalizePageSlug, normalizeProjectFilePath, pageSlugToFileName } from "@/lib/page-path";
 import { getUserEntitlements } from "@/lib/pro-access";
+import { startApiPerf } from "@/lib/server-perf";
 import { getSupabaseAdminClient, requireSupabaseUser } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -19,12 +21,6 @@ type SourcePageRow = Record<string, unknown>;
 type SourceCollectionRow = Record<string, unknown>;
 type SourceFieldRow = Record<string, unknown>;
 type SourceItemRow = Record<string, unknown>;
-
-type ProjectFile = {
-  name: string;
-  content: string;
-  type: "html" | "css" | "javascript" | "typescript" | "json";
-};
 
 function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
@@ -49,208 +45,6 @@ function asBoolean(value: unknown, fallback = false) {
     if (lower === "false") return false;
   }
   return fallback;
-}
-
-function normalizeFilePath(filePath: string) {
-  const slash = String(filePath || "").replace(/\\/g, "/").trim();
-  if (!slash) return "";
-  return slash.replace(/^\.?\/*/, "").replace(/\/{2,}/g, "/");
-}
-
-function inferProjectFileType(filePath: string): ProjectFile["type"] {
-  const ext = normalizeFilePath(filePath).split(".").pop()?.toLowerCase();
-  switch (ext) {
-    case "css":
-      return "css";
-    case "json":
-      return "json";
-    case "js":
-    case "jsx":
-      return "javascript";
-    case "ts":
-    case "tsx":
-      return "typescript";
-    case "html":
-    case "htm":
-      return "html";
-    default:
-      return "typescript";
-  }
-}
-
-function isHtmlPath(filePath: string) {
-  const lower = normalizeFilePath(filePath).toLowerCase();
-  return lower.endsWith(".html") || lower.endsWith(".htm");
-}
-
-function normalizePageSlug(value: string) {
-  const normalized = String(value || "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9/_:-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^[-/]+|[-/]+$/g, "");
-  return normalized || "home";
-}
-
-function filePathToPageSlug(filePath: string) {
-  const normalized = normalizeFilePath(filePath).toLowerCase();
-  if (!normalized) return "home";
-  if (normalized === "index.html" || normalized === "index.htm") return "home";
-  const withoutExt = normalized.replace(/\.(html|htm)$/i, "");
-  return normalizePageSlug(withoutExt || "home");
-}
-
-function pageSlugToFileName(pageSlug: string) {
-  const normalized = normalizePageSlug(pageSlug);
-  return normalized === "home" ? "index.html" : `${normalized}.html`;
-}
-
-function labelFromSlug(slug: string) {
-  if (slug === "home") return "Home";
-  const parts = slug
-    .split(/[-_/]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
-  return parts.join(" ") || "Page";
-}
-
-function dedupeProjectFiles(files: ProjectFile[]) {
-  const map = new Map<string, ProjectFile>();
-  for (const file of files) {
-    const normalizedName = normalizeFilePath(file.name);
-    if (!normalizedName) continue;
-    map.set(normalizedName, {
-      name: normalizedName,
-      content: asString(file.content),
-      type: file.type,
-    });
-  }
-  return Array.from(map.values());
-}
-
-function parseProjectFiles(raw: unknown): ProjectFile[] {
-  if (!Array.isArray(raw)) return [];
-  return dedupeProjectFiles(
-    raw
-      .map((entry) => {
-        const row = (entry || {}) as Record<string, unknown>;
-        const name = normalizeFilePath(asString(row.name || ""));
-        if (!name) return null;
-        return {
-          name,
-          content: asString(row.content || ""),
-          type: inferProjectFileType(name),
-        } satisfies ProjectFile;
-      })
-      .filter((entry): entry is ProjectFile => Boolean(entry))
-  );
-}
-
-function injectBaseHref(html: string, baseHref: string) {
-  const source = asString(html);
-  if (!source.trim()) return source;
-  if (/<base\b/i.test(source)) return source;
-
-  const baseTag = `<base href="${baseHref}">`;
-  const headOpen = source.match(/<head\b[^>]*>/i);
-  if (headOpen && headOpen.index != null) {
-    const insertAt = headOpen.index + headOpen[0].length;
-    return `${source.slice(0, insertAt)}${baseTag}${source.slice(insertAt)}`;
-  }
-
-  const htmlOpen = source.match(/<html\b[^>]*>/i);
-  if (htmlOpen && htmlOpen.index != null) {
-    const insertAt = htmlOpen.index + htmlOpen[0].length;
-    return `${source.slice(0, insertAt)}<head>${baseTag}</head>${source.slice(insertAt)}`;
-  }
-
-  return `<!doctype html><html><head>${baseTag}</head><body>${source}</body></html>`;
-}
-
-function pickPreviewCode(files: ProjectFile[], entryPath: string | null, fallback: string) {
-  const normalizedEntry = normalizeFilePath(entryPath || "");
-  if (normalizedEntry) {
-    const entryFile = files.find((file) => normalizeFilePath(file.name) === normalizedEntry);
-    if (entryFile?.content?.trim()) return entryFile.content;
-  }
-  const indexFile = files.find((file) => normalizeFilePath(file.name).toLowerCase() === "index.html");
-  if (indexFile?.content?.trim()) return indexFile.content;
-  const firstHtml = files.find((file) => isHtmlPath(file.name));
-  if (firstHtml?.content?.trim()) return firstHtml.content;
-  return asString(fallback || "");
-}
-
-function coerceManifest(value: unknown): TemplateManifest | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Record<string, unknown>;
-  const filesRaw = Array.isArray(row.files) ? row.files : [];
-  const files = filesRaw
-    .map((entry) => {
-      const file = (entry || {}) as Record<string, unknown>;
-      const filePath = normalizeFilePath(asString(file.path || ""));
-      if (!filePath) return null;
-      const type = asString(file.type || "").toLowerCase() === "binary" ? "binary" : "text";
-      return {
-        path: filePath,
-        size: asNumber(file.size, 0),
-        extension: asString(file.extension || ""),
-        type,
-      } satisfies TemplateFileEntry;
-    })
-    .filter((entry): entry is TemplateFileEntry => Boolean(entry));
-
-  return {
-    slug: asString(row.slug || ""),
-    entryPath: asNullableString(row.entryPath) || undefined,
-    files,
-  };
-}
-
-function buildPagesFromFiles(files: ProjectFile[], entryPath: string | null, previewCode: string) {
-  const htmlBySlug = new Map<string, { slug: string; code: string }>();
-  for (const file of files) {
-    if (!isHtmlPath(file.name)) continue;
-    const slug = filePathToPageSlug(file.name);
-    if (!htmlBySlug.has(slug)) {
-      htmlBySlug.set(slug, { slug, code: file.content || "" });
-    }
-  }
-
-  if (htmlBySlug.size === 0 && previewCode.trim()) {
-    return {
-      rows: [
-        {
-          name: "Home",
-          page_slug: "home",
-          code: previewCode,
-          sort_order: 0,
-          is_dynamic_page: false,
-        },
-      ],
-      homePageSlug: "home",
-    };
-  }
-
-  const entrySlug = entryPath && isHtmlPath(entryPath) ? filePathToPageSlug(entryPath) : null;
-  const ordered = Array.from(htmlBySlug.values()).sort((a, b) => {
-    if (entrySlug && a.slug === entrySlug && b.slug !== entrySlug) return -1;
-    if (entrySlug && b.slug === entrySlug && a.slug !== entrySlug) return 1;
-    if (a.slug === "home" && b.slug !== "home") return -1;
-    if (b.slug === "home" && a.slug !== "home") return 1;
-    return a.slug.localeCompare(b.slug);
-  });
-
-  const rows = ordered.map((page, index) => ({
-    name: labelFromSlug(page.slug),
-    page_slug: page.slug,
-    code: page.code || "",
-    sort_order: index,
-    is_dynamic_page: false,
-  }));
-  const homePageSlug = rows.find((row) => row.page_slug === "home")?.page_slug || rows[0]?.page_slug || "home";
-  return { rows, homePageSlug };
 }
 
 function mapTemplatePrivateAccess(template: TemplateRow, userId: string) {
@@ -532,7 +326,7 @@ async function cloneFromManifest(args: {
 
   const textFiles = manifest.files
     .filter((entry) => entry.type === "text")
-    .map((entry) => ({ ...entry, path: normalizeFilePath(entry.path) }))
+    .map((entry) => ({ ...entry, path: normalizeProjectFilePath(entry.path) }))
     .filter((entry) => Boolean(entry.path));
   if (!textFiles.length) {
     throw new Error("Template has no remixable source files.");
@@ -603,75 +397,86 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  const perf = startApiPerf("api.marketplace.remix.post", request);
+  const done = (response: NextResponse) => perf.finalize(response);
   const { slug } = await params;
   const normalizedSlug = asString(slug).trim().toLowerCase();
+  perf.setMeta("slug", normalizedSlug || null);
   if (!normalizedSlug) {
-    return NextResponse.json({ error: "Template slug is required." }, { status: 400 });
+    return done(NextResponse.json({ error: "Template slug is required." }, { status: 400 }));
   }
 
   try {
-    const user = await requireSupabaseUser(request);
-    const gate = await getMarketplaceTemplateGate(normalizedSlug);
+    const user = await perf.measure("auth", () => requireSupabaseUser(request));
+    const gate = await perf.measure("load_gate", () => getMarketplaceTemplateGate(normalizedSlug));
     if (!gate) {
-      return NextResponse.json({ error: "Template not found." }, { status: 404 });
+      return done(NextResponse.json({ error: "Template not found." }, { status: 404 }));
     }
-    await enforceGate(request, gate);
+    await perf.measure("enforce_gate", () => enforceGate(request, gate));
 
-    const template = await fetchTemplateBySlug(normalizedSlug);
+    const template = await perf.measure("fetch_template", () => fetchTemplateBySlug(normalizedSlug));
     if (!template) {
-      return NextResponse.json({ error: "Template not found." }, { status: 404 });
+      return done(NextResponse.json({ error: "Template not found." }, { status: 404 }));
     }
 
     const access = mapTemplatePrivateAccess(template, user.id);
     if (!access.allowed) {
-      return NextResponse.json(
+      return done(NextResponse.json(
         { error: "This template is private and source remix is disabled." },
         { status: 403 }
-      );
+      ));
     }
 
-    const entitlements = await getUserEntitlements(user.id);
+    const entitlements = await perf.measure("entitlements", () => getUserEntitlements(user.id));
     const pageLimit = entitlements.isPro ? PRO_PAGE_LIMIT : FREE_PAGE_LIMIT;
+    perf.setMeta("pageLimit", pageLimit);
 
     let remixResult: { projectId: string; homePageSlug: string };
     const sourceProjectId = asString(template.source_project_id || "").trim();
+    perf.setMeta("remixSource", sourceProjectId ? "project" : "manifest");
     if (sourceProjectId) {
-      remixResult = await cloneFromSourceProject({
-        template,
-        userId: user.id,
-        pageLimit,
-      });
+      remixResult = await perf.measure("clone_from_source_project", () =>
+        cloneFromSourceProject({
+          template,
+          userId: user.id,
+          pageLimit,
+        })
+      );
     } else {
-      remixResult = await cloneFromManifest({
-        template,
-        userId: user.id,
-        slug: normalizedSlug,
-        pageLimit,
-      });
+      remixResult = await perf.measure("clone_from_manifest", () =>
+        cloneFromManifest({
+          template,
+          userId: user.id,
+          slug: normalizedSlug,
+          pageLimit,
+        })
+      );
     }
 
     try {
       const admin = getSupabaseAdminClient();
-      await admin.rpc("increment_marketplace_template_remixes", { p_slug: normalizedSlug });
-      await admin.rpc("increment_marketplace_template_downloads", { p_slug: normalizedSlug });
+      await perf.measure("analytics_counters", async () => {
+        await admin.rpc("increment_marketplace_template_remixes", { p_slug: normalizedSlug });
+        await admin.rpc("increment_marketplace_template_downloads", { p_slug: normalizedSlug });
+      });
     } catch {
       // best effort analytics
     }
 
-    return NextResponse.json(
+    return done(NextResponse.json(
       {
         projectId: remixResult.projectId,
         homePageSlug: remixResult.homePageSlug,
         homePageFileName: pageSlugToFileName(remixResult.homePageSlug),
       },
       { headers: { "Cache-Control": "no-store" } }
-    );
+    ));
   } catch (err: unknown) {
     if (err instanceof AccessError) {
-      return NextResponse.json(err.payload, { status: err.status });
+      return done(NextResponse.json(err.payload, { status: err.status }));
     }
     const message = err instanceof Error ? err.message : "Failed to remix template.";
     const status = message.toLowerCase().includes("unauthorized") ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    return done(NextResponse.json({ error: message }, { status }));
   }
 }
