@@ -91,7 +91,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
         if (!project || !typedFiles.length || isDownloading) return;
         setIsDownloading(true);
         try {
-            await exportProjectAsZip(project.name || 'aether-project', typedFiles);
+            await exportProjectAsZip(project.name || 'badger-project', typedFiles);
         } finally {
             setIsDownloading(false);
         }
@@ -140,7 +140,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                         onClick={onBack}
                         className="px-6 py-3 bg-primary text-primary-foreground font-medium rounded-full shadow-sm micro hover:bg-primary/90"
                     >
-                        Go to Aether
+                        Go to Badger
                     </button>
                 </div>
             </div>
@@ -191,7 +191,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                     <div className="group relative flex items-center gap-2 px-4 py-2 bg-background rounded-full border border-border micro cursor-pointer shadow-sm hover:bg-muted" onClick={onBack}>
                         <Logo className="w-4 h-4 relative z-10" />
                         <span className="text-xs font-medium text-muted-foreground relative z-10">Built with</span>
-                        <span className="font-semibold text-sm tracking-tight text-foreground relative z-10">Aether</span>
+                        <span className="font-semibold text-sm tracking-tight text-foreground relative z-10">Badger</span>
                         <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground relative z-10">Beta</span>
                     </div>
                 </div>

@@ -468,7 +468,7 @@ export function PublishPanel({
                         </label>
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={includeWatermark} onChange={(e) => setIncludeWatermark(e.target.checked)} />
-                            <span>Include Aura watermark</span>
+                            <span>Include Badger watermark</span>
                         </label>
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={shareSourceCode} disabled={!canUsePrivate} onChange={(e) => setShareSourceCode(e.target.checked)} />

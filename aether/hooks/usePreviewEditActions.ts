@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { File } from '../types';
 import type { BackgroundPreset } from '../lib/backgroundComponents';
-import { applyBackgroundToHtml, removeBackgroundFromHtml } from '../lib/backgroundComponents';
+import { applyBackgroundToHtml, removeBackgroundFromHtml, type BackgroundScope } from '../lib/backgroundComponents';
 import { setFileContent } from '../lib/siteFiles';
 
 type UsePreviewEditActionsArgs = {
@@ -231,10 +231,10 @@ export function usePreviewEditActions({
     postCommand('standardizeColorsToTailwindPalette', {});
   }, [editable, postCommand, pushUndo]);
 
-  const handleApplyBackground = useCallback((preset: BackgroundPreset) => {
+  const handleApplyBackground = useCallback((preset: BackgroundPreset, options?: { scope?: BackgroundScope }) => {
     if (!editable || !onFilesChange) return;
     pushUndo();
-    const next = applyBackgroundToHtml(currentPageHtml ?? '', preset);
+    const next = applyBackgroundToHtml(currentPageHtml ?? '', preset, options);
     onFilesChange(setFileContent(files, currentPageName, next, 'html'));
   }, [currentPageHtml, currentPageName, editable, files, onFilesChange, pushUndo]);
 

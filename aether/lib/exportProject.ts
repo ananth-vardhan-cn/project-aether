@@ -4,7 +4,7 @@ import { File } from '../types';
 
 /**
  * Export the current project as a static site zip (HTML/CSS/JS/etc).
- * This matches an "Aura-style" output that can be deployed anywhere.
+ * This matches a "Badger-style" output that can be deployed anywhere.
  */
 export async function exportProjectAsZip(
     projectName: string,

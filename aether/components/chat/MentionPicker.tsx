@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChatAttachment, File, Project } from '../../types';
@@ -938,15 +940,41 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
         if (source === 'templates') {
             const t = selected as MarketplaceTemplate;
             if (tab === 'preview') {
+                const imagePath = (t.coverImage || t.screenshots?.[0] || '').trim();
+                const imageSrc = imagePath
+                    ? (imagePath.startsWith('http') || imagePath.startsWith('/'))
+                        ? imagePath
+                        : `/api/marketplace/${encodeURIComponent(t.slug)}/media/${encodeURIComponent(imagePath)}`
+                    : null;
                 return (
-                    <div className='h-full w-full p-3'>
-                        <div className='h-[60vh] overflow-hidden rounded-2xl border border-border bg-black'>
-                            <iframe
-                                title={`Preview ${t.name}`}
-                                src={`/api/marketplace/${t.slug}/preview`}
-                                className='h-full w-full'
-                                sandbox='allow-scripts'
-                            />
+                    <div className='h-full w-full p-4 overflow-hidden flex flex-col'>
+                        <div className='text-sm font-semibold text-foreground mb-3 flex items-center justify-between gap-3'>
+                            <span className='truncate'>{t.name}</span>
+                            <a
+                                href={`/marketplace/${encodeURIComponent(t.slug)}`}
+                                target='_blank'
+                                rel='noreferrer'
+                                className='text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 shrink-0'
+                                title='Open template'
+                            >
+                                Open
+                                <Icons.ExternalLink size={12} />
+                            </a>
+                        </div>
+                        <div className='flex-1 min-h-0 overflow-hidden rounded-2xl border border-border bg-muted'>
+                            {imageSrc ? (
+                                <img
+                                    src={imageSrc}
+                                    alt={`${t.name} preview`}
+                                    className='h-full w-full object-cover object-top'
+                                    loading='eager'
+                                    decoding='async'
+                                />
+                            ) : (
+                                <div className='h-full w-full grid place-items-center text-sm text-muted-foreground'>
+                                    No preview image
+                                </div>
+                            )}
                         </div>
                     </div>
                 );
@@ -1017,7 +1045,6 @@ export function MentionPickerModal({ source, onClose, onBack, onInsert, projects
                             </a>
                         </div>
                         <div className='overflow-hidden rounded-2xl border border-border bg-muted'>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={`/api/components/${c.slug}/thumb`} alt={c.title} className='w-full h-[55vh] object-cover' />
                         </div>
                     </div>

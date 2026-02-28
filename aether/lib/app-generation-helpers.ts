@@ -1,7 +1,22 @@
 export function getGenerationFailureMessage(error: unknown): { message: string; retryable: boolean } {
-  const errorLike = error as { message?: string; status?: number };
+  const errorLike = error as { message?: string; status?: number; code?: string };
   const message = errorLike?.message || '';
   const lowered = message.toLowerCase();
+  const normalizedCode = String(errorLike?.code || '').trim().toUpperCase();
+
+  if (normalizedCode === 'CONCURRENCY_LIMIT') {
+    return {
+      message: 'You already have a generation in progress (running or queued). If you don’t see it, wait ~2 minutes and retry.',
+      retryable: false,
+    };
+  }
+
+  if (normalizedCode === 'RATE_LIMITED') {
+    return {
+      message: 'Too many generations started too quickly. Please wait a minute and try again.',
+      retryable: false,
+    };
+  }
 
   if (
     lowered.includes('generation_quota_exceeded') ||
@@ -23,8 +38,8 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
 
   if (errorLike.message?.includes('429') || errorLike.status === 429 || errorLike.message?.includes('quota')) {
     return {
-      message: 'You have exceeded the API rate limit (429). Please try again in a minute or check your API key quota.',
-      retryable: true,
+      message: 'You have exceeded the generation rate limit (429). Please try again in a minute.',
+      retryable: false,
     };
   }
 
@@ -32,6 +47,20 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
     return {
       message: 'The request timed out. Please retry.',
       retryable: true,
+    };
+  }
+
+  if (lowered.includes('worker_limit')) {
+    return {
+      message: 'The model hit an execution limit. Try a shorter prompt or switch to Gemini 3 Flash.',
+      retryable: false,
+    };
+  }
+
+  if (lowered.includes('generation_output_too_large')) {
+    return {
+      message: 'Generation output was too large. Try a shorter prompt or switch to Gemini 3 Flash.',
+      retryable: false,
     };
   }
 
@@ -44,7 +73,7 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
   }
 
   return {
-    message: 'I encountered an issue connecting to the Aether. Please ensure your API key is valid.',
+    message: 'I encountered an issue connecting to the generation service. Please try again.',
     retryable: false,
   };
 }

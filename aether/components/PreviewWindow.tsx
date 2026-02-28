@@ -21,6 +21,7 @@ import type { LayerNode } from './preview/LayersPanel';
 import type { ColorsReport, FontsReport } from './SelectionToolsModal';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
 import { isAdminEmailClient } from '@/lib/admin-access';
+import { SHOW_FIGMA_EXPORT_UI } from '@/lib/features';
 import {
     BRIDGE_SOURCE,
     clampPreviewZoom,
@@ -1244,7 +1245,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
             }
         })();
 
-        // Aura-like: show effect/pattern snippets only (no section/block snippets).
+        // Badger-like: show effect/pattern snippets only (no section/block snippets).
         return base.filter((snippet) => snippet.source !== 'section' && !(snippet.tags || []).includes('section'));
     }, [normalizedFiles, showSnippets]);
 
@@ -1323,7 +1324,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
         const className = `snippet-${snippet.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
         const classSelector = `.${className}`;
 
-        // Declarations-only snippet (Aura style): wrap into a reusable class.
+        // Declarations-only snippet (Badger style): wrap into a reusable class.
         if (!raw.includes('{')) {
             const decls = raw
                 .split('\n')
@@ -1707,7 +1708,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
 
     return ( 
         <div className="h-full flex flex-col bg-background border-l border-border"> 
-            <div className="shrink-0 border-b border-border bg-background/80 backdrop-blur relative z-30 px-3 py-2 space-y-2"> 
+            <div className="shrink-0 border-b border-border bg-background/90 relative z-30 px-3 py-2 space-y-2"> 
                 <div className="flex items-center justify-between gap-2"> 
                     <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto scrollbar-hide"> 
                         <button 
@@ -1952,18 +1953,20 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                     {copyStatus === 'copied' ? 'Copied!' : copyStatus === 'error' ? 'Copy failed' : 'Copy HTML'} 
                                 </button> 
 
-                                <button
-                                    type="button"
-                                    onClick={handleCopyToFigma}
-                                    className="w-full px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-muted micro flex items-center gap-2"
-                                >
-                                    <Icons.Copy size={14} />
-                                    {figmaCopyStatus === 'copied'
-                                        ? 'Figma script copied'
-                                        : figmaCopyStatus === 'error'
-                                            ? 'Figma export failed'
-                                            : 'Copy to Figma'}
-                                </button>
+                                {SHOW_FIGMA_EXPORT_UI ? (
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyToFigma}
+                                        className="w-full px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-muted micro flex items-center gap-2"
+                                    >
+                                        <Icons.Copy size={14} />
+                                        {figmaCopyStatus === 'copied'
+                                            ? 'Figma script copied'
+                                            : figmaCopyStatus === 'error'
+                                                ? 'Figma export failed'
+                                                : 'Copy to Figma'}
+                                    </button>
+                                ) : null}
  
                                 {canDownloadZip && ( 
                                     <button 

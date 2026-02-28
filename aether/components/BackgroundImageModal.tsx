@@ -389,7 +389,7 @@ export function BackgroundImageModal({
           <div className="space-y-3">
             <div className="text-xs font-semibold text-muted-foreground">Browse Images</div>
             <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted p-1">
-              {tabBtn("aether", "Aether")}
+              {tabBtn("aether", "Badger")}
               {tabBtn("unsplash", "Unsplash")}
               {tabBtn("mine", "Mine")}
             </div>

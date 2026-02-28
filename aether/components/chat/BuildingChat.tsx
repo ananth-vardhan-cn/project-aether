@@ -3,14 +3,20 @@ import dynamic from 'next/dynamic';
 import { MessageRole, ViewState, AI_MODELS, type ChatAttachment } from '../../types';
 import { Icons } from '../ui/Icons';
 import { sanitizePrompt, getPromptLimits } from '../../lib/sanitize';
+import { getPreviewHtml } from '../../lib/siteFiles';
 import { BuildSummaryCard, PersistedActionsCard } from '../BuildCard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AssistantMessageActions } from './AssistantMessageActions';
 import { SystemErrorCard } from './SystemErrorCard';
 import { ChatInputBox } from './ChatInputBox';
 import { SiteFooter } from '@/components/site-footer';
+import { EngagementMetrics } from '@/components/ui/engagement-metrics';
+import { BrowseCardSkeleton } from '@/components/ui/browse-card-skeleton';
+import { ImageWithSkeleton } from '@/components/ui/image-with-skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { MarketplaceTemplate } from '@/lib/marketplace-types';
 import type { ChatInterfaceProps } from './chatInterfaceTypes';
+import { Repeat2 } from 'lucide-react';
 
 const VersionHistoryView = dynamic(
     () => import('./VersionHistoryView').then((mod) => mod.VersionHistoryView),
@@ -34,6 +40,10 @@ type LandingTemplatesCachePayload = {
     trending: MarketplaceTemplate[];
     latest: MarketplaceTemplate[];
 };
+
+function isTemplateRemixable(template: MarketplaceTemplate) {
+    return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
+}
 
 function readLandingTemplatesCache(): LandingTemplatesCachePayload | null {
     if (typeof window === 'undefined') return null;
@@ -73,7 +83,6 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
         generationSteps,
         projects = [],
         onSelectProject,
-        onDeleteProject,
         onPinProject,
         versions = [],
         versionsLoading = false,
@@ -108,6 +117,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
     const [templatesError, setTemplatesError] = useState<string | null>(null);
     const [trendingTemplates, setTrendingTemplates] = useState<MarketplaceTemplate[]>([]);
     const [latestTemplates, setLatestTemplates] = useState<MarketplaceTemplate[]>([]);
+    const templateMediaReadyCache = useMemo(() => new Set<string>(), []);
     const [showAllTrendingTemplates, setShowAllTrendingTemplates] = useState(false);
     const [showAllFreeTemplates, setShowAllFreeTemplates] = useState(false);
     const [showAllProTemplates, setShowAllProTemplates] = useState(false);
@@ -293,17 +303,24 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
     // ----------------------------------------------------------------------
     if (viewState === ViewState.LANDING) {
         return (
-            <div className="flex-1 flex flex-col h-full w-full overflow-y-scroll custom-scrollbar bg-transparent relative selection:bg-primary selection:text-primary-foreground">
-
-                {/* Subtle glassy spotlight */}
+            <div className="flex-1 min-h-0 flex flex-col h-full w-full bg-transparent relative overflow-hidden selection:bg-primary selection:text-primary-foreground">
+                {/* Subtle glassy spotlight (kept outside the scroller to avoid repaint jank while scrolling) */}
                 <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
                     <div
                         className="absolute -top-24 left-1/2 -translate-x-1/2 h-[440px] w-[760px] rounded-[999px] opacity-45 blur-3xl"
                         style={{
-                            background: 'radial-gradient(circle at 30% 30%, var(--bg-spot-1), transparent 60%), radial-gradient(circle at 70% 10%, var(--bg-spot-2), transparent 60%)',
+                            background:
+                                'radial-gradient(circle at 30% 30%, var(--bg-spot-1), transparent 60%), radial-gradient(circle at 70% 10%, var(--bg-spot-2), transparent 60%)',
+                            transform: 'translateZ(0)',
+                            willChange: 'transform',
                         }}
                     />
                 </div>
+
+                <div
+                    className="flex-1 min-h-0 flex flex-col h-full w-full overflow-y-auto overscroll-contain custom-scrollbar bg-transparent relative z-10"
+                    style={{ scrollbarGutter: 'stable' }}
+                >
 
 	                {/* HERO SECTION - Leave a small peek for projects below */}
 	                <div className="min-h-[calc(100vh-140px)] flex flex-col items-center justify-center p-6 relative z-10">
@@ -382,61 +399,59 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                 </div>
 
 	                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-	                                    {visibleLandingProjects.map((project, index) => (
-                                            <motion.div
+	                                    {visibleLandingProjects.map((project) => (
+                                            <div
                                                 key={project.id}
-                                                initial={{ opacity: 0, y: 20 }}
-                                                whileInView={{ opacity: 1, y: 0 }}
-                                            viewport={{ once: true, margin: "-50px" }}
-                                            transition={{ duration: 0.5, delay: index * 0.1 }}
-                                            className="group relative flex flex-col h-[320px] overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
-                                        >
+                                                role="button"
+                                                tabIndex={0}
+                                                onClick={() => onSelectProject && onSelectProject(project.id)}
+                                                onKeyDown={(event) => {
+                                                    if (!onSelectProject) return;
+                                                    if (event.key === "Enter" || event.key === " ") {
+                                                        event.preventDefault();
+                                                        onSelectProject(project.id);
+                                                    }
+                                                }}
+                                                className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+                                            >
                                             {/* Project Preview */}
                                             <div
-                                                onClick={() => onSelectProject && onSelectProject(project.id)}
-                                                className="relative h-[65%] w-full overflow-hidden bg-muted border-b border-border cursor-pointer"
+                                                className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg"
                                             >
-                                                {project.previewCode ? (
-                                                    <div className="w-full h-full relative pointer-events-none select-none">
-                                                        <iframe
-                                                            srcDoc={project.previewCode}
-                                                            sandbox="allow-scripts"
-                                                            className="w-full h-full border-none bg-white"
-                                                            tabIndex={-1}
-                                                            loading="lazy"
-                                                            title={`Preview of ${project.name}`}
-                                                        />
-                                                        {/* Overlay to ensure clicks go to parent */}
-                                                        <div className="absolute inset-0 bg-transparent"></div>
-                                                    </div>
+                                                {getPreviewHtml(project.files, project.previewCode || '') ? (
+                                                    <iframe
+                                                        title={`Preview ${project.name}`}
+                                                        srcDoc={getPreviewHtml(project.files, project.previewCode || '')}
+                                                        className="absolute inset-0 h-full w-full bg-black pointer-events-none"
+                                                        sandbox="allow-scripts"
+                                                        loading="lazy"
+                                                    />
                                                 ) : (
-                                                    <div className="flex items-center justify-center h-full text-muted-foreground">
-                                                        <Icons.Layout size={48} />
+                                                    <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                                                        <div className="flex flex-col items-center gap-2 px-6 text-center">
+                                                            <Icons.Layout size={44} />
+                                                            <div className="text-xs font-semibold text-muted-foreground">
+                                                                No preview
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 )}
                                             </div>
 
                                             {/* Project Info */}
-                                            <div className="flex-1 p-5 flex flex-col justify-between">
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div onClick={() => onSelectProject && onSelectProject(project.id)} className="cursor-pointer">
-                                                        <h3 className="text-lg font-bold text-foreground leading-tight line-clamp-1 micro">
-                                                            {project.name}
-                                                        </h3>
-                                                        <p className="text-xs text-muted-foreground font-mono mt-1">
-                                                            {new Date(project.lastModified).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                                                        </p>
-                                                    </div>
-
+                                            <div className="space-y-2 px-4">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+                                                        {project.name}
+                                                    </h3>
                                                     <div className="flex items-center gap-1">
-                                                        {/* Pin Button */}
-                                                        {onPinProject && (
+                                                        {onPinProject ? (
                                                             <button
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     onPinProject(project.id, !project.isPinned);
                                                                 }}
-                                                                className={`p-2 rounded-lg micro ${project.isPinned
+                                                                className={`rounded-full p-2 micro ${project.isPinned
                                                                     ? 'text-foreground bg-muted'
                                                                     : 'text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover:opacity-100'
                                                                     }`}
@@ -444,43 +459,38 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                                             >
                                                                 <Icons.Pin size={16} className={project.isPinned ? 'fill-current' : ''} />
                                                             </button>
-                                                        )}
-
-                                                        {onDeleteProject && (
-                                                            <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    onDeleteProject(project.id);
-                                                                }}
-                                                                className="p-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg micro opacity-0 group-hover:opacity-100"
-                                                                title="Delete Project"
-                                                            >
-                                                                <Icons.Trash size={16} />
-                                                            </button>
-                                                        )}
+                                                        ) : null}
                                                     </div>
                                                 </div>
 
-                                                <div
-                                                    onClick={() => onSelectProject && onSelectProject(project.id)}
-                                                    className="flex items-center justify-between mt-2 cursor-pointer"
-                                                >
-                                                    <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground uppercase tracking-wider">
-                                                        <Icons.FileGeneric size={12} />
-                                                        <span>{project.files.length} Files</span>
+                                                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                                    <div className="flex min-w-0 items-center gap-2 text-xs">
+                                                        <span className="text-muted-foreground">updated</span>
+                                                        <span className="truncate text-sm font-normal text-muted-foreground">
+                                                            {new Date(project.lastModified).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                                        </span>
                                                     </div>
-                                                    <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center group-hover:bg-primary group-hover:text-primary-foreground text-muted-foreground micro">
-                                                        <Icons.ChevronRight size={14} />
-                                                    </div>
+                                                    <span className="inline-flex items-center gap-3 text-[11px] font-medium text-muted-foreground">
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <Icons.FileGeneric size={12} className="opacity-70" />
+                                                            {project.files.length}
+                                                        </span>
+                                                    </span>
                                                 </div>
                                             </div>
-                                        </motion.div>
+                                        </div>
                                     ))}
                             </div>
                                 </section>
                             ) : null}
 
-                            {templatesLoading ? (
+                            {templatesLoading && trendingTemplates.length === 0 && freeTemplates.length === 0 && proTemplates.length === 0 ? (
+                                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                                    {Array.from({ length: 6 }).map((_, idx) => (
+                                        <BrowseCardSkeleton key={`building-template-skel-${idx}`} dense />
+                                    ))}
+                                </div>
+                            ) : templatesLoading ? (
                                 <div className="rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
                                     Loading templates...
                                 </div>
@@ -516,46 +526,16 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                     </div>
 
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                        {visibleTrendingTemplates.map((template, index) => {
-                                            const coverSrc = resolveTemplateCoverSrc(template);
-                                            return (
-                                                <motion.div
-                                                    key={`trending-${template.slug}`}
-                                                    initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
-                                                    transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
-                                                    onClick={() => openTemplate(template.slug)}
-                                                >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
-                                                        {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
-                                                        ) : (
-                                                            <div className="flex h-full items-center justify-center text-muted-foreground">
-                                                                <Icons.Layout size={48} />
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${template.premium ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
-                                                                    {template.premium ? 'PRO' : 'FREE'}
-                                                                </span>
-                                                            </div>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
-                                                        </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>{typeof template.downloadsCount === 'number' ? `${template.downloadsCount} downloads` : `${template.fileCount} files`}</span>
-                                                        </div>
-                                                    </div>
-                                                </motion.div>
-                                            );
-                                        })}
+                                        {visibleTrendingTemplates.map((template, index) => (
+                                            <LandingTemplateCard
+                                                key={`trending-${template.slug}`}
+                                                template={template}
+                                                coverSrc={resolveTemplateCoverSrc(template)}
+                                                isAboveFold={index < 6 ? true : false}
+                                                onOpen={() => openTemplate(template.slug)}
+                                                mediaReadyCache={templateMediaReadyCache}
+                                            />
+                                        ))}
                                     </div>
                                 </section>
                             ) : null}
@@ -584,41 +564,16 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                     </div>
 
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                        {visibleFreeTemplates.map((template, index) => {
-                                            const coverSrc = resolveTemplateCoverSrc(template);
-                                            return (
-                                                <motion.div
-                                                    key={`free-${template.slug}`}
-                                                    initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
-                                                    transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
-                                                    onClick={() => openTemplate(template.slug)}
-                                                >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
-                                                        {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
-                                                        ) : (
-                                                            <div className="flex h-full items-center justify-center text-muted-foreground">
-                                                                <Icons.Layout size={48} />
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
-                                                        </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>{typeof template.viewsCount === 'number' ? `${template.viewsCount} views` : `${template.fileCount} files`}</span>
-                                                        </div>
-                                                    </div>
-                                                </motion.div>
-                                            );
-                                        })}
+                                        {visibleFreeTemplates.map((template, index) => (
+                                            <LandingTemplateCard
+                                                key={`free-${template.slug}`}
+                                                template={template}
+                                                coverSrc={resolveTemplateCoverSrc(template)}
+                                                isAboveFold={index < 6 ? true : false}
+                                                onOpen={() => openTemplate(template.slug)}
+                                                mediaReadyCache={templateMediaReadyCache}
+                                            />
+                                        ))}
                                     </div>
                                 </section>
                             ) : null}
@@ -647,46 +602,16 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                     </div>
 
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                        {visibleProTemplates.map((template, index) => {
-                                            const coverSrc = resolveTemplateCoverSrc(template);
-                                            return (
-                                                <motion.div
-                                                    key={`pro-${template.slug}`}
-                                                    initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
-                                                    transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
-                                                    onClick={() => openTemplate(template.slug)}
-                                                >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
-                                                        {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
-                                                        ) : (
-                                                            <div className="flex h-full items-center justify-center text-muted-foreground">
-                                                                <Icons.Layout size={48} />
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                                                                    PRO
-                                                                </span>
-                                                            </div>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
-                                                        </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>PRO</span>
-                                                        </div>
-                                                    </div>
-                                                </motion.div>
-                                            );
-                                        })}
+                                        {visibleProTemplates.map((template, index) => (
+                                            <LandingTemplateCard
+                                                key={`pro-${template.slug}`}
+                                                template={template}
+                                                coverSrc={resolveTemplateCoverSrc(template)}
+                                                isAboveFold={index < 6 ? true : false}
+                                                onOpen={() => openTemplate(template.slug)}
+                                                mediaReadyCache={templateMediaReadyCache}
+                                            />
+                                        ))}
                                     </div>
                                 </section>
                             ) : null}
@@ -694,7 +619,8 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                     )
                 }
                 <SiteFooter forceVisible />
-            </div >
+                </div>
+            </div>
         );
     }
 
@@ -715,7 +641,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                     previewingVersionId={previewingVersionId}
                 />
             ) : (
-                <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-hide pb-32"> 
+                <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2 scrollbar-hide pb-32"> 
                     {/* Empty state placeholder when no messages */} 
                     {messages.length === 0 && !isLoading && ( 
                         <div className="flex-1 flex flex-col items-center justify-center h-full text-center py-16"> 
@@ -804,12 +730,15 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                             </motion.div>
                                         ) : (
                                             <>
-                                                <div className={`px-8 py-3.5 text-sm leading-relaxed ${style.bubble}`}>
+                                                <div className={`max-w-[min(860px,100%)] px-8 py-3.5 text-sm leading-relaxed ${style.bubble}`}>
                                                     {(() => {
                                                         const isExpanded = Boolean(expandedUserMessages[msg.id]);
                                                         const lineCount = String(msg.content || '').split(/\r?\n/).length;
                                                         const canExpand = lineCount > 4 || String(msg.content || '').length > 280;
-                                                        const textClassName = `${isExpanded || !canExpand ? '' : 'line-clamp-4 '}whitespace-pre-wrap`;
+                                                        // line-clamp + whitespace-pre-wrap is flaky in some browsers; use pre-line when clamped.
+                                                        const textClassName = isExpanded || !canExpand
+                                                            ? 'whitespace-pre-wrap break-words'
+                                                            : 'line-clamp-4 whitespace-pre-line break-words';
 
                                                         return (
                                                             <>
@@ -915,13 +844,13 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                     </>
                                 )}
 
-                                {/* Assistant message - with Aether label on first message */}
+                                {/* Assistant message - with Badger label on first message */}
                                 {msg.role === MessageRole.ASSISTANT && (
                                     <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 group/assistant">
-                                        {/* Aether label - only on first assistant message */} 
+                                        {/* Badger label - only on first assistant message */} 
                                         {showAetherLabel && ( 
                                             <div className="flex items-center gap-2 mb-2"> 
-                                                <span className="text-base font-semibold tracking-tight text-foreground">Aether</span> 
+                                                <span className="text-base font-semibold tracking-tight text-foreground">Badger</span> 
                                             </div> 
                                         )} 
                                         {/* Thinking Time - only if available */} 
@@ -962,12 +891,12 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                     {/* Live Generation - Plan and steps show during streaming */}
                     {isLoading && ( 
                         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300"> 
-                            {/* Aether label - hidden during auto-fix */} 
-                            {!isAutoFixing && ( 
-                                <div className="flex items-center gap-2 mb-3"> 
-                                    <span className="text-base font-semibold tracking-tight text-foreground">Aether</span> 
-                                </div> 
-                            )} 
+                            {/* Badger label - hidden during auto-fix */} 
+                                {!isAutoFixing && ( 
+                                    <div className="flex items-center gap-2 mb-3"> 
+                                    <span className="text-base font-semibold tracking-tight text-foreground">Badger</span> 
+                                    </div> 
+                                )} 
  
                             {/* Thinking state - shows before build plan or file steps appear, hidden during auto-fix */} 
                             {!isAutoFixing && !buildPlan && (generationSteps.length === 0 || (generationSteps.length === 1 && generationSteps[0].id === 'init')) && ( 
@@ -1180,3 +1109,151 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
         </div>
     );
 };
+
+const LandingTemplateCard = React.memo(function LandingTemplateCard({
+    template,
+    coverSrc,
+    isAboveFold,
+    onOpen,
+    mediaReadyCache,
+}: {
+    template: MarketplaceTemplate;
+    coverSrc: string | null;
+    isAboveFold: boolean;
+    onOpen: () => void;
+    mediaReadyCache: Set<string>;
+}) {
+    const remixable = isTemplateRemixable(template);
+    const author = (template.author || 'Marketplace').trim() || 'Marketplace';
+    const authorInitial = author.slice(0, 1).toUpperCase();
+    const cacheKey = template.slug;
+    const [cardReady, setCardReady] = useState(() => !coverSrc || mediaReadyCache.has(cacheKey));
+
+    useEffect(() => {
+        if (!coverSrc) {
+            setCardReady(true);
+            return;
+        }
+        if (mediaReadyCache.has(cacheKey)) setCardReady(true);
+    }, [cacheKey, coverSrc, mediaReadyCache]);
+
+    return (
+        <div
+            onClick={onOpen}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onOpen();
+                }
+            }}
+            className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+        >
+            <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+                {coverSrc ? (
+                    <div className="relative h-full w-full">
+                        {/* Background fill */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={coverSrc}
+                            alt=""
+                            aria-hidden="true"
+                            className="absolute inset-0 h-full w-full scale-[1.12] object-cover opacity-35 blur-2xl"
+                            loading={isAboveFold ? 'eager' : 'lazy'}
+                            decoding="async"
+                        />
+                        <ImageWithSkeleton
+                            src={coverSrc}
+                            alt={`${template.name} preview`}
+                            className="absolute inset-0 h-full w-full object-contain"
+                            wrapperClassName="absolute inset-0"
+                            loading={isAboveFold ? 'eager' : 'lazy'}
+                            decoding="async"
+                            onLoadStateChange={({ loaded, failed }) => {
+                                const ready = loaded || failed;
+                                if (!ready) return;
+                                mediaReadyCache.add(cacheKey);
+                                setCardReady(true);
+                            }}
+                        />
+                    </div>
+                ) : (
+                    <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
+                        Add cover image
+                    </div>
+                )}
+            </div>
+
+            <div className="space-y-2 px-4">
+                {!cardReady ? (
+                    <>
+                        <div className="flex items-start justify-between gap-3">
+                            <Skeleton className="h-6 w-2/3 rounded-lg" />
+                            <Skeleton className="h-5 w-12 rounded-full" />
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                                <Skeleton className="h-5 w-5 rounded-full" />
+                                <Skeleton className="h-4 w-24 rounded-md" />
+                            </div>
+                            <Skeleton className="h-4 w-20 rounded-md" />
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <div className="flex items-start justify-between gap-3">
+                            <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+                                {template.name}
+                            </h3>
+                            {template.premium ? (
+                                <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+                                    PRO
+                                </span>
+                            ) : null}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                            <div className="flex min-w-0 items-center gap-2 text-xs">
+                                <span className="text-muted-foreground">by</span>
+                                {template.authorAvatarUrl ? (
+                                    <ImageWithSkeleton
+                                        src={template.authorAvatarUrl}
+                                        alt={author}
+                                        className="rounded-full object-cover"
+                                        wrapperClassName="h-5 w-5 overflow-hidden rounded-full"
+                                        referrerPolicy="no-referrer"
+                                        loading="lazy"
+                                    />
+                                ) : (
+                                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                                        {authorInitial}
+                                    </span>
+                                )}
+                                <span className="truncate text-sm font-normal text-muted-foreground">
+                                    {author}
+                                </span>
+                            </div>
+
+                            <div className="inline-flex items-center gap-2">
+                                {remixable ? (
+                                    <span className="inline-flex items-center gap-1">
+                                        <Repeat2 className="size-3 opacity-70" />
+                                        Remix
+                                    </span>
+                                ) : null}
+                                <EngagementMetrics
+                                    views={template.viewsCount}
+                                    remixes={template.remixesCount}
+                                    tone="default"
+                                />
+                            </div>
+                        </div>
+                    </>
+                )}
+            </div>
+        </div>
+    );
+});
+
+LandingTemplateCard.displayName = "LandingTemplateCard";

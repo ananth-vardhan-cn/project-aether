@@ -9,7 +9,6 @@ import {
   type StudioPublishSeoEntry,
 } from "@/lib/marketplace-supabase";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
-import { isAdminEmailServer } from "@/lib/admin-access";
 import { getUserEntitlements } from "@/lib/pro-access";
 import { startApiPerf } from "@/lib/server-perf";
 import { loadWithServerQueryCache } from "@/lib/server-query-cache";
@@ -18,6 +17,7 @@ import { requireSupabaseUser } from "@/lib/supabase-admin";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const MARKETPLACE_LIST_CACHE_TTL_MS = 5_000;
+const MARKETPLACE_LIST_CACHE_CONTROL = "public, max-age=0, s-maxage=10, stale-while-revalidate=60";
 
 export async function GET(request: Request) {
   const perf = startApiPerf("api.marketplace.get", request);
@@ -103,7 +103,7 @@ export async function GET(request: Request) {
   const { items, hasMore } = listResult.value;
   return done(NextResponse.json(
     { items, page, limit: normalizedLimit, hasMore },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: { "Cache-Control": MARKETPLACE_LIST_CACHE_CONTROL } }
   ));
 }
 
@@ -182,13 +182,6 @@ export async function POST(request: Request) {
       );
 
       return done(NextResponse.json({ item }, { status: 201 }));
-    }
-
-    if (!isAdminEmailServer(user.email)) {
-      return done(NextResponse.json(
-        { error: "Only admin accounts can upload templates right now." },
-        { status: 403 }
-      ));
     }
 
     const file = formData.get("file");

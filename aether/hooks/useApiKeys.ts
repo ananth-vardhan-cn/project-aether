@@ -19,7 +19,12 @@ interface UseApiKeysReturn {
     refreshStatus: () => Promise<void>;
 }
 
-export function useApiKeys(): UseApiKeysReturn {
+type UseApiKeysOptions = {
+    enabled?: boolean;
+};
+
+export function useApiKeys(options?: UseApiKeysOptions): UseApiKeysReturn {
+    const enabled = options?.enabled ?? true;
     const [configured, setConfigured] = useState<ApiKeysState>({
         gemini: false,
         anthropic: false,
@@ -30,6 +35,11 @@ export function useApiKeys(): UseApiKeysReturn {
 
     // Check which providers have API keys configured
     const refreshStatus = useCallback(async () => {
+        if (!enabled) {
+            setConfigured({ gemini: false, anthropic: false, openai: false });
+            setError(null);
+            return;
+        }
         if (!isSupabaseConfigured) {
             setConfigured({ gemini: false, anthropic: false, openai: false });
             return;
@@ -54,7 +64,7 @@ export function useApiKeys(): UseApiKeysReturn {
             console.error('Error checking API keys:', err);
             setError(message);
         }
-    }, []);
+    }, [enabled]);
 
     // Load status on mount
     useEffect(() => {
@@ -63,6 +73,10 @@ export function useApiKeys(): UseApiKeysReturn {
 
     // Save an API key
     const saveApiKey = useCallback(async (provider: AIProvider, apiKey: string): Promise<boolean> => {
+        if (!enabled) {
+            setError('API key management is disabled.');
+            return false;
+        }
         setLoading(true);
         setError(null);
 
@@ -85,10 +99,14 @@ export function useApiKeys(): UseApiKeysReturn {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [enabled]);
 
     // Delete an API key
     const deleteApiKey = useCallback(async (provider: AIProvider): Promise<boolean> => {
+        if (!enabled) {
+            setError('API key management is disabled.');
+            return false;
+        }
         setLoading(true);
         setError(null);
 
@@ -111,7 +129,7 @@ export function useApiKeys(): UseApiKeysReturn {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [enabled]);
 
     return {
         configured,

@@ -175,7 +175,7 @@ export function CodeEditor({
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-/* Prism-ish token colors (Aura-like dark) */
+/* Prism-ish token colors (Badger-like dark) */
 .token.comment { color: #71717a; }
 .token.prolog, .token.doctype, .token.cdata { color: #a1a1aa; }
 .token.punctuation { color: #a1a1aa; }

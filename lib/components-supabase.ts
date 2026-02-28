@@ -7,7 +7,14 @@ import { slugify } from "@/lib/slugify";
 import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
 import { getTimeCutoffIso } from "@/lib/listing-params";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { resolvePaidTier } from "@/lib/paid-tier";
 import { extractUnicornStudioProjectId } from "@/lib/background-presets";
+import {
+  coerceComponentCodeObjectPath,
+  coerceComponentThumbnailObjectPath,
+  normalizeComponentStorageSlug,
+} from "@/lib/storage-path-guards";
+import { encodeCardThumbWebp } from "@/lib/image-derivatives";
 
 const COMPONENTS_BUCKET = "components";
 const COMPONENTS_PREFIX = "components";
@@ -32,20 +39,23 @@ function asNullableNumber(value: unknown) {
 }
 
 function toSummary(row: Record<string, unknown>): ComponentSummary {
-  const thumbnailPath = asString(row["thumbnail_path"]);
+  const slug = normalizeComponentStorageSlug(asString(row["slug"]));
+  const thumbnailPath = coerceComponentThumbnailObjectPath(slug, row["thumbnail_path"]);
   const profile = (row["profiles"] || null) as null | Record<string, unknown>;
   const author = asString(profile?.["full_name"]) || undefined;
   const authorAvatarUrl = asString(profile?.["avatar_url"]) || undefined;
+  const authorTier = resolvePaidTier(profile?.["subscription_tier"], profile?.["subscription_status"]) || undefined;
   return {
     id: asString(row["id"]),
     createdBy: asNullableString(row["created_by"]) ?? undefined,
-    slug: asString(row["slug"]),
+    slug,
     title: asString(row["title"]),
     description: asString(row["description"]),
     tags: asStringArray(row["tags"]),
     category: (asString(row["category"]).trim() || undefined) as ComponentCategory | undefined,
     author,
     authorAvatarUrl,
+    authorTier,
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
@@ -175,7 +185,9 @@ export async function getComponentBySlugSupabase(slug: string): Promise<Componen
   if (error) throw error;
   if (!data) return null;
 
-  const codePath = asString((data as Record<string, unknown>)["code_path"]);
+  const row = data as Record<string, unknown>;
+  const componentSlug = normalizeComponentStorageSlug(asString(row["slug"]) || slug);
+  const codePath = coerceComponentCodeObjectPath(componentSlug, row["code_path"]);
   if (!codePath) return null;
 
   const { data: file, error: dlError } = await admin.storage.from(COMPONENTS_BUCKET).download(codePath);
@@ -192,14 +204,19 @@ export async function getComponentSummaryBySlugSupabase(slug: string): Promise<C
 
   const withProfile = await admin
     .from("components_library")
-    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at,profiles:created_by(full_name,avatar_url)")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at,profiles:created_by(full_name,avatar_url,subscription_tier,subscription_status)")
     .eq("slug", slug)
     .eq("is_public", true)
     .maybeSingle();
 
   if (withProfile.error) {
     const msg = String((withProfile.error as { message?: unknown }).message || "").toLowerCase();
-    if (msg.includes("profiles") || msg.includes("created_by")) {
+    if (
+      msg.includes("profiles")
+      || msg.includes("created_by")
+      || msg.includes("subscription_tier")
+      || msg.includes("subscription_status")
+    ) {
       const fallback = await admin
         .from("components_library")
         .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at")
@@ -223,11 +240,14 @@ export async function getComponentThumbnailUrlSupabase(slug: string): Promise<st
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
     .from("components_library")
-    .select("thumbnail_path")
+    .select("slug,thumbnail_path")
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw error;
-  const thumbnailPath = asString((data as Record<string, unknown> | null)?.["thumbnail_path"]);
+  const row = (data as Record<string, unknown> | null) || null;
+  if (!row) return null;
+  const componentSlug = normalizeComponentStorageSlug(asString(row["slug"]) || slug);
+  const thumbnailPath = coerceComponentThumbnailObjectPath(componentSlug, row["thumbnail_path"]);
   if (!thumbnailPath) return null;
   const { data: url, error: signedError } = await admin.storage
     .from(COMPONENTS_BUCKET)
@@ -337,9 +357,10 @@ export async function createComponentSupabase(args: {
   const slug = await createUniqueComponentSlug(title);
   const now = new Date().toISOString();
 
-  const thumbnailFileName = sanitizeThumbName(args.thumbnail.fileName);
   const paths = getComponentStoragePaths(slug);
-  const thumbPath = `${paths.thumbPrefix}/${thumbnailFileName}`;
+  const fallbackThumbName = sanitizeThumbName(args.thumbnail.fileName);
+  let thumbnailFileName = "thumb_600w.webp";
+  let thumbPath = `${paths.thumbPrefix}/${thumbnailFileName}`;
 
   const uploadBytes = async (storagePath: string, bytes: Buffer, contentType?: string) => {
     const { error } = await admin.storage.from(COMPONENTS_BUCKET).upload(storagePath, bytes, {
@@ -351,7 +372,16 @@ export async function createComponentSupabase(args: {
   };
 
   await uploadBytes(paths.codePath, Buffer.from(code, "utf-8"), "text/html; charset=utf-8");
-  await uploadBytes(thumbPath, args.thumbnail.bytes, guessImageContentType(thumbnailFileName));
+  let thumbBytes: Buffer = args.thumbnail.bytes;
+  try {
+    // Components thumbs are intentionally cropped for a consistent preview grid.
+    thumbBytes = await encodeCardThumbWebp(args.thumbnail.bytes, { fit: "cover" });
+  } catch {
+    thumbnailFileName = fallbackThumbName;
+    thumbPath = `${paths.thumbPrefix}/${thumbnailFileName}`;
+    thumbBytes = args.thumbnail.bytes;
+  }
+  await uploadBytes(thumbPath, thumbBytes, guessImageContentType(thumbnailFileName));
 
   const tags = Array.isArray(args.tags)
     ? args.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 20)
@@ -442,10 +472,10 @@ export async function listBackgroundComponentsForPresets(): Promise<
   const rows = (data || []) as Record<string, unknown>[];
   return rows
     .map((row) => {
-      const slug = asString(row["slug"]);
+      const slug = normalizeComponentStorageSlug(asString(row["slug"]));
       const title = asString(row["title"]);
       const unicornstudioProjectId = asNullableString(row["unicornstudio_project_id"]);
-      const thumbnailPath = asString(row["thumbnail_path"]);
+      const thumbnailPath = coerceComponentThumbnailObjectPath(slug, row["thumbnail_path"]);
       if (!slug || !unicornstudioProjectId) return null;
       return {
         slug,

@@ -6,11 +6,31 @@ export type ImageAsset = {
   src: string;
   tags: string[];
   ratio: ImageRatio;
+  familyKey?: string;
   createdAt: string;
   popularity: number;
   owner: "market" | "me";
   width?: number;
   height?: number;
+};
+
+export type ImageVariant = {
+  id: string;
+  src: string;
+  ratio: ImageRatio;
+  width?: number;
+  height?: number;
+};
+
+export type ImageSet = {
+  id: string;
+  title: string;
+  description?: string;
+  tags: string[];
+  createdAt: string;
+  popularity: number;
+  owner: "market" | "me";
+  variants: ImageVariant[];
 };
 
 export const imageAssets: ImageAsset[] = [
@@ -207,3 +227,21 @@ export const imageAssets: ImageAsset[] = [
     height: 900,
   },
 ];
+
+export const imageSets: ImageSet[] = imageAssets.map((asset) => ({
+  id: asset.id,
+  title: asset.title,
+  tags: asset.tags,
+  createdAt: asset.createdAt,
+  popularity: asset.popularity,
+  owner: asset.owner,
+  variants: [
+    {
+      id: asset.id,
+      src: asset.src,
+      ratio: asset.ratio,
+      width: asset.width,
+      height: asset.height,
+    },
+  ],
+}));

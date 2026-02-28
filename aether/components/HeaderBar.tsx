@@ -4,11 +4,12 @@ import { Logo } from './ui/Logo';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SHOW_CMS_UI } from '@/lib/features';
 
 interface HeaderBarProps {
     currentProjectId: string | null;
     onHome?: () => void;
-    // Aura-like top options
+    // Badger-like top options
     currentPageLabel?: string;
     onPagesClick?: () => void;
     onCmsClick?: () => void;
@@ -70,7 +71,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <div className="px-2">
                         <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
                             <Logo className="w-5 h-5" />
-                            <span className="text-foreground">Aether</span>
+                            <span className="text-foreground">Badger</span>
                             <Badge variant="secondary" className="rounded-full text-[10px]">
                                 Beta
                             </Badge>
@@ -94,15 +95,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                                 <span>{`Projects - ${currentPageLabel}`}</span>
                                 <Icons.ChevronDown size={12} />
                             </button>
-                            <button
-                                type="button"
-                                onClick={onCmsClick}
-                                className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-background/60 text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1"
-                                title="CMS"
-                            >
-                                <span>CMS</span>
-                                <Icons.ChevronDown size={12} />
-                            </button>
+                            {SHOW_CMS_UI ? (
+                                <button
+                                    type="button"
+                                    onClick={onCmsClick}
+                                    className="px-2 py-[4px] rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-background/60 text-xs font-semibold leading-none tracking-tight micro whitespace-nowrap inline-flex items-center gap-1"
+                                    title="CMS"
+                                >
+                                    <span>CMS</span>
+                                    <Icons.ChevronDown size={12} />
+                                </button>
+                            ) : null}
                         </div>
 
                         <div className="inline-flex items-center gap-[1px] rounded-full border border-border bg-muted p-[2px] shadow-sm">

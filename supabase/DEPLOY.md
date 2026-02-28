@@ -1,4 +1,4 @@
-# Supabase Edge Function Deployment Guide
+# Supabase Edge Function Deployment
 
 ## Prerequisites
 
@@ -6,61 +6,134 @@
 ```bash
 npm install -g supabase
 ```
-
-2. Login to Supabase:
+2. Login:
 ```bash
 supabase login
 ```
-
-3. Link your project:
+3. Link project:
 ```bash
 supabase link --project-ref YOUR_PROJECT_REF
 ```
-(Find your project ref in Supabase Dashboard URL: `https://supabase.com/dashboard/project/YOUR_PROJECT_REF`)
 
-## Deploy the Edge Function
+## Deploy `generate-app`
 
+From repo root:
 ```bash
-cd e:\app_builder_1
 supabase functions deploy generate-app
 ```
 
-## Set the API Key Secret
+## Configure Provider Credentials (Supabase secrets)
+
+Set the provider keys you want to serve from your app account:
+```bash
+supabase secrets set GEMINI_API_KEY=your-gemini-key
+supabase secrets set ANTHROPIC_API_KEY=your-anthropic-key
+supabase secrets set OPENAI_API_KEY=your-openai-key
+```
+
+## Provider Mode Rollout
+
+`generate-app` supports 3 backend modes via function secrets:
+
+- `AETHER_PROVIDER_MODE=byok`
+- `AETHER_PROVIDER_MODE=hybrid`
+- `AETHER_PROVIDER_MODE=app`
+
+Optional backend flags:
+
+- `AETHER_BYOK_FALLBACK_ENABLED=true|false` (default `true`)
+- `AETHER_PLAN_MODEL_ENFORCEMENT=true|false` (default `true`)
+
+Set them with:
+```bash
+supabase secrets set AETHER_PROVIDER_MODE=hybrid
+supabase secrets set AETHER_BYOK_FALLBACK_ENABLED=true
+supabase secrets set AETHER_PLAN_MODEL_ENFORCEMENT=true
+```
+
+## Frontend Environment Flags
+
+Set in `.env.local` (or your hosting env):
 
 ```bash
-supabase secrets set GEMINI_API_KEY=your-actual-gemini-api-key
+NEXT_PUBLIC_AETHER_PROVIDER_MODE=hybrid
+NEXT_PUBLIC_AETHER_APP_MANAGED_PROVIDERS=gemini,anthropic,openai
+NEXT_PUBLIC_AETHER_BYOK_MANAGEMENT_ENABLED=true
 ```
 
-## Verify Deployment
+Notes:
 
-1. Go to Supabase Dashboard → Edge Functions
-2. You should see `generate-app` function listed
-3. Check logs for any errors
+- Default mode is `hybrid` when flags are not set.
+- Set `NEXT_PUBLIC_AETHER_BYOK_MANAGEMENT_ENABLED=false` to hide API key management UI.
+- Keep frontend/backend mode aligned to avoid confusing model availability in the UI.
 
-## Update .env.local
+## Billing (Razorpay Primary, Stripe Fallback)
 
-After deployment, you can remove `GEMINI_API_KEY` from `.env.local` since it's now stored in Supabase secrets.
+The app supports provider-switched subscription billing with webhook sync to `profiles.subscription_*`.
+Set preferred provider:
 
-Your `.env.local` only needs:
+```bash
+BILLING_PROVIDER=razorpay
 ```
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
+
+Razorpay env vars (primary):
+
+```bash
+RAZORPAY_KEY_ID=rzp_test_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+RAZORPAY_PLAN_PRO_MONTHLY=plan_...
+RAZORPAY_PLAN_PRO_ANNUAL=plan_...
+RAZORPAY_PLAN_MAX_MONTHLY=plan_...
+RAZORPAY_PLAN_MAX_ANNUAL=plan_...
+RAZORPAY_PLAN_ULTRA_MONTHLY=plan_...
+RAZORPAY_PLAN_ULTRA_ANNUAL=plan_...
+NEXT_PUBLIC_APP_URL=https://your-domain.example
 ```
 
-## Testing
+Stripe fallback env vars (optional but recommended):
 
-1. Restart your dev server: `npm run dev`
-2. Sign in to Aether
-3. Create a new project or generate an app
-4. Check the Network tab - requests should go to Supabase Edge Function, not directly to Gemini
+```bash
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_PRICE_PRO_MONTHLY=price_...
+STRIPE_PRICE_PRO_ANNUAL=price_...
+STRIPE_PRICE_MAX_MONTHLY=price_...
+STRIPE_PRICE_MAX_ANNUAL=price_...
+STRIPE_PRICE_ULTRA_MONTHLY=price_...
+STRIPE_PRICE_ULTRA_ANNUAL=price_...
+```
+
+Webhook endpoint:
+
+```bash
+POST /api/billing/webhook
+```
+
+Recommended local test relay:
+
+```bash
+stripe listen --forward-to localhost:3000/api/billing/webhook
+```
+
+Checkout and billing management endpoints:
+
+```bash
+POST /api/billing/checkout
+POST /api/billing/portal
+```
+
+Both require `Authorization: Bearer <supabase_access_token>`.
+
+## Smoke Test
+
+1. Restart app dev server.
+2. Sign in and run a generation.
+3. Verify edge logs in Supabase Dashboard.
+4. (Optional) Send `dryRun: true` to `generate-app` and confirm response includes `credentialSource`.
 
 ## Troubleshooting
 
-**Error: "You must be signed in to generate apps"**
-- Make sure you're signed in before generating
-
-**Error: "API key not configured"**
-- Run `supabase secrets set GEMINI_API_KEY=your-key` again
-
-**Error: "Function not found"**
-- Run `supabase functions deploy generate-app` again
+- `AUTH_REQUIRED`: user must be signed in for `app_generation`.
+- `PROVIDER_CREDENTIALS_MISSING`: selected provider has no usable credential for current mode.
+- `MODEL_NOT_ALLOWED`: enable/update plan model policy or pick an allowed model.

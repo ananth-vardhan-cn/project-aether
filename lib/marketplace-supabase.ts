@@ -13,10 +13,13 @@ import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
 import { getTimeCutoffIso } from "@/lib/listing-params";
 import { slugify } from "@/lib/slugify";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { resolvePaidTier } from "@/lib/paid-tier";
 import {
   buildTemplateDetailSnapshot,
   coerceTemplateDetailSnapshot,
 } from "@/lib/template-detail";
+import { coerceTemplateFilePath } from "@/lib/storage-path-guards";
+import { encodeCardThumbWebp } from "@/lib/image-derivatives";
 
 const MARKETPLACE_BUCKET = "marketplace";
 const TEMPLATE_PREFIX = "templates";
@@ -144,6 +147,7 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
   const profile = (row["profiles"] || null) as null | Record<string, unknown>;
   const profileName = asString(profile?.["full_name"]).trim() || undefined;
   const authorAvatarUrl = asString(profile?.["avatar_url"]).trim() || undefined;
+  const authorTier = resolvePaidTier(profile?.["subscription_tier"], profile?.["subscription_status"]) || undefined;
 
   const coverImage = coverPath ? path.posix.basename(coverPath) : undefined;
   const screenshots = screenshotPaths.map((p) => path.posix.basename(p));
@@ -159,6 +163,7 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     richDescription: asString(row["rich_description"]) || undefined,
     author: author || undefined,
     authorAvatarUrl,
+    authorTier,
     premium: Boolean(row["premium"]),
     priceCents: asNullableNumber(row["price_cents"]),
     purchaseUrl: asNullableString(row["purchase_url"]),
@@ -215,6 +220,45 @@ async function createUniqueTemplateSlug(base: string) {
 
 function normalizePublishSlug(input: string) {
   return slugify(input || "");
+}
+
+function sanitizeTemplateManifest(slug: string, value: unknown): TemplateManifest | null {
+  const normalizedSlug = asString(slug).trim();
+  if (!normalizedSlug) return null;
+  if (!value || typeof value !== "object") return null;
+
+  const row = value as Record<string, unknown>;
+  const filesRaw = Array.isArray(row.files) ? row.files : [];
+  const byPath = new Map<string, TemplateFileEntry>();
+
+  for (const entry of filesRaw) {
+    const file = (entry || {}) as Record<string, unknown>;
+    const filePath = coerceTemplateFilePath(file.path);
+    if (!filePath) continue;
+    const size = Math.max(0, asNumber(file.size));
+    const extension = asString(file.extension || path.posix.extname(filePath)).trim();
+    const type = asString(file.type || "").toLowerCase() === "binary" ? "binary" : "text";
+    byPath.set(filePath, {
+      path: filePath,
+      size,
+      extension,
+      type,
+    });
+  }
+
+  const files = Array.from(byPath.values()).sort((a, b) => a.path.localeCompare(b.path));
+  if (!files.length) return null;
+
+  const requestedEntry = coerceTemplateFilePath(row.entryPath);
+  const entryPath = requestedEntry && files.some((file) => file.path === requestedEntry)
+    ? requestedEntry
+    : selectEntryPath(files);
+
+  return {
+    slug: normalizedSlug,
+    entryPath: entryPath || undefined,
+    files,
+  };
 }
 
 function parseStudioSeoMap(value: unknown): Record<string, StudioPublishSeoEntry> {
@@ -464,13 +508,18 @@ export async function getMarketplaceTemplateBySlug(slug: string): Promise<Market
 
   const withProfile = await admin
     .from("marketplace_templates")
-    .select("*,profiles:created_by(full_name,avatar_url)")
+    .select("*,profiles:created_by(full_name,avatar_url,subscription_tier,subscription_status)")
     .eq("slug", slug)
     .maybeSingle();
 
   if (withProfile.error) {
     const message = String(withProfile.error.message || "").toLowerCase();
-    if (message.includes("profiles") || message.includes("created_by")) {
+    if (
+      message.includes("profiles")
+      || message.includes("created_by")
+      || message.includes("subscription_tier")
+      || message.includes("subscription_status")
+    ) {
       const fallback = await admin
         .from("marketplace_templates")
         .select("*")
@@ -602,9 +651,11 @@ export async function getMarketplaceTemplateManifest(slug: string): Promise<Temp
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  if ((data as Record<string, unknown>)["is_public"] === false) return null;
-  const manifest = data["manifest"];
-  return (manifest as TemplateManifest) || null;
+  const row = data as Record<string, unknown>;
+  if (row["is_public"] === false) return null;
+  const rowSlug = asString(row["slug"]).trim();
+  if (!rowSlug) return null;
+  return sanitizeTemplateManifest(rowSlug, row["manifest"]);
 }
 
 export async function getMarketplacePublicUrl(storagePath: string) {
@@ -718,13 +769,28 @@ export async function publishStudioTemplateFromProject(args: {
   }];
 
   let coverPath = asString(existingTemplate?.cover_path || "").trim() || null;
+  let coverOriginalPath =
+    asString((existingTemplate as Record<string, unknown> | null)?.cover_original_path || "").trim() ||
+    null;
   if (args.cover) {
     const coverExt = getImageExtension(args.cover);
     if (!coverExt) throw new Error("Preview image must be PNG, JPG, WEBP, or GIF.");
-    const nextCoverPath = `${paths.mediaPrefix}/cover${coverExt}`;
+
+    const nextCoverOriginalPath = `${paths.mediaPrefix}/cover-orig${coverExt}`;
+    const nextCoverThumbPath = `${paths.mediaPrefix}/cover_600w.webp`;
     const coverBytes = Buffer.from(await args.cover.arrayBuffer());
-    await uploadBytes(nextCoverPath, coverBytes);
-    coverPath = nextCoverPath;
+
+    await uploadBytes(nextCoverOriginalPath, coverBytes);
+    try {
+      const thumbBytes = await encodeCardThumbWebp(coverBytes, { fit: "contain" });
+      await uploadBytes(nextCoverThumbPath, thumbBytes);
+    } catch {
+      // If conversion fails, fall back to the original image for the listing cover.
+      coverPath = nextCoverOriginalPath;
+    }
+
+    coverOriginalPath = nextCoverOriginalPath;
+    coverPath = coverPath === nextCoverOriginalPath ? nextCoverOriginalPath : nextCoverThumbPath;
   }
 
   if (!coverPath) {
@@ -838,29 +904,39 @@ export async function publishStudioTemplateFromProject(args: {
     entry_path: entryPath ?? null,
     zip_path: paths.zipPath,
     cover_path: coverPath,
+    cover_original_path: coverOriginalPath,
     manifest,
     favicon_path: asString(selectedSeo.faviconPath || "").trim() || null,
   };
 
+  const upsertListing = async (payload: Record<string, unknown>) => {
+    if (existingTemplate?.id) {
+      return admin
+        .from("marketplace_templates")
+        .update(payload)
+        .eq("id", asString(existingTemplate.id))
+        .select("*")
+        .single();
+    }
+    return admin
+      .from("marketplace_templates")
+      .insert(payload)
+      .select("*")
+      .single();
+  };
+
   let row: Record<string, unknown> | null = null;
-  if (existingTemplate?.id) {
-    const { data, error } = await admin
-      .from("marketplace_templates")
-      .update(upsertPayload)
-      .eq("id", asString(existingTemplate.id))
-      .select("*")
-      .single();
-    if (error) throw error;
-    row = (data || null) as Record<string, unknown> | null;
-  } else {
-    const { data, error } = await admin
-      .from("marketplace_templates")
-      .insert(upsertPayload)
-      .select("*")
-      .single();
-    if (error) throw error;
-    row = (data || null) as Record<string, unknown> | null;
+  let { data, error } = await upsertListing(upsertPayload);
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    if (msg.includes("cover_original_path")) {
+      const fallbackPayload = { ...upsertPayload } as Record<string, unknown>;
+      delete fallbackPayload.cover_original_path;
+      ({ data, error } = await upsertListing(fallbackPayload));
+    }
   }
+  if (error) throw error;
+  row = (data || null) as Record<string, unknown> | null;
 
   const { error: projectUpdateError } = await admin
     .from("projects")
@@ -937,26 +1013,40 @@ export async function createMarketplaceTemplateFromUpload(args: {
 
   const coverExt = getImageExtension(args.cover);
   if (!coverExt) throw new Error("Cover image must be PNG, JPG, WEBP, or GIF.");
-  const coverFileName = `cover${coverExt}`;
   const coverBytes = Buffer.from(await args.cover.arrayBuffer());
-  const coverPath = `${paths.mediaPrefix}/${coverFileName}`;
-  await uploadBytes(coverPath, coverBytes);
+  const coverOriginalPath = `${paths.mediaPrefix}/cover-orig${coverExt}`;
+  const coverThumbPath = `${paths.mediaPrefix}/cover_600w.webp`;
+  await uploadBytes(coverOriginalPath, coverBytes);
+  let coverPath = coverOriginalPath;
+  try {
+    const coverThumbBytes = await encodeCardThumbWebp(coverBytes, { fit: "contain" });
+    await uploadBytes(coverThumbPath, coverThumbBytes);
+    coverPath = coverThumbPath;
+  } catch {
+    // If conversion fails, fall back to the original image for the listing cover.
+  }
 
   const screenshotFiles = (args.screenshots || [])
     .filter((f): f is File => f instanceof File)
     .slice(0, 2);
-  const screenshotNames: string[] = [];
+  const screenshotOriginalPaths: string[] = [];
   const screenshotPaths: string[] = [];
   for (let index = 0; index < screenshotFiles.length; index += 1) {
     const shot = screenshotFiles[index];
     const ext = getImageExtension(shot);
     if (!ext) continue;
-    const shotName = `shot-${index + 1}${ext}`;
-    const shotPath = `${paths.mediaPrefix}/${shotName}`;
     const shotBytes = Buffer.from(await shot.arrayBuffer());
-    await uploadBytes(shotPath, shotBytes);
-    screenshotNames.push(shotName);
-    screenshotPaths.push(shotPath);
+    const originalShotPath = `${paths.mediaPrefix}/shot-${index + 1}-orig${ext}`;
+    const thumbShotPath = `${paths.mediaPrefix}/shot-${index + 1}_600w.webp`;
+    await uploadBytes(originalShotPath, shotBytes);
+    screenshotOriginalPaths.push(originalShotPath);
+    try {
+      const thumbShotBytes = await encodeCardThumbWebp(shotBytes, { fit: "contain" });
+      await uploadBytes(thumbShotPath, thumbShotBytes);
+      screenshotPaths.push(thumbShotPath);
+    } catch {
+      screenshotPaths.push(originalShotPath);
+    }
   }
 
   const entryPath = selectEntryPath(fileEntries);
@@ -970,29 +1060,48 @@ export async function createMarketplaceTemplateFromUpload(args: {
   // Store manifest in storage too (handy for debugging / external tooling)
   await uploadBytes(paths.manifestPath, Buffer.from(JSON.stringify(manifest, null, 2), "utf-8"));
 
-  const { data, error } = await admin
+  const insertPayload: Record<string, unknown> = {
+    slug,
+    name: baseName,
+    description: args.description.trim() || null,
+    author: args.author.trim() || null,
+    created_by: args.userId,
+    is_public: true,
+    file_count: manifest.files.length,
+    size_bytes: sizeBytes,
+    entry_path: entryPath ?? null,
+    zip_path: paths.zipPath,
+    cover_path: coverPath,
+    cover_original_path: coverOriginalPath,
+    screenshot_paths: screenshotPaths,
+    screenshot_original_paths: screenshotOriginalPaths,
+    manifest,
+  };
+
+  let { data, error } = await admin
     .from("marketplace_templates")
-    .insert({
-      slug,
-      name: baseName,
-      description: args.description.trim() || null,
-      author: args.author.trim() || null,
-      created_by: args.userId,
-      is_public: true,
-      file_count: manifest.files.length,
-      size_bytes: sizeBytes,
-      entry_path: entryPath ?? null,
-      zip_path: paths.zipPath,
-      cover_path: coverPath,
-      screenshot_paths: screenshotPaths,
-      manifest,
-    })
+    .insert(insertPayload)
     .select("*")
     .single();
 
+  if (error) {
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    if (msg.includes("cover_original_path") || msg.includes("screenshot_original_paths")) {
+      const fallbackPayload = { ...insertPayload };
+      delete fallbackPayload.cover_original_path;
+      delete fallbackPayload.screenshot_original_paths;
+      ({ data, error } = await admin
+        .from("marketplace_templates")
+        .insert(fallbackPayload)
+        .select("*")
+        .single());
+    }
+  }
+
   if (error) throw error;
 
-  return toTemplateResponse(data);
+  if (!data) throw new Error("Upload failed.");
+  return toTemplateResponse(data as Record<string, unknown>);
 }
 
 export async function downloadMarketplaceTextFile(args: {
@@ -1000,14 +1109,17 @@ export async function downloadMarketplaceTextFile(args: {
   filePath: string;
 }): Promise<{ kind: "text"; content: string } | { kind: "binary" } | { kind: "missing" }> {
   const admin = getSupabaseAdminClient();
+  const normalizedPath = coerceTemplateFilePath(args.filePath);
+  if (!normalizedPath) return { kind: "missing" };
+
   const manifest = await getMarketplaceTemplateManifest(args.slug);
   if (!manifest) return { kind: "missing" };
 
-  const entry = (manifest.files || []).find((f) => f.path === args.filePath);
+  const entry = (manifest.files || []).find((f) => f.path === normalizedPath);
   if (!entry) return { kind: "missing" };
   if (entry.type === "binary") return { kind: "binary" };
 
-  const storagePath = `${getMarketplaceStoragePaths(args.slug).filesPrefix}/${args.filePath}`;
+  const storagePath = `${getMarketplaceStoragePaths(args.slug).filesPrefix}/${normalizedPath}`;
   const { data, error } = await admin.storage.from(MARKETPLACE_BUCKET).download(storagePath);
   if (error || !data) return { kind: "missing" };
   const buf = Buffer.from(await data.arrayBuffer());

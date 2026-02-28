@@ -117,7 +117,22 @@ serve(async (req) => {
       });
     }
 
-    // 4) Vault RPC wrapper exists (generate-app may use it when secret_id is set)
+    // 4) generation_jobs table presence (used by job orchestration mode)
+    {
+      const { error } = await supabase
+        .from("generation_jobs")
+        .select("id, user_id, status, provider, model_id, created_at, updated_at")
+        .eq("user_id", user.id)
+        .limit(1);
+
+      checks.push({
+        name: "db.generation_jobs.columns",
+        ok: !error,
+        detail: error?.message,
+      });
+    }
+
+    // 5) Vault RPC wrapper exists (generate-app may use it when secret_id is set)
     {
       const { error } = await supabase.rpc("read_vault_secret", {
         secret_id: crypto.randomUUID(),
@@ -152,4 +167,3 @@ serve(async (req) => {
     );
   }
 });
-

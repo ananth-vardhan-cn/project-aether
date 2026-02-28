@@ -1,11 +1,13 @@
 import "server-only";
 
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { resolvePaidTier } from "@/lib/paid-tier";
 
 export type PublicCreatorProfile = {
   id: string;
   fullName?: string;
   avatarUrl?: string;
+  paidTier?: string;
   bio?: string;
   website?: string;
   location?: string;
@@ -21,6 +23,7 @@ function toProfile(row: Record<string, unknown>): PublicCreatorProfile {
     id: asString(row["id"]),
     fullName: asString(row["full_name"]).trim() || undefined,
     avatarUrl: asString(row["avatar_url"]).trim() || undefined,
+    paidTier: resolvePaidTier(row["subscription_tier"], row["subscription_status"]) || undefined,
     bio: asString(row["bio"]).trim() || undefined,
     website: asString(row["website"]).trim() || undefined,
     location: asString(row["location"]).trim() || undefined,
@@ -37,7 +40,7 @@ export async function getPublicCreatorProfileById(
 
   const withDetails = await admin
     .from("profiles")
-    .select("id,full_name,avatar_url,bio,website,location,created_at")
+    .select("id,full_name,avatar_url,subscription_tier,subscription_status,bio,website,location,created_at")
     .eq("id", normalizedId)
     .maybeSingle();
 

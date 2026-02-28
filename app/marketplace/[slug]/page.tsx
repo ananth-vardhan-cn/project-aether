@@ -4,6 +4,7 @@ import { Eye, Files, Repeat2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { MarketplaceTemplateHero } from "@/components/marketplace-template-hero";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
+import { CoverMedia } from "@/components/ui/cover-media";
 import type { MarketplaceTemplate } from "@/lib/marketplace-types";
 import {
   getMarketplaceTemplateBySlug,
@@ -272,12 +273,10 @@ function TemplateRelatedCard({
       />
       <div className="relative z-10 aspect-[16/10] bg-muted pointer-events-none">
         {imageSrc ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <CoverMedia
             src={imageSrc}
             alt={`${entry.name} preview`}
             loading="lazy"
-            className="h-full w-full object-cover"
           />
         ) : null}
       </div>

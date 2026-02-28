@@ -11,10 +11,11 @@ export interface SanitizationResult {
 }
 
 // Configuration
-// Matches Aura-style UX:
+// Matches Badger-style UX:
 // - The user-typed prompt has its own cap.
 // - Uploaded/@-referenced context has a separate cap (enforced elsewhere, not here).
-const MAX_INPUT_PROMPT_LENGTH = 6000;
+// Keep in sync with the Edge Function guard (supabase/functions/generate-app).
+const MAX_INPUT_PROMPT_LENGTH = 4000;
 const MAX_CONTEXT_LENGTH = 100000;
 
 // Patterns that indicate prompt injection attempts
@@ -66,8 +67,10 @@ export function sanitizePrompt(prompt: string): SanitizationResult {
     const sanitized = prompt.trim();
     const normalizedForChecks = sanitized.replace(/\s+/g, ' ');
 
-    // Check length
-    if (sanitized.length > MAX_INPUT_PROMPT_LENGTH) {
+    // Length check should mirror the Edge Function behavior (whitespace-normalized).
+    const normalizedForLength = sanitized.replace(/\s+/g, ' ');
+
+    if (normalizedForLength.length > MAX_INPUT_PROMPT_LENGTH) {
         return {
             isValid: false,
             sanitizedPrompt: sanitized.substring(0, MAX_INPUT_PROMPT_LENGTH),

@@ -1,5 +1,6 @@
 import type { TemplateFileEntry, TemplateManifest } from "@/lib/marketplace-types";
 import { fileNameToPageSlug, inferProjectFileType, isHtmlPath, normalizeProjectFilePath } from "@/lib/page-path";
+import { coerceTemplateFilePath } from "@/lib/storage-path-guards";
 
 export type ProjectFile = {
   name: string;
@@ -9,11 +10,6 @@ export type ProjectFile = {
 
 function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
-}
-
-function asNullableString(value: unknown) {
-  const next = asString(value).trim();
-  return next ? next : null;
 }
 
 function asNumber(value: unknown, fallback = 0) {
@@ -100,10 +96,11 @@ export function coerceManifest(value: unknown): TemplateManifest | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const filesRaw = Array.isArray(row.files) ? row.files : [];
+  const byPath = new Map<string, TemplateFileEntry>();
   const files = filesRaw
     .map((entry) => {
       const file = (entry || {}) as Record<string, unknown>;
-      const filePath = normalizeProjectFilePath(asString(file.path || ""));
+      const filePath = coerceTemplateFilePath(file.path);
       if (!filePath) return null;
       const type = asString(file.type || "").toLowerCase() === "binary" ? "binary" : "text";
       return {
@@ -115,10 +112,20 @@ export function coerceManifest(value: unknown): TemplateManifest | null {
     })
     .filter((entry): entry is TemplateFileEntry => Boolean(entry));
 
+  for (const file of files) {
+    byPath.set(file.path, file);
+  }
+
+  const dedupedFiles = Array.from(byPath.values());
+  const entryPath = coerceTemplateFilePath(row.entryPath);
+  const normalizedEntryPath = entryPath && dedupedFiles.some((file) => file.path === entryPath)
+    ? entryPath
+    : undefined;
+
   return {
     slug: asString(row.slug || ""),
-    entryPath: asNullableString(row.entryPath) || undefined,
-    files,
+    entryPath: normalizedEntryPath,
+    files: dedupedFiles,
   };
 }
 

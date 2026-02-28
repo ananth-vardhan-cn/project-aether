@@ -128,7 +128,7 @@ export function buildComponentSrcDoc(
 
   const centered = shouldCenterSnippetPreview(rawCode);
 
-  // Snippet: wrap it so Tailwind classes render via CDN (Aura-style snippets assume Tailwind).
+  // Snippet: wrap it so Tailwind classes render via CDN (Badger-style snippets assume Tailwind).
   // This requires network at runtime but keeps uploads designer-friendly.
   return `<!doctype html>
 <html>

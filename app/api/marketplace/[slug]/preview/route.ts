@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { downloadMarketplaceTextFile, getMarketplaceTemplateManifest } from "@/lib/marketplace-supabase";
+import { withIsolatedHtmlPreviewHeaders } from "@/lib/html-preview-security";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,13 +28,9 @@ export async function GET(
     const baseHref = `/api/marketplace/${slug}/asset/`;
     const withBase = injectBaseHref(fileRes.content, baseHref);
     return new NextResponse(withBase, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers: withIsolatedHtmlPreviewHeaders(),
     });
-  } catch (err: unknown) {
+  } catch {
     return NextResponse.json({ error: "Preview not available." }, { status: 404 });
   }
 }

@@ -4,15 +4,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
+import { getClientAuthSession } from "@/aether/lib/clientAuthSession";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type Billing = "monthly" | "annual";
+type BillingProvider = "razorpay" | "stripe";
 
 type Plan = {
   key: "free" | "pro" | "max" | "ultra";
   name: string;
   blurb: string;
-  badge?: string;
   highlight?: boolean;
   monthly: { top: string; bottom?: string };
   annual: { top: string; bottom?: string };
@@ -21,18 +24,95 @@ type Plan = {
   footerNote?: ReactNode;
 };
 
-export function PricingPlans() {
-  const [billing, setBilling] = useState<Billing>("annual");
+type BillingCheckoutResponse = {
+  provider?: "razorpay" | "stripe";
+  checkoutUrl?: string;
+  sessionId?: string;
+  razorpay?: {
+    keyId?: string;
+    subscriptionId?: string;
+  };
+};
+
+type RazorpayCheckoutSuccess = {
+  razorpay_payment_id?: string;
+  razorpay_subscription_id?: string;
+  razorpay_signature?: string;
+};
+
+type RazorpayInstance = {
+  open: () => void;
+};
+
+type RazorpayOptions = {
+  key: string;
+  subscription_id: string;
+  name?: string;
+  description?: string;
+  handler?: (response: RazorpayCheckoutSuccess) => void;
+  modal?: {
+    ondismiss?: () => void;
+  };
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+let razorpayScriptPromise: Promise<void> | null = null;
+
+function ensureRazorpayCheckoutScript() {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.Razorpay) return Promise.resolve();
+  if (razorpayScriptPromise) return razorpayScriptPromise;
+
+  razorpayScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-aether-razorpay="1"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error("Unable to load Razorpay checkout.")), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.dataset.aetherRazorpay = "1";
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Unable to load Razorpay checkout."));
+    document.head.appendChild(script);
+  });
+
+  return razorpayScriptPromise;
+}
+
+export function PricingPlans(props: {
+  currentTier?: string | null;
+  currentStatus?: string | null;
+  isPro?: boolean;
+}) {
+  const [billing, setBilling] = useState<Billing>("monthly");
+  const providerPickerEnabled = process.env.NEXT_PUBLIC_BILLING_PROVIDER_PICKER === "true" || process.env.NODE_ENV !== "production";
+  const [providerPickerPlan, setProviderPickerPlan] = useState<Exclude<Plan["key"], "free"> | null>(null);
+  const [providerSelection, setProviderSelection] = useState<BillingProvider>(() => {
+    if (typeof window === "undefined") return "stripe";
+    const stored = window.localStorage.getItem("aether:billing_provider_override");
+    return stored === "razorpay" || stored === "stripe" ? stored : "stripe";
+  });
+  const [activePlanRequest, setActivePlanRequest] = useState<Plan["key"] | null>(null);
+  const [billingError, setBillingError] = useState<string | null>(null);
   const isAnnual = billing === "annual";
 
   const plans = useMemo<Plan[]>(
     () => [
       {
         key: "free",
-        name: "Free",
+        name: "Hobby",
         blurb: "Starter access",
-        monthly: { top: "$0" },
-        annual: { top: "$0" },
+        monthly: { top: "Free" },
+        annual: { top: "Free" },
         features: ["1 monthly AI prompt", "2 pages per project", "Personal use only"],
         cta: { label: "Get Started", href: "/studio", variant: "outline" },
       },
@@ -40,12 +120,10 @@ export function PricingPlans() {
         key: "pro",
         name: "Pro",
         blurb: "Higher limits & premium features",
-        badge: "Most popular",
-        highlight: true,
-        monthly: { top: "$20/mo", bottom: "Billed monthly" },
-        annual: { top: "$16.67/mo", bottom: "Billed annually ($200)" },
+        monthly: { top: "$20/mo.", bottom: "Billed monthly" },
+        annual: { top: "$16.67/mo.", bottom: "Billed annually ($200)" },
         features: [
-          "Everything in Free, plus:",
+          "Everything in Hobby, plus:",
           "120 monthly AI prompts (100+20 bonus)",
           "100 pages per project",
           "Custom domain",
@@ -54,124 +132,348 @@ export function PricingPlans() {
           "Pro Templates/Components",
           "Private Share & Subdomains",
         ],
-        cta: { label: "Upgrade to Pro", variant: "default", disabled: true },
-        footerNote: (
-          <p className="text-center text-xs text-muted-foreground">
-            Payments aren&apos;t wired yet. For now, set{" "}
-            <code className="rounded bg-muted px-1 py-0.5">
-              profiles.subscription_status=active
-            </code>{" "}
-            and{" "}
-            <code className="rounded bg-muted px-1 py-0.5">
-              profiles.subscription_tier=pro
-            </code>
-            .
-          </p>
-        ),
+        cta: { label: "Get Pro", variant: "default" },
       },
       {
         key: "max",
-        name: "Max",
+        name: "Plus",
         blurb: "Maximum for power users",
-        monthly: { top: "$40/mo", bottom: "Billed monthly" },
-        annual: { top: "$33.33/mo", bottom: "Billed annually ($400)" },
+        highlight: true,
+        monthly: { top: "$40/mo.", bottom: "Billed monthly" },
+        annual: { top: "$33.33/mo.", bottom: "Billed annually ($400)" },
         features: ["Everything in Pro, plus:", "240 monthly AI prompts (200+40 bonus)", "Access to new features", "All Pro features"],
-        cta: { label: "Upgrade to Max", variant: "outline", disabled: true },
+        cta: { label: "Get Plus", variant: "outline" },
       },
       {
         key: "ultra",
         name: "Ultra",
         blurb: "Ultra plan for teams",
-        monthly: { top: "$100/mo", bottom: "Billed monthly" },
-        annual: { top: "$83.33/mo", bottom: "Billed annually ($1000)" },
-        features: ["Everything in Max, plus:", "560 monthly AI prompts (500+60 bonus)", "Priority support", "All Max features"],
-        cta: { label: "Upgrade to Ultra", variant: "outline", disabled: true },
+        monthly: { top: "$100/mo.", bottom: "Billed monthly" },
+        annual: { top: "$83.33/mo.", bottom: "Billed annually ($1000)" },
+        features: ["Everything in Plus, plus:", "560 monthly AI prompts (500+60 bonus)", "Priority support", "All Plus features"],
+        cta: { label: "Get Ultra", variant: "outline" },
       },
     ],
     []
   );
 
+  const currentPlanKey = (() => {
+    const hasExplicitTier = props.currentTier != null;
+    const hasExplicitStatus = props.currentStatus != null;
+    if (!hasExplicitTier && !hasExplicitStatus && !props.isPro) return null;
+
+    const tier = String(props.currentTier || "").trim().toLowerCase();
+    const status = String(props.currentStatus || "").trim().toLowerCase();
+    const active = status === "active" || status === "trialing";
+    if (!active) return "free" as const;
+    if (tier === "pro" || tier === "max" || tier === "ultra") return tier;
+    if (tier === "elite") return "ultra" as const;
+    if (props.isPro) return "pro" as const;
+    return "free" as const;
+  })();
+
+  const Check = ({ className }: { className?: string }) => (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      className={className || "h-4 w-4"}
+    >
+      <path
+        d="M16.25 5.75L8.25 13.75L3.75 9.25"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+
+  const requestWithSession = async <T,>(url: string, body?: Record<string, unknown>): Promise<T> => {
+    const { accessToken } = await getClientAuthSession();
+    if (!accessToken) throw new Error("Sign in to manage billing.");
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: body ? JSON.stringify(body) : "{}",
+      cache: "no-store",
+    });
+
+    const payload = (await response.json().catch(() => null)) as null | {
+      error?: string;
+      [key: string]: unknown;
+    };
+    if (!response.ok) {
+      throw new Error(payload?.error || "Billing request failed.");
+    }
+    return (payload || {}) as T;
+  };
+
+  const persistProviderSelection = (value: BillingProvider) => {
+    setProviderSelection(value);
+    try {
+      window.localStorage.setItem("aether:billing_provider_override", value);
+    } catch {
+      // Ignore storage failures (e.g. private mode).
+    }
+  };
+
+  const startCheckout = async (planKey: Plan["key"], providerOverride?: BillingProvider) => {
+    if (planKey === "free") {
+      window.location.href = "/studio";
+      return;
+    }
+    const paidPlan = planKey as Exclude<Plan["key"], "free">;
+    setActivePlanRequest(planKey);
+    setBillingError(null);
+    try {
+      const response = await requestWithSession<BillingCheckoutResponse>("/api/billing/checkout", {
+        plan: paidPlan,
+        interval: billing,
+        provider: providerOverride,
+      });
+
+      if (response.provider === "razorpay") {
+        const keyId = typeof response.razorpay?.keyId === "string" ? response.razorpay.keyId : "";
+        const subscriptionId = typeof response.razorpay?.subscriptionId === "string" ? response.razorpay.subscriptionId : "";
+        if (!keyId || !subscriptionId) {
+          throw new Error("Razorpay checkout configuration is incomplete.");
+        }
+
+        try {
+          await ensureRazorpayCheckoutScript();
+          const RazorpayCtor = window.Razorpay;
+          if (!RazorpayCtor) throw new Error("Razorpay checkout is unavailable.");
+
+          const checkout = new RazorpayCtor({
+            key: keyId,
+            subscription_id: subscriptionId,
+            name: "Badger",
+            description: `${paidPlan.toUpperCase()} (${billing})`,
+            handler: () => {
+              window.location.assign("/pricing?status=processing&provider=razorpay");
+            },
+            modal: {
+              ondismiss: () => {
+                setBillingError("Payment window closed before completion.");
+              },
+            },
+          });
+          checkout.open();
+          return;
+        } catch {
+          // Fall back to hosted page if script load/open fails.
+        }
+      }
+
+      const checkoutUrl = typeof response.checkoutUrl === "string" ? response.checkoutUrl : "";
+      if (!checkoutUrl) throw new Error("Unable to start checkout.");
+      window.location.href = checkoutUrl;
+    } catch (err: unknown) {
+      setBillingError(err instanceof Error ? err.message : "Unable to start checkout.");
+    } finally {
+      setActivePlanRequest(null);
+    }
+  };
+
   return (
-    <div className="mt-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card p-1 shadow-sm">
-          <button
-            type="button"
-            onClick={() => setBilling("monthly")}
-            className={`rounded-full px-4 py-2 text-xs font-semibold micro ${
-              billing === "monthly"
-                ? "bg-foreground text-background"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Monthly
-          </button>
-          <button
-            type="button"
-            onClick={() => setBilling("annual")}
-            className={`rounded-full px-4 py-2 text-xs font-semibold micro ${
-              billing === "annual"
-                ? "bg-foreground text-background"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Annual
-          </button>
-        </div>
-        <div className="text-xs text-muted-foreground">{isAnnual ? "Save 17%" : "\u00A0"}</div>
+    <div className="space-y-8">
+      <Dialog open={providerPickerPlan !== null} onOpenChange={(open) => {
+        if (!open) setProviderPickerPlan(null);
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Choose payment provider</DialogTitle>
+            <DialogDescription>
+              Select a provider for this checkout. This is useful while testing Stripe before fully switching from Razorpay.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              className={`rounded-xl border p-4 text-left transition-colors ${
+                providerSelection === "stripe" ? "border-primary/60 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
+              }`}
+              onClick={() => persistProviderSelection("stripe")}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold">Stripe</span>
+                {providerSelection === "stripe" ? <Check className="h-4 w-4 text-primary" /> : null}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Card / wallets (test keys supported).</p>
+            </button>
+
+            <button
+              type="button"
+              className={`rounded-xl border p-4 text-left transition-colors ${
+                providerSelection === "razorpay" ? "border-primary/60 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
+              }`}
+              onClick={() => persistProviderSelection("razorpay")}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold">Razorpay</span>
+                {providerSelection === "razorpay" ? <Check className="h-4 w-4 text-primary" /> : null}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">UPI / cards (current default).</p>
+            </button>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" className="rounded-full" onClick={() => setProviderPickerPlan(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-full"
+              disabled={!providerPickerPlan || activePlanRequest !== null}
+              onClick={() => {
+                const planKey = providerPickerPlan;
+                setProviderPickerPlan(null);
+                if (planKey) void startCheckout(planKey);
+              }}
+            >
+              Use default
+            </Button>
+            <Button
+              type="button"
+              className="rounded-full"
+              disabled={!providerPickerPlan || activePlanRequest !== null}
+              onClick={() => {
+                const planKey = providerPickerPlan;
+                setProviderPickerPlan(null);
+                if (planKey) void startCheckout(planKey, providerSelection);
+              }}
+            >
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <div className="flex flex-col items-center gap-3">
+        <SegmentedControl
+          value={billing}
+          onValueChange={setBilling}
+          options={[
+            { value: "monthly", label: "Monthly" },
+            { value: "annual", label: "Yearly" },
+          ]}
+          className="bg-card/60"
+          buttonClassName="px-6 py-2.5"
+        />
+      </div>
+      {billingError ? (
+        <p className="text-xs text-red-500">{billingError}</p>
+      ) : null}
+
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium text-muted-foreground">Individual Plans</h2>
       </div>
 
-      <div className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((plan) => {
           const price = isAnnual ? plan.annual : plan.monthly;
+          const isCurrent = currentPlanKey != null && plan.key === currentPlanKey;
+          const showRecommended = Boolean(plan.highlight) && !isCurrent;
+          const cardTone = isCurrent
+            ? "border-primary/55 bg-card/70 ring-1 ring-primary/25 shadow-[0_30px_60px_-45px_rgba(0,0,0,0.55)]"
+            : plan.highlight
+              ? "border-border/80 bg-card/70 shadow-[0_26px_55px_-46px_rgba(0,0,0,0.55)]"
+              : "border-border/80 bg-card/60 shadow-[0_26px_55px_-46px_rgba(0,0,0,0.55)]";
+
+          const shouldDisableCurrentCheckout = isCurrent && !plan.cta.href;
+          const ctaClassName = showRecommended
+            ? "!bg-foreground !text-background hover:!bg-foreground/90 hover:!text-background !border-transparent"
+            : "";
+          const ctaBaseClassName = "w-full max-w-[220px] self-center rounded-full px-7";
+
           return (
             <div
               key={plan.key}
-              className={`relative rounded-2xl border bg-card p-6 shadow-sm ${
-                plan.highlight ? "border-primary/40 ring-1 ring-primary/20" : "border-border"
-              } ${plan.badge ? "pt-12" : ""}`}
+              className={`relative flex flex-col overflow-hidden rounded-2xl border p-7 micro ${cardTone}`}
+              aria-current={isCurrent ? "true" : undefined}
             >
-              {plan.badge ? (
-                <div className="absolute right-4 top-4 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary">
-                  {plan.badge}
-                </div>
-              ) : null}
-
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{plan.name}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{plan.blurb}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold text-foreground">{price.top}</p>
-                  {price.bottom ? (
-                    <p className="mt-1 text-[11px] text-muted-foreground">{price.bottom}</p>
-                  ) : null}
-                </div>
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                <div className="absolute inset-0 bg-gradient-to-b from-white/6 via-white/2 to-transparent opacity-70" />
               </div>
 
-              <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
-                {plan.features.map((item) => (
-                  <li key={item}>- {item}</li>
-                ))}
-              </ul>
+              <div className="relative flex flex-1 flex-col">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-2xl font-semibold tracking-tight text-foreground">{plan.name}</p>
+                      {showRecommended ? (
+                        <span className="text-xs font-semibold tracking-wide text-orange-400">
+                          Recommended
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground">{price.top}</p>
+                    {price.bottom ? (
+                      <p className="mt-1 text-sm text-muted-foreground">{price.bottom}</p>
+                    ) : (
+                      <p className="mt-1 text-sm text-muted-foreground">&nbsp;</p>
+                    )}
+                  </div>
+                </div>
 
-              <div className="mt-6 space-y-2">
+                <div className="mt-6">
+                  <p className="text-sm font-medium text-muted-foreground">Includes:</p>
+                  <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
+                    {plan.features.map((item) => {
+                      const trimmed = String(item || "").trim();
+                      const isHeader = trimmed.endsWith(":");
+                      return (
+                        <li key={item} className="flex gap-2">
+                          <span className="mt-0.5 text-foreground/80">
+                            <Check className="h-4 w-4" />
+                          </span>
+                          <span className={isHeader ? "font-medium text-foreground/85" : "min-w-0"}>
+                            {isHeader ? trimmed : item}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <div className="mt-auto pt-8">
                 {plan.cta.href ? (
-                  <Button asChild variant={plan.cta.variant} className="w-full rounded-full">
+                  <Button
+                    asChild
+                    size="lg"
+                    variant={plan.cta.variant}
+                    className={ctaBaseClassName}
+                  >
                     <Link href={plan.cta.href}>{plan.cta.label}</Link>
                   </Button>
                 ) : (
                   <Button
-                    variant={plan.cta.variant}
-                    className="w-full rounded-full"
-                    disabled={Boolean(plan.cta.disabled)}
+                    variant={isCurrent ? "outline" : plan.cta.variant}
+                    size="lg"
+                    className={`${ctaBaseClassName} ${ctaClassName}`}
+                    disabled={activePlanRequest !== null || shouldDisableCurrentCheckout}
+                    onClick={() => {
+                      if (shouldDisableCurrentCheckout) return;
+                      if (providerPickerEnabled) {
+                        setProviderPickerPlan(plan.key as Exclude<Plan["key"], "free">);
+                        return;
+                      }
+                      void startCheckout(plan.key);
+                    }}
                   >
-                    {plan.cta.label}
+                    {activePlanRequest === plan.key ? "Redirecting..." : isCurrent ? "Current plan" : plan.cta.label}
                   </Button>
                 )}
 
                 {plan.footerNote ?? null}
+                </div>
               </div>
             </div>
           );

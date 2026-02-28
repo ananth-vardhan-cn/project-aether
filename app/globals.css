@@ -198,6 +198,15 @@
   box-sizing: border-box;
 }
 
+@keyframes aether-skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

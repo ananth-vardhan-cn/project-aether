@@ -621,7 +621,7 @@ export function DesignPanel({
                                     onChange={setPromptDraft}
                                     onSend={(value) => {
                                         onApplyPrompt(value);
-                                        bumpPanelStatus('Sent prompt to Aether…');
+                                        bumpPanelStatus('Sent prompt to Badger…');
                                         setPromptDraft('');
                                     }}
                                     placeholder='Describe a change...'

@@ -18,19 +18,34 @@ interface UseProjectsReturn {
 }
 
 // Convert database row to app Project type
-const rowToProject = (row: ProjectRow): Project => ({
-    id: row.id,
-    userId: row.user_id,
-    name: row.name,
-    lastModified: new Date(row.updated_at).getTime(),
-    files: row.files as File[],
-    previewCode: row.preview_code,
-    messages: row.messages as Message[],
-    shareId: row.share_id,
-    isPublic: row.is_public,
-    isPinned: row.is_pinned,
-    pinnedAt: row.pinned_at ? new Date(row.pinned_at).getTime() : undefined,
-});
+const rowToProject = (row: ProjectRow): Project => {
+    const thumbnailPath = (row.thumbnail_path ?? null) ? String(row.thumbnail_path).trim() : null;
+    const thumbnailUrl = (() => {
+        if (!thumbnailPath) return null;
+        try {
+            const { data } = supabase.storage.from('aether-assets').getPublicUrl(thumbnailPath);
+            return data?.publicUrl ?? null;
+        } catch {
+            return null;
+        }
+    })();
+
+    return ({
+        id: row.id,
+        userId: row.user_id,
+        name: row.name,
+        lastModified: new Date(row.updated_at).getTime(),
+        files: row.files as File[],
+        previewCode: row.preview_code,
+        thumbnailPath,
+        thumbnailUrl,
+        messages: row.messages as Message[],
+        shareId: row.share_id,
+        isPublic: row.is_public,
+        isPinned: row.is_pinned,
+        pinnedAt: row.pinned_at ? new Date(row.pinned_at).getTime() : undefined,
+    });
+};
 
 // Convert app Project to database row format
 const projectToRow = (project: Partial<Project>, userId: string) => ({
@@ -156,6 +171,7 @@ export function useProjects(userId: string | undefined, userEmail?: string | nul
         if (updates.files !== undefined) updateData.files = updates.files;
         if (updates.previewCode !== undefined) updateData.preview_code = updates.previewCode;
         if (updates.messages !== undefined) updateData.messages = updates.messages;
+        if (updates.thumbnailPath !== undefined) updateData.thumbnail_path = updates.thumbnailPath;
 
         const { error: updateError } = await supabase
             .from('projects')

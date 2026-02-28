@@ -275,7 +275,7 @@ export function createDesignBridgeScript({
     const CUSTOM_FONT_META = 'aether-custom-font-family';
 
     const FONT_DEFS = [
-        // Aura core list (plus a few extra popular fonts)
+        // Badger core list (plus a few extra popular fonts)
         { key: 'inter', className: 'font-inter', family: 'Inter', stack: 'sans-serif', google: 'Inter:wght@300;400;500;600;700;800;900' },
         { key: 'geist', className: 'font-geist', family: 'Geist', stack: 'sans-serif', google: 'Geist:wght@300;400;500;600;700' },
         { key: 'roboto', className: 'font-roboto', family: 'Roboto', stack: 'sans-serif', google: 'Roboto:wght@300;400;500;700;900' },
@@ -299,7 +299,7 @@ export function createDesignBridgeScript({
         { key: 'oswald', className: 'font-oswald', family: 'Oswald', stack: 'sans-serif', google: 'Oswald:wght@300;400;500;600;700' },
         { key: 'dm-sans', className: 'font-dm-sans', family: 'DM Sans', stack: 'sans-serif', google: 'DM+Sans:wght@300;400;500;600;700' },
         { key: 'cormorant-garamond', className: 'font-cormorant', family: 'Cormorant Garamond', stack: 'serif', google: 'Cormorant+Garamond:wght@300;400;500;600;700' },
-        // Extra popular fonts (non-Aura, but requested)
+        // Extra popular fonts (non-Badger, but requested)
         { key: 'open-sans', className: 'font-open-sans', family: 'Open Sans', stack: 'sans-serif', google: 'Open+Sans:wght@300;400;500;600;700;800' },
         { key: 'lato', className: 'font-lato', family: 'Lato', stack: 'sans-serif', google: 'Lato:wght@300;400;700;900' },
         { key: 'source-sans-3', className: 'font-source-sans-3', family: 'Source Sans 3', stack: 'sans-serif', google: 'Source+Sans+3:wght@300;400;500;600;700;800' },
