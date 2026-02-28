@@ -2,16 +2,19 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ImageAsset, ImageRatio } from "@/lib/images-data";
-import { imageAssets } from "@/lib/images-data";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import type { ImageRatio, ImageSet, ImageVariant } from "@/lib/images-data";
+import { imageSets } from "@/lib/images-data";
 import { useAuth } from "@/aether/hooks/useAuth";
+import { isAdminEmailClient } from "@/lib/admin-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
+import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,8 +22,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ChevronDownIcon } from "lucide-react";
-import { isAdminEmailClient } from "@/lib/admin-access";
+import {
+  ChevronDownIcon,
+  Clock3Icon,
+  EyeIcon,
+  XIcon,
+} from "lucide-react";
 
 type TimeFilter = "all" | "trending" | "week" | "month" | "year";
 type SortMode = "popular" | "recent";
@@ -35,9 +42,36 @@ type PendingUpload = {
   file: File;
   url: string;
   title: string;
+  description: string;
   ratio: ImageRatio;
   width?: number;
   height?: number;
+};
+
+type ActiveImage = {
+  set: ImageSet;
+  variant: ImageVariant;
+};
+
+type LibraryAsset = {
+  id: string;
+  title: string;
+  description?: string | null;
+  tags?: string[];
+  ratio?: ImageRatio | null;
+  width?: number | null;
+  height?: number | null;
+  createdAt?: string | null;
+  url?: string | null;
+};
+
+type ImagesBrowseState = {
+  query: string;
+  sort: SortMode;
+  timeFilter: TimeFilter;
+  ratioFilter: "all" | ImageRatio;
+  genreFilter: string;
+  mineOnly: boolean;
 };
 
 const timeOptions: DropdownOption<TimeFilter>[] = [
@@ -49,15 +83,15 @@ const timeOptions: DropdownOption<TimeFilter>[] = [
 ];
 
 const ratioOptions: DropdownOption<"all" | ImageRatio>[] = [
-  { value: "all", label: "All Ratios" },
+  { value: "all", label: "All Formats" },
   { value: "portrait", label: "Portrait" },
   { value: "landscape", label: "Landscape" },
   { value: "square", label: "Square" },
 ];
 
-const genresFromImages = (assets: ImageAsset[]) => {
+const genresFromSets = (sets: ImageSet[]) => {
   const set = new Set<string>();
-  assets.forEach((asset) => asset.tags.forEach((tag) => set.add(tag)));
+  sets.forEach((asset) => asset.tags.forEach((tag) => set.add(tag)));
   return Array.from(set).sort((a, b) => a.localeCompare(b));
 };
 
@@ -79,34 +113,194 @@ const ratioLabel: Record<ImageRatio, string> = {
   landscape: "Landscape",
   square: "Square",
 };
+const ratioOrder: ImageRatio[] = ["landscape", "portrait", "square"];
 
-const getAssetViews = (asset: ImageAsset) =>
+const sortVariants = (variants: ImageVariant[]) =>
+  [...variants].sort(
+    (a, b) => ratioOrder.indexOf(a.ratio) - ratioOrder.indexOf(b.ratio)
+  );
+
+const getDefaultVariant = (set: ImageSet) => sortVariants(set.variants)[0] ?? null;
+
+const getVariantForRatio = (set: ImageSet, ratio: ImageRatio) =>
+  set.variants.find((variant) => variant.ratio === ratio) ?? null;
+
+const getSetViews = (asset: ImageSet) =>
   Math.max(0, Math.round(asset.popularity * 42));
 
-export function ImagesBrowser() {
-  const { user } = useAuth();
-  const canAdminUploadImages = isAdminEmailClient(user?.email);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortMode>("popular");
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+const getSetDescription = (asset: ImageSet) => {
+  const custom = asset.description?.trim();
+  if (custom) return custom;
+  const tags = asset.tags.slice(0, 4).join(", ");
+  const source =
+    asset.owner === "me"
+      ? "Curated from your uploaded library."
+      : "Curated from Badger's marketplace collection.";
+  return `${asset.title} is a high-impact visual for landing pages, hero banners, and marketing blocks. ${source} Tags: ${tags}.`;
+};
+
+const getAspectLabel = (variant: ImageVariant) => {
+  if (!variant.width || !variant.height) {
+    if (variant.ratio === "portrait") return "4:5";
+    if (variant.ratio === "square") return "1:1";
+    return "16:9";
+  }
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const factor = gcd(variant.width, variant.height);
+  return `${Math.round(variant.width / factor)}:${Math.round(variant.height / factor)}`;
+};
+
+const getImageDetailHref = (variantId: string) =>
+  `/images/${encodeURIComponent(variantId)}`;
+
+const parseBrowseState = (paramsString: string): ImagesBrowseState => {
+  const params = new URLSearchParams(paramsString);
+  const rawSort = (params.get("sort") ?? params.get("order") ?? "").toLowerCase();
+  const sort: SortMode = rawSort === "recent" ? "recent" : "popular";
+  const rawTime = (params.get("time") ?? "").toLowerCase();
+  const timeFilter: TimeFilter =
+    rawTime === "trending" ||
+    rawTime === "week" ||
+    rawTime === "month" ||
+    rawTime === "year"
+      ? rawTime
+      : "all";
+  const rawRatio = (params.get("format") ?? params.get("ratio") ?? "").toLowerCase();
+  const ratioFilter: "all" | ImageRatio =
+    rawRatio === "portrait" || rawRatio === "landscape" || rawRatio === "square"
+      ? rawRatio
+      : "all";
+  const query = params.get("q")?.trim() ?? "";
+  const genreFilter = params.get("genre")?.trim() || "all";
+  const mineOnly = params.get("filter") === "mine";
+  return { query, sort, timeFilter, ratioFilter, genreFilter, mineOnly };
+};
+
+type ImagesBrowserProps = {
+  initialAssetId?: string | null;
+};
+
+export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchParamsString = searchParams.toString();
+  const initialBrowseState = useMemo(
+    () => parseBrowseState(searchParamsString),
+    [searchParamsString]
+  );
+  const { user, session } = useAuth();
+  const isAdmin = useMemo(() => isAdminEmailClient(user?.email), [user?.email]);
+  const canUploadImages = isAdmin;
+  const [query, setQuery] = useState(initialBrowseState.query);
+  const [sort, setSort] = useState<SortMode>(initialBrowseState.sort);
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>(initialBrowseState.timeFilter);
   const [ratioFilter, setRatioFilter] =
-    useState<"all" | ImageRatio>("all");
-  const [genreFilter, setGenreFilter] = useState("all");
-  const [mineOnly, setMineOnly] = useState(false);
-  const [uploads, setUploads] = useState<ImageAsset[]>([]);
+    useState<"all" | ImageRatio>(initialBrowseState.ratioFilter);
+  const [genreFilter, setGenreFilter] = useState(initialBrowseState.genreFilter);
+  const [mineOnly, setMineOnly] = useState(initialBrowseState.mineOnly);
+  const [uploads, setUploads] = useState<ImageSet[]>([]);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
-  const [activeAsset, setActiveAsset] = useState<ImageAsset | null>(null);
+  const [activeImage, setActiveImage] = useState<ActiveImage | null>(null);
+  const [viewsBySetId, setViewsBySetId] = useState<Record<string, number>>({});
+  const [isCheckingEntitlements, setIsCheckingEntitlements] = useState(false);
+  const [hasProAccess, setHasProAccess] = useState(false);
+  const [isDownloading4k, setIsDownloading4k] = useState(false);
+  const [detailActionMessage, setDetailActionMessage] = useState<string | null>(null);
+  const [isSavingUploads, setIsSavingUploads] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const uploadCounterRef = useRef(0);
 
-  const allAssets = useMemo(
-    () => [...uploads, ...imageAssets],
-    [uploads]
-  );
+  const allSets = useMemo(() => [...uploads, ...imageSets], [uploads]);
 
-  const allGenres = useMemo(() => genresFromImages(allAssets), [allAssets]);
+  useEffect(() => {
+    let active = true;
+    const run = async () => {
+      try {
+        const headers: Record<string, string> = {};
+        if (session?.access_token) {
+          headers["authorization"] = `Bearer ${session.access_token}`;
+        }
+        const res = await fetch(`/api/images?limit=200`, {
+          headers: Object.keys(headers).length ? headers : undefined,
+        });
+        const json = (await res.json().catch(() => null)) as null | { items?: LibraryAsset[]; error?: string };
+        if (!active) return;
+        if (!res.ok) {
+          setDetailActionMessage(json?.error || "Unable to load image library.");
+          return;
+        }
+        const items = Array.isArray(json?.items) ? json!.items! : [];
+        const sets: ImageSet[] = items
+          .map((item) => {
+            const id = String(item.id || "").trim();
+            const src = String(item.url || "").trim();
+            if (!id || !src) return null;
+            const ratio = (item.ratio as ImageRatio | null) || "landscape";
+            return {
+              id,
+              title: String(item.title || "image"),
+              description: item.description || undefined,
+              tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["uploaded"],
+              createdAt: String(item.createdAt || new Date().toISOString()),
+              popularity: 0,
+              owner: "me" as const,
+              variants: [
+                {
+                  id,
+                  src,
+                  ratio,
+                  width: typeof item.width === "number" ? item.width : undefined,
+                  height: typeof item.height === "number" ? item.height : undefined,
+                },
+              ],
+            } satisfies ImageSet;
+          })
+          .filter(Boolean) as ImageSet[];
+
+        setUploads(sets);
+      } catch {
+        if (!active) return;
+        setDetailActionMessage("Unable to load image library.");
+      }
+    };
+
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem("images.viewsBySetId");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object") return;
+      const record: Record<string, number> = {};
+      Object.entries(parsed as Record<string, unknown>).forEach(([key, value]) => {
+        if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+          record[key] = Math.floor(value);
+        }
+      });
+      setViewsBySetId(record);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        "images.viewsBySetId",
+        JSON.stringify(viewsBySetId)
+      );
+    } catch {}
+  }, [viewsBySetId]);
+
+  const allGenres = useMemo(() => genresFromSets(allSets), [allSets]);
   const genreOptions = useMemo(
     () => [
       { value: "all", label: "All Genres" },
@@ -115,22 +309,23 @@ export function ImagesBrowser() {
     [allGenres]
   );
 
-  const filteredAssets = useMemo(() => {
+  const filteredSets = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    const byQuery = (asset: ImageAsset) =>
+    const byQuery = (asset: ImageSet) =>
       !normalized ||
       [asset.title, ...asset.tags].some((value) =>
         value.toLowerCase().includes(normalized)
       );
-    const byGenre = (asset: ImageAsset) =>
+    const byGenre = (asset: ImageSet) =>
       genreFilter === "all" || asset.tags.includes(genreFilter);
-    const byOwner = (asset: ImageAsset) => !mineOnly || asset.owner === "me";
-    const byRatio = (asset: ImageAsset) =>
-      ratioFilter === "all" || asset.ratio === ratioFilter;
-    const byTime = (asset: ImageAsset) =>
+    const byOwner = (asset: ImageSet) => !mineOnly || asset.owner === "me";
+    const byRatio = (asset: ImageSet) =>
+      ratioFilter === "all" ||
+      asset.variants.some((variant) => variant.ratio === ratioFilter);
+    const byTime = (asset: ImageSet) =>
       withinTime(asset.createdAt, timeFilter);
 
-    const sorted = [...allAssets]
+    const sorted = [...allSets]
       .filter(
         (asset) =>
           byQuery(asset) &&
@@ -149,7 +344,7 @@ export function ImagesBrowser() {
     return sorted;
   }, [
     genreFilter,
-    allAssets,
+    allSets,
     mineOnly,
     query,
     ratioFilter,
@@ -157,7 +352,23 @@ export function ImagesBrowser() {
     timeFilter,
   ]);
 
-  const totalCount = allAssets.length;
+  const totalCount = allSets.length;
+  const gallerySets = filteredSets;
+
+  const routeTarget = useMemo(() => {
+    if (!initialAssetId) return null;
+    const directSet = allSets.find((set) => set.id === initialAssetId);
+    if (directSet) {
+      const variant = getDefaultVariant(directSet);
+      if (!variant) return null;
+      return { set: directSet, variant };
+    }
+    return null;
+  }, [allSets, initialAssetId]);
+  const activeIndex = useMemo(() => {
+    if (!activeImage) return -1;
+    return gallerySets.findIndex((set) => set.id === activeImage.set.id);
+  }, [activeImage, gallerySets]);
 
   useEffect(() => {
     return () => {
@@ -165,40 +376,143 @@ export function ImagesBrowser() {
     };
   }, []);
 
-  const handleUpload = async (files: File[]) => {
-    if (!canAdminUploadImages) return;
-    const pending = await Promise.all(
-      files.map(async (file) => {
-        const objectUrl = URL.createObjectURL(file);
-        objectUrlsRef.current.push(objectUrl);
-        const dimensions = await getImageDimensions(objectUrl);
-        const ratio = getRatioFromDimensions(dimensions);
-        const baseName = file.name.replace(/\.[^/.]+$/, "");
-        const id = `pending-${Date.now()}-${uploadCounterRef.current++}`;
+  useEffect(() => {
+    let active = true;
+    setHasProAccess(false);
+    if (!session?.access_token) {
+      setIsCheckingEntitlements(false);
+      return;
+    }
+    setIsCheckingEntitlements(true);
 
-        return {
-          id,
-          file,
-          url: objectUrl,
-          title: baseName,
-          ratio,
-          width: dimensions?.width,
-          height: dimensions?.height,
-        } satisfies PendingUpload;
-      })
+    const run = async () => {
+      try {
+        const response = await fetch("/api/entitlements", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        });
+        const payload = (await response.json().catch(() => null)) as
+          | null
+          | {
+              entitlements?: {
+                isPro?: boolean;
+              };
+            };
+        if (!response.ok || !active) return;
+        setHasProAccess(Boolean(payload?.entitlements?.isPro));
+      } finally {
+        if (active) setIsCheckingEntitlements(false);
+      }
+    };
+
+    void run();
+
+    return () => {
+      active = false;
+    };
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    if (!detailActionMessage) return;
+    const timeout = window.setTimeout(() => setDetailActionMessage(null), 2600);
+    return () => window.clearTimeout(timeout);
+  }, [detailActionMessage]);
+
+  useEffect(() => {
+    const parsed = parseBrowseState(searchParamsString);
+    setQuery(parsed.query);
+    setSort(parsed.sort);
+    setTimeFilter(parsed.timeFilter);
+    setRatioFilter(parsed.ratioFilter);
+    setGenreFilter(parsed.genreFilter);
+    setMineOnly(isAdmin ? parsed.mineOnly : false);
+  }, [isAdmin, searchParamsString]);
+
+  useEffect(() => {
+    const nextParams = new URLSearchParams();
+    const normalizedQuery = query.trim();
+    if (normalizedQuery) nextParams.set("q", normalizedQuery);
+    if (sort !== "popular") nextParams.set("sort", sort);
+    if (timeFilter !== "all") nextParams.set("time", timeFilter);
+    if (ratioFilter !== "all") nextParams.set("format", ratioFilter);
+    if (genreFilter !== "all") nextParams.set("genre", genreFilter);
+    if (isAdmin && mineOnly) nextParams.set("filter", "mine");
+    const nextParamsString = nextParams.toString();
+    if (nextParamsString === searchParamsString) return;
+    const currentPath = pathname || "/images";
+    router.replace(
+      nextParamsString ? `${currentPath}?${nextParamsString}` : currentPath,
+      { scroll: false }
     );
+  }, [
+    genreFilter,
+    mineOnly,
+    pathname,
+    query,
+    ratioFilter,
+    router,
+    searchParamsString,
+    sort,
+    timeFilter,
+    isAdmin,
+  ]);
 
-    setPendingUploads((prev) => [...pending, ...prev]);
+  useEffect(() => {
+    if (!initialAssetId) return;
+    if (routeTarget) {
+      setActiveImage(routeTarget);
+      setViewsBySetId((prev) => {
+        const nextViews = {
+          ...prev,
+          [routeTarget.set.id]: (prev[routeTarget.set.id] ?? 0) + 1,
+        };
+        try {
+          window.sessionStorage.setItem(
+            "images.viewsBySetId",
+            JSON.stringify(nextViews)
+          );
+        } catch {}
+        return nextViews;
+      });
+      return;
+    }
+    setActiveImage(null);
+    const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+    router.replace(`/images${listQuery}`, { scroll: false });
+  }, [initialAssetId, routeTarget, router, searchParamsString]);
+
+  const handleUpload = async (file: File) => {
+    if (!canUploadImages) return;
+
+    const objectUrl = URL.createObjectURL(file);
+    objectUrlsRef.current.push(objectUrl);
+    const dimensions = await getImageDimensions(objectUrl);
+    const ratio = getRatioFromDimensions(dimensions);
+    const baseName = file.name.replace(/\.[^/.]+$/, "");
+    const suggestedTitle = stripFormatHints(baseName) || baseName || "image";
+
+    const pending: PendingUpload = {
+      id: `pending-${Date.now()}-${uploadCounterRef.current++}`,
+      file,
+      url: objectUrl,
+      title: suggestedTitle,
+      description: "",
+      ratio,
+      width: dimensions?.width,
+      height: dimensions?.height,
+    };
+
+    setPendingUploads((prev) => [pending, ...prev]);
   };
 
   const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!canAdminUploadImages) {
+    if (!canUploadImages) {
       event.target.value = "";
       return;
     }
-    const files = Array.from(event.target.files ?? []);
-    if (!files.length) return;
-    void handleUpload(files);
+    const file = event.target.files?.[0];
+    if (!file) return;
+    void handleUpload(file);
     event.target.value = "";
   };
 
@@ -211,11 +525,151 @@ export function ImagesBrowser() {
     setSort("popular");
   };
 
-  const closePreview = () => setActiveAsset(null);
+  const setActiveImageWithRoute = useCallback(
+    (next: ActiveImage, mode: "push" | "replace" = "push") => {
+      setActiveImage(next);
+      setViewsBySetId((prev) => {
+        const nextViews = {
+          ...prev,
+          [next.set.id]: (prev[next.set.id] ?? 0) + 1,
+        };
+        try {
+          window.sessionStorage.setItem(
+            "images.viewsBySetId",
+            JSON.stringify(nextViews)
+          );
+        } catch {}
+        return nextViews;
+      });
+      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+      const target = `${getImageDetailHref(next.variant.id)}${listQuery}`;
+      const current = `${pathname}${listQuery}`;
+      if (current === target) return;
+      if (mode === "replace") {
+        router.replace(target, { scroll: false });
+        return;
+      }
+      router.push(target, { scroll: false });
+    },
+    [pathname, router, searchParamsString]
+  );
+
+  const openImage = useCallback(
+    (set: ImageSet, variant: ImageVariant) => {
+      setActiveImageWithRoute({ set, variant }, "push");
+    },
+    [setActiveImageWithRoute]
+  );
+
+  const closePreview = useCallback(() => {
+    setActiveImage(null);
+    if (!initialAssetId) return;
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+    router.push(`/images${listQuery}`, { scroll: false });
+  }, [initialAssetId, router, searchParamsString]);
+
+  const handleDownload4k = useCallback(async () => {
+    if (!activeImage || isDownloading4k) return;
+    if (!user) {
+      window.location.href = "/studio";
+      return;
+    }
+    if (isCheckingEntitlements) return;
+    if (!hasProAccess) {
+      window.location.href = "/pricing";
+      return;
+    }
+
+    const downloadUrl = to4kImageSource(activeImage.variant.src);
+    setIsDownloading4k(true);
+    setDetailActionMessage(null);
+    try {
+      const response = await fetch(downloadUrl, { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error("Unable to download image.");
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = `${toFileSafeName(activeImage.set.title)}-4k.jpg`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+      setDetailActionMessage("Download started.");
+    } catch {
+      window.open(downloadUrl, "_blank", "noopener,noreferrer");
+      setDetailActionMessage("Opened image in a new tab. Save it from there.");
+    } finally {
+      setIsDownloading4k(false);
+    }
+  }, [
+    activeImage,
+    hasProAccess,
+    isCheckingEntitlements,
+    isDownloading4k,
+    user,
+  ]);
+
+  const handleRemixImage = useCallback(() => {
+    setDetailActionMessage("Remix Image is coming soon.");
+  }, []);
+
+  const handleRemoveBackground = useCallback(() => {
+    setDetailActionMessage("Remove BG is coming soon.");
+  }, []);
+
+  useEffect(() => {
+    if (!activeImage || !initialAssetId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePreview();
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "ArrowLeft" && activeIndex > 0) {
+        event.preventDefault();
+        const previousSet = gallerySets[activeIndex - 1];
+        if (!previousSet) return;
+        const variant = getDefaultVariant(previousSet);
+        if (!variant) return;
+        setActiveImageWithRoute({ set: previousSet, variant }, "replace");
+      }
+      if (event.key === "ArrowRight" && activeIndex < gallerySets.length - 1) {
+        event.preventDefault();
+        const nextSet = gallerySets[activeIndex + 1];
+        if (!nextSet) return;
+        const variant = getDefaultVariant(nextSet);
+        if (!variant) return;
+        setActiveImageWithRoute({ set: nextSet, variant }, "replace");
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    activeImage,
+    activeIndex,
+    closePreview,
+    gallerySets,
+    initialAssetId,
+    setActiveImageWithRoute,
+  ]);
 
   const updatePendingTitle = (id: string, title: string) => {
     setPendingUploads((prev) =>
       prev.map((item) => (item.id === id ? { ...item, title } : item))
+    );
+  };
+
+  const updatePendingDescription = (id: string, description: string) => {
+    setPendingUploads((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, description } : item))
     );
   };
 
@@ -242,24 +696,90 @@ export function ImagesBrowser() {
     setPendingUploads([]);
   };
 
-  const submitPending = () => {
+  const submitPendingToLibrary = async () => {
     if (!pendingUploads.length) return;
-    const nowIso = new Date().toISOString();
-    const assets: ImageAsset[] = pendingUploads.map((item) => ({
-      id: `upload-${item.id}`,
-      title: item.title.trim() || item.file.name.replace(/\.[^/.]+$/, ""),
-      src: item.url,
-      tags: ["uploaded"],
-      ratio: item.ratio,
-      createdAt: nowIso,
-      popularity: 0,
-      owner: "me" as const,
-      width: item.width,
-      height: item.height,
-    }));
-    setUploads((prev) => [...assets, ...prev]);
-    setPendingUploads([]);
-    setMineOnly(true);
+    if (!canUploadImages) return;
+    if (!session?.access_token) {
+      window.location.href = "/studio";
+      return;
+    }
+    if (isSavingUploads) return;
+
+    setIsSavingUploads(true);
+    setDetailActionMessage(null);
+
+    try {
+      const created: ImageSet[] = [];
+      const failures: string[] = [];
+
+      for (const item of pendingUploads) {
+        const fd = new FormData();
+        fd.set("file", item.file);
+        fd.set("title", item.title);
+        fd.set("description", item.description);
+        fd.set("ratio", item.ratio);
+        if (typeof item.width === "number") fd.set("width", String(item.width));
+        if (typeof item.height === "number") fd.set("height", String(item.height));
+        fd.set("tags", "uploaded");
+
+        const res = await fetch("/api/images", {
+          method: "POST",
+          headers: { authorization: `Bearer ${session.access_token}` },
+          body: fd,
+        });
+
+        const json = (await res.json().catch(() => null)) as null | (LibraryAsset & { error?: string });
+        if (!res.ok || !json?.id || !json?.url) {
+          failures.push(json?.error || `Failed to upload ${item.file.name || "image"}.`);
+          continue;
+        }
+
+        created.push({
+          id: String(json.id),
+          title: String(json.title || "image"),
+          description: json.description || undefined,
+          tags: Array.isArray(json.tags) && json.tags.length ? json.tags : ["uploaded"],
+          createdAt: String(json.createdAt || new Date().toISOString()),
+          popularity: 0,
+          owner: "me" as const,
+          variants: [
+            {
+              id: String(json.id),
+              src: String(json.url),
+              ratio: (json.ratio as ImageRatio | null) || item.ratio,
+              width: typeof json.width === "number" ? json.width : item.width,
+              height: typeof json.height === "number" ? json.height : item.height,
+            },
+          ],
+        });
+      }
+
+      if (created.length) {
+        setUploads((prev) => {
+          const seen = new Set(prev.map((s) => s.id));
+          const next = [...created.filter((s) => !seen.has(s.id)), ...prev];
+          return next;
+        });
+        setMineOnly(true);
+      }
+
+      // Cleanup object URLs for pending previews.
+      pendingUploads.forEach((item) => {
+        try {
+          URL.revokeObjectURL(item.url);
+        } catch {}
+      });
+      objectUrlsRef.current = objectUrlsRef.current.filter(
+        (url) => !pendingUploads.some((item) => item.url === url)
+      );
+      setPendingUploads([]);
+
+      if (failures.length) {
+        setDetailActionMessage(failures[0]);
+      }
+    } finally {
+      setIsSavingUploads(false);
+    }
   };
 
   return (
@@ -269,9 +789,12 @@ export function ImagesBrowser() {
           <SearchInput
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${totalCount} assets...`}
+            placeholder={`Search ${totalCount} images...`}
             containerClassName="min-w-[200px] flex-[1_1_280px] md:max-w-[420px]"
           />
+          <span className="px-2 text-xs text-muted-foreground">
+            Showing {gallerySets.length} of {totalCount}
+          </span>
           <SegmentedControl
             value={sort}
             onValueChange={setSort}
@@ -297,42 +820,39 @@ export function ImagesBrowser() {
           <Button type="button" variant="outline" className="rounded-full shadow-sm">
             Explore
           </Button>
-          <SegmentedControl
-            value={mineOnly ? "mine" : "all"}
-            onValueChange={(value) => setMineOnly(value === "mine")}
-            options={[
-              { value: "all", label: "All" },
-              { value: "mine", label: "Mine" },
-            ]}
-            className="h-9 p-[3px] shadow-sm"
-            buttonClassName="h-full px-3 py-0 text-sm"
-          />
+          {isAdmin ? (
+            <SegmentedControl
+              value={mineOnly ? "mine" : "all"}
+              onValueChange={(value) => setMineOnly(value === "mine")}
+              options={[
+                { value: "all", label: "All" },
+                { value: "mine", label: "Mine" },
+              ]}
+              className="h-9 p-[3px] shadow-sm"
+              buttonClassName="h-full px-3 py-0 text-sm"
+            />
+          ) : null}
           <Dropdown
             label={
-              ratioFilter === "all" ? "All Ratios" : ratioLabel[ratioFilter]
+              ratioFilter === "all" ? "All Formats" : ratioLabel[ratioFilter]
             }
             options={ratioOptions}
             value={ratioFilter}
             onChange={setRatioFilter}
           />
-          {canAdminUploadImages ? (
+          {canUploadImages ? (
             <Button
               type="button"
               onClick={() => inputRef.current?.click()}
+              disabled={isSavingUploads}
               className="rounded-full shadow-sm"
             >
-              Upload
+              {isSavingUploads ? "Saving..." : "Upload"}
             </Button>
           ) : null}
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={onFileChange}
-            className="hidden"
-          />
+          <input ref={inputRef} type="file" accept="image/*" onChange={onFileChange} className="hidden" />
         </div>
+
         {pendingUploads.length ? (
           <div className="mt-4 rounded-2xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -351,7 +871,8 @@ export function ImagesBrowser() {
                 </Button>
                 <Button
                   type="button"
-                  onClick={submitPending}
+                  onClick={() => void submitPendingToLibrary()}
+                  disabled={isSavingUploads}
                   className="rounded-full shadow-sm"
                 >
                   Add {pendingUploads.length}{" "}
@@ -371,13 +892,26 @@ export function ImagesBrowser() {
                     className="h-16 w-16 rounded-lg object-cover"
                   />
                   <div className="min-w-[180px] flex-1">
-                    <Label className="text-xs font-medium text-muted-foreground">Name</Label>
+                    <Label className="text-xs font-medium text-muted-foreground">
+                      Name
+                    </Label>
                     <Input
                       value={item.title}
                       onChange={(event) =>
                         updatePendingTitle(item.id, event.target.value)
                       }
                       className="mt-2"
+                    />
+                    <Label className="mt-3 block text-xs font-medium text-muted-foreground">
+                      Description
+                    </Label>
+                    <Textarea
+                      value={item.description}
+                      onChange={(event) =>
+                        updatePendingDescription(item.id, event.target.value)
+                      }
+                      placeholder="Add a short description..."
+                      className="mt-2 min-h-[72px] resize-y"
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {item.file.name}
@@ -415,47 +949,29 @@ export function ImagesBrowser() {
       </div>
 
       <div className="columns-1 gap-1.5 sm:columns-2 lg:columns-3 xl:columns-4 2xl:columns-5">
-        {filteredAssets.length ? (
-          filteredAssets.map((asset) => (
-            <figure
-              key={asset.id}
-              className="group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
-              onClick={() => setActiveAsset(asset)}
-            >
-              <div className="relative">
-                <img
-                  src={asset.src}
-                  alt={asset.title}
-                  width={asset.width}
-                  height={asset.height}
-                  loading="lazy"
-                  className="h-auto w-full"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-                <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 px-4 py-3 text-xs text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white">
-                      {asset.title}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[10px] font-semibold text-white">
-                          {(asset.owner === "me" ? "You" : "Aether").slice(0, 1)}
-                        </span>
-                        <span className="truncate text-[11px] text-white/75">
-                          {asset.owner === "me" ? "You" : "Aether"}
-                        </span>
-                      </div>
-                      <EngagementMetrics
-                        views={getAssetViews(asset)}
-                        tone="onMedia"
-                      />
-                    </div>
-                  </div>
-                </figcaption>
-              </div>
-            </figure>
-          ))
+        {gallerySets.length ? (
+          gallerySets.map((set) => {
+            const variant =
+              ratioFilter === "all"
+                ? getDefaultVariant(set)
+                : getVariantForRatio(set, ratioFilter) ?? getDefaultVariant(set);
+            if (!variant) return null;
+            const views = getSetViews(set) + (viewsBySetId[set.id] ?? 0);
+            const ownerLabel = set.owner === "me"
+              ? (isAdmin ? "You" : "Badger")
+              : "Badger";
+
+            return (
+              <ImageSetCard
+                key={set.id}
+                set={set}
+                variant={variant}
+                views={views}
+                onOpen={() => openImage(set, variant)}
+                ownerLabel={ownerLabel}
+              />
+            );
+          })
         ) : (
           <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
             No images match those filters. Try adjusting your search or genres.
@@ -463,76 +979,166 @@ export function ImagesBrowser() {
         )}
       </div>
 
-      {activeAsset ? (
-        <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 p-4">
+      {activeImage ? (
+        <div className="fixed inset-0 z-[220] bg-black/75 p-4 backdrop-blur-[1px]">
           <button
             type="button"
             className="absolute inset-0"
             onClick={closePreview}
             aria-label="Close image preview"
           />
-          <div className="relative z-[221] flex h-[min(85vh,820px)] w-[min(92vw,1200px)] overflow-hidden rounded-3xl border border-border bg-[#0f0f12] shadow-2xl">
-            <div className="relative flex-1">
+          <div className="relative z-[221] mx-auto flex h-[min(92vh,920px)] w-[min(97vw,1520px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_120px_rgba(0,0,0,0.75)] lg:flex-row">
+            <div className="relative min-h-[320px] flex-1 bg-[#06080d]">
               <img
-                src={activeAsset.src}
-                alt={activeAsset.title}
+                src={activeImage.variant.src}
+                alt={activeImage.set.title}
                 className="h-full w-full object-contain"
               />
             </div>
-            <aside className="w-[340px] shrink-0 border-l border-border bg-[#121316] p-5 text-sm text-white/80">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-              <h2 className="text-base font-semibold text-white">
-                {activeAsset.title}
-              </h2>
-              <p className="mt-2 text-xs text-white/60">
-                {activeAsset.tags.join(", ")}
-              </p>
+            <aside className="flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
+              <div className="flex min-h-0 flex-1 flex-col">
+                <h2 className="text-xl font-semibold leading-tight text-white">
+                  {activeImage.set.title}
+                </h2>
+                <p className="mt-4 text-sm leading-6 text-white/65">
+                  {getSetDescription(activeImage.set)}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {activeImage.set.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={closePreview}
-                  className="rounded-full border border-white/10 bg-black/40 p-2 text-white/80 hover:text-white"
-                  aria-label="Close"
-                >
-                  âœ•
-                </button>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {activeAsset.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/70"
+
+                <div className="mt-6 space-y-2.5">
+                  <DetailAction
+                    label={isDownloading4k ? "Downloading..." : "Download 4K"}
+                    description="Commercial use available for Pro users."
+                    onClick={() => void handleDownload4k()}
+                    disabled={isDownloading4k || isCheckingEntitlements}
+                  />
+                  <DetailAction
+                    label="Remix Image"
+                    description="Coming soon."
+                    onClick={handleRemixImage}
+                    disabled
+                    badgeLabel="Soon"
+                  />
+                  <DetailAction
+                    label="Remove BG"
+                    description="Coming soon."
+                    onClick={handleRemoveBackground}
+                    disabled
+                    badgeLabel="Soon"
+                  />
+                </div>
+                {isCheckingEntitlements ? (
+                  <p className="mt-3 text-[11px] text-white/50">Checking your plan...</p>
+                ) : null}
+                {!user ? (
+                  <p className="mt-3 text-[11px] text-white/50">
+                    Sign in to use Pro image actions.
+                  </p>
+                ) : null}
+                {detailActionMessage ? (
+                  <p className="mt-3 text-[11px] text-white/60">{detailActionMessage}</p>
+                ) : null}
+
+                <div className="mt-auto border-t border-white/10 pt-4">
+                  <a
+                    href="#"
+                    onClick={(event) => event.preventDefault()}
+                    className="text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
                   >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-              <div className="mt-5 space-y-2 text-xs text-white/60">
-                <div className="flex items-center justify-between">
-                  <span>Ratio</span>
-                  <span className="text-white/80">{activeAsset.ratio}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Size</span>
-                  <span className="text-white/80">
-                    {activeAsset.width && activeAsset.height
-                      ? `${activeAsset.width} Ã— ${activeAsset.height}`
-                      : "Unknown"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Added</span>
-                  <span className="text-white/80">
-                    {new Date(activeAsset.createdAt).toLocaleDateString()}
-                  </span>
+                    by {activeImage.set.owner === "me" ? "You" : "Badger"}
+                  </a>
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
+                    <span className="inline-flex items-center gap-1.5">
+                      <EyeIcon className="size-3.5" />
+                      {getSetViews(activeImage.set) + (viewsBySetId[activeImage.set.id] ?? 0)}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock3Icon className="size-3.5" />
+                      {ratioLabel[activeImage.variant.ratio]} (
+                      {getAspectLabel(activeImage.variant)})
+                    </span>
+                    <span>
+                      {activeImage.variant.width && activeImage.variant.height
+                        ? `${activeImage.variant.width} x ${activeImage.variant.height}`
+                        : "Unknown size"}
+                    </span>
+                  </div>
                 </div>
               </div>
             </aside>
+            <button
+              type="button"
+              onClick={closePreview}
+              className="absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
+              aria-label="Close"
+            >
+              <XIcon className="size-4" />
+            </button>
           </div>
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ImageSetCard({
+  set,
+  variant,
+  views,
+  onOpen,
+  ownerLabel,
+}: {
+  set: ImageSet;
+  variant: ImageVariant;
+  views: number;
+  onOpen: () => void;
+  ownerLabel: string;
+}) {
+  const ownerLabelSafe = String(ownerLabel || "Badger");
+  return (
+    <figure className="group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+      <div className="relative">
+        <div className="relative cursor-pointer" onClick={onOpen}>
+          <img
+            src={variant.src}
+            alt={set.title}
+            width={variant.width}
+            height={variant.height}
+            loading="lazy"
+            className="h-auto w-full"
+          />
+
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+          <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 px-4 py-3 text-xs text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-white">
+                {set.title}
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[10px] font-semibold text-white">
+                    {ownerLabelSafe.slice(0, 1)}
+                  </span>
+                  <span className="truncate text-[11px] text-white/75">
+                    {ownerLabelSafe}
+                  </span>
+                </div>
+                <EngagementMetrics views={views} tone="onMedia" />
+              </div>
+            </div>
+          </figcaption>
+        </div>
+      </div>
+    </figure>
   );
 }
 
@@ -571,6 +1177,45 @@ function Dropdown<T extends string>({
   );
 }
 
+function DetailAction({
+  label,
+  description,
+  onClick,
+  disabled,
+  badgeLabel = "Pro",
+}: {
+  label: string;
+  description: string;
+  onClick: () => void;
+  disabled?: boolean;
+  badgeLabel?: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className="min-w-[116px] rounded-md border border-white/10 bg-white/[0.04] px-3 py-2 text-left text-xs font-medium text-white transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-white/[0.02] disabled:text-white/45"
+      >
+        {label}
+        <span className="ml-2 rounded-sm border border-white/20 bg-black/60 px-1.5 py-[1px] text-[9px] uppercase tracking-[0.12em] text-white/70">
+          {badgeLabel}
+        </span>
+      </button>
+      <p
+        className={
+          disabled
+            ? "text-[11px] leading-4 text-white/35"
+            : "text-[11px] leading-4 text-white/45"
+        }
+      >
+        {description}
+      </p>
+    </div>
+  );
+}
+
 const getImageDimensions = (src: string) =>
   new Promise<{ width: number; height: number } | null>((resolve) => {
     const image = new Image();
@@ -586,3 +1231,35 @@ const getRatioFromDimensions = (
   if (dimensions.width === dimensions.height) return "square";
   return dimensions.width > dimensions.height ? "landscape" : "portrait";
 };
+
+const toFileSafeName = (value: string) =>
+  String(value || "image")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "image";
+
+const stripFormatHints = (value: string) =>
+  String(value || "")
+    .replace(/\.[^/.]+$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b(?:landscape|portrait|square|horizontal|vertical|wide|tall)\b/gi, " ")
+    .replace(/\b\d{2,5}\s*[xX]\s*\d{2,5}\b/g, " ")
+    .replace(/\b(?:1\s*[:x]\s*1|4\s*[:x]\s*5|5\s*[:x]\s*4|16\s*[:x]\s*9|9\s*[:x]\s*16)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const to4kImageSource = (src: string) => {
+  try {
+    const url = new URL(src);
+    if (url.hostname.includes("unsplash.com")) {
+      url.searchParams.set("w", "3840");
+      url.searchParams.set("fit", "max");
+      url.searchParams.set("auto", "format");
+    }
+    return url.toString();
+  } catch {
+    return src;
+  }
+};
+

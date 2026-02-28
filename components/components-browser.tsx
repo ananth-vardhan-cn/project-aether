@@ -1,21 +1,24 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { Loader2, Monitor, Smartphone, Sparkles, Tablet, Upload, X } from "lucide-react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { useAuth } from "@/aether/hooks/useAuth";
-import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
+import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS } from "@/components/browser-shared";
+import { BrowseCardSkeleton } from "@/components/ui/browse-card-skeleton";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
+import { ImageWithSkeleton } from "@/components/ui/image-with-skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
@@ -27,6 +30,7 @@ const PAGE_SIZE = 30;
 const COMPONENTS_QUERY_CACHE_PREFIX = "components:list:";
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
+const COMPONENTS_GRID_GAP_PX = 12; // gap-3
 
 export function ComponentsBrowser({
   initialItems,
@@ -42,8 +46,12 @@ export function ComponentsBrowser({
   const [hasMore, setHasMore] = useState(Boolean(initialHasMore));
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [useFramerStyleCards, setUseFramerStyleCards] = useState(true);
-  const [useAccentFrame, setUseAccentFrame] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [columnCount, setColumnCount] = useState(1);
+  const gridRootRef = useRef<HTMLDivElement | null>(null);
+  const autoLoadSentinelRef = useRef<HTMLDivElement | null>(null);
+  const hasUserScrolledRef = useRef(false);
+  const autoLoadRequestedPageRef = useRef<number | null>(null);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTitle, setPublishTitle] = useState("");
@@ -61,6 +69,50 @@ export function ComponentsBrowser({
   const [publishError, setPublishError] = useState<string | null>(null);
   const publishThumbnailRef = useRef<HTMLInputElement | null>(null);
   const fetchRequestIdRef = useRef(0);
+  const mediaReadyCache = useMemo(() => new Set<string>(), []);
+
+  useEffect(() => {
+    setMounted(true);
+    const onScroll = () => {
+      hasUserScrolledRef.current = true;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const computeColumns = () => {
+      if (window.matchMedia("(min-width: 1280px)").matches) return 4; // xl
+      if (window.matchMedia("(min-width: 1024px)").matches) return 3; // lg
+      if (window.matchMedia("(min-width: 640px)").matches) return 2; // sm
+      return 1;
+    };
+    const update = () => setColumnCount(computeColumns());
+    update();
+
+    const queries = [
+      window.matchMedia("(min-width: 640px)"),
+      window.matchMedia("(min-width: 1024px)"),
+      window.matchMedia("(min-width: 1280px)"),
+    ];
+    for (const q of queries) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      q.addEventListener?.("change", update as any);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      q.addListener?.(update as any);
+    }
+    return () => {
+      for (const q of queries) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        q.removeEventListener?.("change", update as any);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        q.removeListener?.(update as any);
+      }
+    };
+  }, [mounted]);
 
   const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
@@ -153,7 +205,7 @@ export function ComponentsBrowser({
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [buildQueryString]);
+  }, [buildQueryString, query, sort, time]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -306,16 +358,59 @@ export function ComponentsBrowser({
   );
   const renderedComponentCards = useMemo(
     () =>
-      items.map((entry) => (
+      items.map((entry, index) => (
         <ComponentCard
           key={entry.slug}
           entry={entry}
-          useFramerStyleCards={useFramerStyleCards}
-          useAccentFrame={useAccentFrame}
+          isAboveFold={index < 6}
+          mediaReadyCache={mediaReadyCache}
         />
       )),
-    [items, useAccentFrame, useFramerStyleCards]
+    [items, mediaReadyCache]
   );
+
+  const scrollMargin =
+    mounted && gridRootRef.current && typeof window !== "undefined"
+      ? gridRootRef.current.getBoundingClientRect().top + window.scrollY
+      : 0;
+  const rowCount = Math.ceil(items.length / Math.max(1, columnCount));
+  const rowVirtualizer = useWindowVirtualizer<HTMLDivElement>({
+    count: mounted ? rowCount : 0,
+    estimateSize: () => 390,
+    overscan: 4,
+    scrollMargin,
+    getScrollElement: () => (typeof window === "undefined" ? null : window),
+  });
+  const virtualRows = mounted ? rowVirtualizer.getVirtualItems() : [];
+
+  useEffect(() => {
+    if (!mounted) return;
+    autoLoadRequestedPageRef.current = null;
+  }, [page, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const sentinel = autoLoadSentinelRef.current;
+    if (!sentinel) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry?.isIntersecting) return;
+        if (!hasUserScrolledRef.current) return;
+        if (!hasMore || isLoading || isLoadingMore) return;
+        const nextPage = page + 1;
+        if (autoLoadRequestedPageRef.current === nextPage) return;
+        autoLoadRequestedPageRef.current = nextPage;
+        fetchPage(nextPage, true).catch(() => {});
+      },
+      { root: null, rootMargin: "900px 0px", threshold: 0 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [fetchPage, hasMore, isLoading, isLoadingMore, mounted, page]);
 
   return (
     <div className="space-y-6">
@@ -350,19 +445,68 @@ export function ComponentsBrowser({
                 Publish
               </Button>
             ) : null}
-            <CardStyleToggle
-              useFramerStyleCards={useFramerStyleCards}
-              setUseFramerStyleCards={setUseFramerStyleCards}
-              useAccentFrame={useAccentFrame}
-              setUseAccentFrame={setUseAccentFrame}
-            />
           </div>
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
-        {renderedComponentCards}
-      </div>
+      {isLoading && !items.length ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <BrowseCardSkeleton key={`components-skel-${idx}`} dense />
+          ))}
+        </div>
+      ) : items.length ? (
+        mounted ? (
+          <div ref={gridRootRef}>
+            <div
+              className="relative w-full"
+              style={{ height: rowVirtualizer.getTotalSize() }}
+            >
+              {virtualRows.map((virtualRow) => {
+                const rowIndex = virtualRow.index;
+                const startIndex = rowIndex * columnCount;
+                const rowItems = items.slice(startIndex, startIndex + columnCount);
+                return (
+                  <div
+                    key={virtualRow.key}
+                    data-index={virtualRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    className="absolute left-0 top-0 w-full"
+                    style={{
+                      transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+                      paddingBottom: `${COMPONENTS_GRID_GAP_PX}px`,
+                    }}
+                  >
+                    <div
+                      className="grid gap-3"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(1, columnCount)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {rowItems.map((entry, columnIndex) => {
+                        const itemIndex = startIndex + columnIndex;
+                        return (
+                          <ComponentCard
+                            key={entry.slug}
+                            entry={entry}
+                            isAboveFold={itemIndex < 6}
+                            mediaReadyCache={mediaReadyCache}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div ref={autoLoadSentinelRef} className="h-px w-full" />
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
+            {renderedComponentCards}
+          </div>
+        )
+      ) : null}
 
       {!items.length ? (
         <div className="bg-card text-muted-foreground rounded-xl border p-8 text-sm">
@@ -706,24 +850,35 @@ PreviewCanvas.displayName = "PreviewCanvas";
 
 const ComponentCard = memo(function ComponentCard({
   entry,
-  useFramerStyleCards,
-  useAccentFrame,
+  isAboveFold,
+  mediaReadyCache,
 }: {
   entry: ComponentSummary;
-  useFramerStyleCards: boolean;
-  useAccentFrame: boolean;
+  isAboveFold: boolean;
+  mediaReadyCache: Set<string>;
 }) {
   const router = useRouter();
   const [thumbOk, setThumbOk] = useState(true);
+  const [cardReady, setCardReady] = useState(() => mediaReadyCache.has(entry.slug));
+  const prefetchComponentTimerRef = useRef<number | null>(null);
+  const prefetchCreatorTimerRef = useRef<number | null>(null);
   const author = entry.author?.trim() || "Unknown";
   const initial = author.slice(0, 1).toUpperCase();
   const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
   const creatorHref = entry.createdBy ? `/profile/${encodeURIComponent(entry.createdBy)}` : null;
-  const accent =
-    TEMPLATE_ACCENTS[
-      Array.from(entry.slug).reduce((sum, char) => sum + char.charCodeAt(0), 0) %
-        TEMPLATE_ACCENTS.length
-    ];
+
+  useEffect(() => {
+    return () => {
+      if (prefetchComponentTimerRef.current) {
+        window.clearTimeout(prefetchComponentTimerRef.current);
+        prefetchComponentTimerRef.current = null;
+      }
+      if (prefetchCreatorTimerRef.current) {
+        window.clearTimeout(prefetchCreatorTimerRef.current);
+        prefetchCreatorTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const navigateToCreator = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
     if (!creatorHref) return;
@@ -731,221 +886,175 @@ const ComponentCard = memo(function ComponentCard({
     event.stopPropagation();
     router.push(creatorHref);
   };
+
   const prefetchComponentRoute = () => {
     router.prefetch(`/components/${encodeURIComponent(entry.slug)}`);
   };
+  const schedulePrefetchComponentRoute = () => {
+    if (prefetchComponentTimerRef.current) window.clearTimeout(prefetchComponentTimerRef.current);
+    prefetchComponentTimerRef.current = window.setTimeout(() => {
+      prefetchComponentRoute();
+    }, 200);
+  };
+  const cancelPrefetchComponentRoute = () => {
+    if (!prefetchComponentTimerRef.current) return;
+    window.clearTimeout(prefetchComponentTimerRef.current);
+    prefetchComponentTimerRef.current = null;
+  };
+
   const prefetchCreatorRoute = () => {
     if (!creatorHref) return;
     router.prefetch(creatorHref);
   };
-
-  if (!useFramerStyleCards) {
-    return (
-      <Link
-        href={`/components/${encodeURIComponent(entry.slug)}`}
-        onMouseEnter={prefetchComponentRoute}
-        onFocus={prefetchComponentRoute}
-        className="group block cursor-pointer overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      >
-        <div className="relative aspect-[16/10] bg-muted">
-          {thumbOk ? (
-            <img
-              src={thumbSrc}
-              alt={`${entry.title} thumbnail`}
-              loading="lazy"
-              className="absolute inset-0 h-full w-full object-cover"
-              onError={() => {
-                setThumbOk(false);
-              }}
-            />
-          ) : (
-            <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-              No thumbnail
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-2 px-4 py-3">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="min-w-0 line-clamp-1 text-sm font-semibold leading-5">
-              {entry.title}
-            </h2>
-            <div className="shrink-0">
-              {entry.premium ? (
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                  PRO
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div
-              className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
-              onClick={navigateToCreator}
-              onMouseEnter={prefetchCreatorRoute}
-              onFocus={prefetchCreatorRoute}
-              onKeyDown={(event) => {
-                if (!creatorHref) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  navigateToCreator(event);
-                }
-              }}
-              role={creatorHref ? "link" : undefined}
-              tabIndex={creatorHref ? 0 : -1}
-            >
-              {entry.authorAvatarUrl ? (
-                <img
-                  src={entry.authorAvatarUrl}
-                  alt={author}
-                  className="h-6 w-6 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                />
-              ) : (
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground">
-                  {initial}
-                </span>
-              )}
-              <span className="truncate">{author}</span>
-            </div>
-
-            <EngagementMetrics
-              views={entry.viewsCount}
-              remixes={entry.remixesCount}
-              tone="default"
-            />
-          </div>
-        </div>
-      </Link>
-    );
-  }
+  const schedulePrefetchCreatorRoute = () => {
+    if (!creatorHref) return;
+    if (prefetchCreatorTimerRef.current) window.clearTimeout(prefetchCreatorTimerRef.current);
+    prefetchCreatorTimerRef.current = window.setTimeout(() => {
+      prefetchCreatorRoute();
+    }, 200);
+  };
+  const cancelPrefetchCreatorRoute = () => {
+    if (!prefetchCreatorTimerRef.current) return;
+    window.clearTimeout(prefetchCreatorTimerRef.current);
+    prefetchCreatorTimerRef.current = null;
+  };
 
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
-      onMouseEnter={prefetchComponentRoute}
+      onMouseEnter={schedulePrefetchComponentRoute}
+      onMouseLeave={cancelPrefetchComponentRoute}
       onFocus={prefetchComponentRoute}
       className="group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
-      {useAccentFrame ? (
-        <div
-          className={`relative aspect-[16/10] overflow-hidden rounded-2xl p-4 shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg ${accent}`}
-        >
-          <div className="absolute inset-x-4 bottom-0 top-4 overflow-hidden rounded-t-xl border border-black/20 bg-black/70 shadow-2xl">
-            {thumbOk ? (
-              <img
-                src={thumbSrc}
-                alt={`${entry.title} thumbnail`}
-                loading="lazy"
-                className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
-                onError={() => {
-                  setThumbOk(false);
-                }}
-              />
-            ) : (
-              <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-white/70">
-                No thumbnail
-              </div>
-            )}
+      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+        {thumbOk ? (
+          <ImageWithSkeleton
+            src={thumbSrc}
+            alt={`${entry.title} thumbnail`}
+            loading={isAboveFold ? "eager" : "lazy"}
+            decoding="async"
+            className="object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+            wrapperClassName="h-full w-full"
+            onLoadStateChange={({ loaded, failed }) => {
+              const ready = loaded || failed;
+              if (ready) {
+                mediaReadyCache.add(entry.slug);
+                setCardReady(true);
+              }
+              if (failed) setThumbOk(false);
+            }}
+          />
+        ) : (
+          <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
+            No thumbnail
           </div>
-        </div>
-      ) : (
-        <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
-          {thumbOk ? (
-            <img
-              src={thumbSrc}
-              alt={`${entry.title} thumbnail`}
-              loading="lazy"
-              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
-              onError={() => {
-                setThumbOk(false);
-              }}
-            />
-          ) : (
-            <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
-              No thumbnail
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="space-y-2 px-4">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
-            {entry.title}
-          </h2>
-          {entry.premium ? (
-            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
-              PRO
-            </span>
-          ) : null}
-        </div>
+        {!cardReady && thumbOk ? (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <Skeleton className="h-6 w-2/3 rounded-lg" />
+              <Skeleton className="h-5 w-12 rounded-full" />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Skeleton className="h-5 w-5 rounded-full" />
+                <Skeleton className="h-4 w-24 rounded-md" />
+              </div>
+              <Skeleton className="h-4 w-20 rounded-md" />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+                {entry.title}
+              </h2>
+              {entry.premium ? (
+                <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+                  PRO
+                </span>
+              ) : null}
+            </div>
 
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="text-muted-foreground">by</span>
-            {entry.authorAvatarUrl ? (
-              <img
-                src={entry.authorAvatarUrl}
-                alt={author}
-                className={`h-5 w-5 rounded-full object-cover ${creatorHref ? "cursor-pointer" : ""}`}
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                onClick={navigateToCreator}
-                onMouseEnter={prefetchCreatorRoute}
-                onFocus={prefetchCreatorRoute}
-                onKeyDown={(event) => {
-                  if (!creatorHref) return;
-                  if (event.key === "Enter" || event.key === " ") {
-                    navigateToCreator(event);
-                  }
-                }}
-                role={creatorHref ? "link" : undefined}
-                tabIndex={creatorHref ? 0 : -1}
+            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+              <div className="flex min-w-0 items-center gap-2 text-xs">
+                <span className="text-muted-foreground">by</span>
+                {entry.authorAvatarUrl ? (
+                  <div
+                    className={`h-5 w-5 rounded-full ${creatorHref ? "cursor-pointer" : ""}`}
+                    onClick={navigateToCreator}
+                    onMouseEnter={schedulePrefetchCreatorRoute}
+                    onMouseLeave={cancelPrefetchCreatorRoute}
+                    onFocus={prefetchCreatorRoute}
+                    onKeyDown={(event) => {
+                      if (!creatorHref) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        navigateToCreator(event);
+                      }
+                    }}
+                    role={creatorHref ? "link" : undefined}
+                    tabIndex={creatorHref ? 0 : -1}
+                  >
+                    <ImageWithSkeleton
+                      src={entry.authorAvatarUrl}
+                      alt={author}
+                      className="rounded-full object-cover"
+                      wrapperClassName="h-5 w-5 overflow-hidden rounded-full"
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                ) : (
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
+                    onClick={navigateToCreator}
+                    onMouseEnter={schedulePrefetchCreatorRoute}
+                    onMouseLeave={cancelPrefetchCreatorRoute}
+                    onFocus={prefetchCreatorRoute}
+                    onKeyDown={(event) => {
+                      if (!creatorHref) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        navigateToCreator(event);
+                      }
+                    }}
+                    role={creatorHref ? "link" : undefined}
+                    tabIndex={creatorHref ? 0 : -1}
+                  >
+                    {initial}
+                  </span>
+                )}
+                <span
+                  className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
+                  onClick={navigateToCreator}
+                  onMouseEnter={schedulePrefetchCreatorRoute}
+                  onMouseLeave={cancelPrefetchCreatorRoute}
+                  onFocus={prefetchCreatorRoute}
+                  onKeyDown={(event) => {
+                    if (!creatorHref) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      navigateToCreator(event);
+                    }
+                  }}
+                  role={creatorHref ? "link" : undefined}
+                  tabIndex={creatorHref ? 0 : -1}
+                >
+                  {author}
+                </span>
+              </div>
+
+              <EngagementMetrics
+                views={entry.viewsCount}
+                remixes={entry.remixesCount}
+                tone="default"
               />
-            ) : (
-              <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground ${creatorHref ? "cursor-pointer" : ""}`}
-                onClick={navigateToCreator}
-                onMouseEnter={prefetchCreatorRoute}
-                onFocus={prefetchCreatorRoute}
-                onKeyDown={(event) => {
-                  if (!creatorHref) return;
-                  if (event.key === "Enter" || event.key === " ") {
-                    navigateToCreator(event);
-                  }
-                }}
-                role={creatorHref ? "link" : undefined}
-                tabIndex={creatorHref ? 0 : -1}
-              >
-                {initial}
-              </span>
-            )}
-            <span
-              className={`truncate text-sm font-normal text-muted-foreground ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
-              onClick={navigateToCreator}
-              onMouseEnter={prefetchCreatorRoute}
-              onFocus={prefetchCreatorRoute}
-              onKeyDown={(event) => {
-                if (!creatorHref) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  navigateToCreator(event);
-                }
-              }}
-              role={creatorHref ? "link" : undefined}
-              tabIndex={creatorHref ? 0 : -1}
-            >
-              {author}
-            </span>
-          </div>
-
-          <EngagementMetrics
-            views={entry.viewsCount}
-            remixes={entry.remixesCount}
-            tone="default"
-          />
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </Link>
   );

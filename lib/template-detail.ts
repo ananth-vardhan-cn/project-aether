@@ -255,8 +255,8 @@ export function buildTemplateDetailSnapshot(args: BuildTemplateDetailArgs): Temp
 
   const creatorNote =
     keyFeatures.length > 0
-      ? `Built in Aether Studio with emphasis on ${keyFeatures[0].toLowerCase()}.`
-      : `Built in Aether Studio for teams that need a production-ready starting point with ${pages.length > 1 ? "multi-page coverage" : "focused page structure"}.`;
+      ? `Built in Badger Studio with emphasis on ${keyFeatures[0].toLowerCase()}.`
+      : `Built in Badger Studio for teams that need a production-ready starting point with ${pages.length > 1 ? "multi-page coverage" : "focused page structure"}.`;
 
   return {
     summary,

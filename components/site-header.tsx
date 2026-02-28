@@ -136,6 +136,11 @@ export function SiteHeader() {
   const nextMonthlyResetLabel = getNextMonthlyResetLabel();
   const showDailyPromptCounter =
     effectiveEntitlements.planTier === "free" && effectiveEntitlements.dailyLimit != null;
+  const planBadgeLabel =
+    isLoadingEntitlements && !entitlements
+      ? null
+      : formatPlanTierLabel(effectiveEntitlements.planTier);
+  const showPlanBadge = Boolean(user) && Boolean(planBadgeLabel) && planBadgeLabel !== "FREE";
   
   // Start as true if on studio page (assume landing until told otherwise)
   const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
@@ -644,7 +649,7 @@ export function SiteHeader() {
           </nav>
           <div className="flex items-center gap-1.5">
             <ThemeToggle />
-            <div ref={profileRef} className="relative flex items-center">
+            <div ref={profileRef} className="relative flex items-center gap-2">
               <Button
                 type="button"
                 onClick={() => {
@@ -678,6 +683,15 @@ export function SiteHeader() {
                   <Icons.User size={16} />
                 )}
               </Button>
+              {showPlanBadge ? (
+                <Badge
+                  variant="secondary"
+                  className="rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground"
+                  title="Subscription tier"
+                >
+                  {planBadgeLabel}
+                </Badge>
+              ) : null}
               {showProfileMenu && user ? (
                 <div className="absolute right-0 top-full z-[70] mt-2 w-[min(92vw,360px)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto overflow-x-hidden rounded-2xl border border-border/80 bg-[#101216]/95 text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
                   <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">

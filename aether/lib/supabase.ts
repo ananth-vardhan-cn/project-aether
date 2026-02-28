@@ -1,9 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl =
-    (process.env.NEXT_PUBLIC_SUPABASE_URL as string | undefined) ?? '';
+    ((process.env.NEXT_PUBLIC_SUPABASE_URL as string | undefined) ?? '').trim();
 const supabaseAnonKey =
-    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string | undefined) ?? '';
+    ((process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string | undefined) ?? '').trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
@@ -22,6 +22,7 @@ export interface ProjectRow {
     name: string;
     files: Array<{ name: string; content: string; type: string }>;
     preview_code: string;
+    thumbnail_path?: string | null;
     messages: Array<{
         id: string;
         role: 'user' | 'assistant' | 'system';

@@ -1,9 +1,11 @@
 'use client';
 
+/* eslint-disable @next/next/no-img-element */
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from './ui/Icons';
 import { TW_COLOR_PALETTE } from '../lib/tailwindPalette';
-import type { ActiveBackground, BackgroundPreset } from '../lib/backgroundComponents';
+import type { ActiveBackground, BackgroundPreset, BackgroundScope } from '../lib/backgroundComponents';
 import { previewClassNameForSeed } from '@/lib/background-presets';
 import { detectPageAssets } from '../lib/detectPageAssets';
 import { BackgroundImageModal } from './BackgroundImageModal';
@@ -106,7 +108,7 @@ type SelectionToolsModalProps = {
 
     backgroundPresets: BackgroundPreset[];
     activeBackground: ActiveBackground;
-    onApplyBackground: (preset: BackgroundPreset) => void;
+    onApplyBackground: (preset: BackgroundPreset, options?: { scope?: BackgroundScope }) => void;
     onRemoveBackground: () => void;
     pageHtml: string;
     canUploadBackgroundImage: boolean;
@@ -556,11 +558,58 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
     const [gradientStopTarget, setGradientStopTarget] = useState<'from' | 'via' | 'to'>('from');
 
     const [backgroundTab, setBackgroundTab] = useState<'embed' | 'video' | 'image'>('embed');
+    const [backgroundScope, setBackgroundScope] = useState<BackgroundScope>('page');
     const [unicornInput, setUnicornInput] = useState('');
     const [videoUrl, setVideoUrl] = useState('');
     const [backgroundError, setBackgroundError] = useState<string | null>(null);
     const [showBackgroundImageModal, setShowBackgroundImageModal] = useState(false);
     const [backgroundImageModalAnchor, setBackgroundImageModalAnchor] = useState<AnchorRect | null>(null);
+
+    useEffect(() => {
+        const next = activeBackground?.scope === 'hero' ? 'hero' : 'page';
+        setBackgroundScope(next);
+    }, [activeBackground?.scope]);
+
+    const applyScopeToActiveBackground = useCallback((scope: BackgroundScope) => {
+        if (!activeBackground) return;
+        if (activeBackground.kind === 'unicornstudio') {
+            const projectId = String(activeBackground.projectId || '').trim();
+            if (!projectId) return;
+            onApplyBackground({
+                id: `active-unicorn-${projectId}`,
+                title: 'Background Component',
+                kind: 'unicornstudio',
+                projectId,
+                alphaMask: typeof activeBackground.alphaMask === 'number' ? activeBackground.alphaMask : 80,
+                previewClassName: previewClassNameForSeed(projectId),
+            }, { scope });
+            return;
+        }
+        if (activeBackground.kind === 'video') {
+            const url = String(activeBackground.url || '').trim();
+            if (!url) return;
+            onApplyBackground({
+                id: `active-video-${url.slice(0, 24)}`,
+                title: 'Background Video',
+                kind: 'video',
+                url,
+            }, { scope });
+            return;
+        }
+        if (activeBackground.kind === 'image') {
+            const url = String(activeBackground.url || '').trim();
+            if (!url) return;
+            onApplyBackground({
+                id: `active-image-${url.slice(0, 24)}`,
+                title: 'Background Image',
+                kind: 'image',
+                url,
+                creditName: activeBackground.credit?.name,
+                creditUrl: activeBackground.credit?.url,
+                creditImageUrl: activeBackground.credit?.imageUrl,
+            }, { scope });
+        }
+    }, [activeBackground, onApplyBackground]);
 
     const detectedPageAssets = useMemo(() => detectPageAssets(pageHtml), [pageHtml]);
 
@@ -703,6 +752,9 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
         commitTypography({ ...draft, [target]: { ...draft[target], family: nextValue } });
     };
 
+    const fontsReportCurrent = fontsReport?.current;
+    const fontsReportUsedFonts = fontsReport?.usedFonts;
+
     const fontPairings = useMemo(() => {
         const normalize = (value: string) => value.trim().toLowerCase();
         const seen = new Set<string>();
@@ -719,12 +771,12 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
 
         const out: Array<{ key: string; heading: string; body: string }> = [];
 
-        const currentHeading = fontsReport?.current?.headings?.family?.trim() || '';
-        const currentBody = fontsReport?.current?.body?.family?.trim() || '';
+        const currentHeading = fontsReportCurrent?.headings?.family?.trim() || '';
+        const currentBody = fontsReportCurrent?.body?.family?.trim() || '';
         const current = currentHeading && currentBody ? add(currentHeading, currentBody) : null;
         if (current) out.push(current);
 
-        const used = (fontsReport?.usedFonts || [])
+        const used = (fontsReportUsedFonts || [])
             .map((entry) => entry.family)
             .filter((name) => name && name !== 'Unknown');
         const top = used.slice(0, 6);
@@ -774,7 +826,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
         });
 
         return compact;
-    }, [fontOptions.all, fontsReport?.current?.body?.family, fontsReport?.current?.headings?.family, fontsReport?.usedFonts]);
+    }, [fontOptions.all, fontsReportCurrent?.body?.family, fontsReportCurrent?.headings?.family, fontsReportUsedFonts]);
 
     useEffect(() => {
         if (!colorModeTouched && colorsReport?.modeGuess) {
@@ -783,8 +835,8 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
     }, [colorModeTouched, colorsReport?.modeGuess]);
 
     useEffect(() => {
-        const nextHeadings = fontsReport?.current?.headings;
-        const nextBody = fontsReport?.current?.body;
+        const nextHeadings = fontsReportCurrent?.headings;
+        const nextBody = fontsReportCurrent?.body;
         setDraft((prev) => ({
             headings: {
                 family: nextHeadings?.family || prev.headings.family,
@@ -797,7 +849,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                 tracking: nextBody?.tracking || prev.body.tracking,
             },
         }));
-    }, [fontsReport?.current?.body, fontsReport?.current?.headings]);
+    }, [fontsReportCurrent?.body, fontsReportCurrent?.headings]);
 
     useEffect(() => {
         if (!activeTool) return;
@@ -884,7 +936,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
         if (!trimmed) return '';
         const fromSnippet = /data-us-project=(['"])([^'"]+)\1/i.exec(trimmed)?.[2];
         if (fromSnippet) return fromSnippet.trim();
-        // Accept plain project IDs pasted directly (Aura-style).
+        // Accept plain project IDs pasted directly (Badger-style).
         if (!/[<>\s]/.test(trimmed)) return trimmed;
         return '';
     };
@@ -903,7 +955,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
             projectId,
             alphaMask: 80,
             previewClassName: previewClassNameForSeed(projectId),
-        });
+        }, { scope: backgroundScope });
     };
 
     const applyCustomVideo = async () => {
@@ -918,7 +970,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
             title: 'Custom Video',
             kind: 'video',
             url,
-        });
+        }, { scope: backgroundScope });
     };
 
     const openBackgroundImageModal = (event?: React.MouseEvent<HTMLElement>) => {
@@ -1692,7 +1744,38 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                             </div>
 
                             <div className="text-[11px] text-muted-foreground">
-                                Apply a background effect to this page. This edits the current HTML so it persists in export/publish.
+                                Applies to the preview immediately. Click <span className="font-semibold text-foreground">Save</span> to persist (export/publish).
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-2">
+                                <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-foreground">Scope</div>
+                                    <div className="text-[10px] text-muted-foreground">
+                                        Page stays fixed while scrolling. Hero scrolls away after the first screen.
+                                    </div>
+                                </div>
+                                <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted p-1 shrink-0">
+                                    {(['page', 'hero'] as const).map((key) => {
+                                        const active = backgroundScope === key;
+                                        return (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                onClick={() => {
+                                                    setBackgroundScope(key);
+                                                    applyScopeToActiveBackground(key);
+                                                }}
+                                                className={`rounded-full px-3 py-2 text-xs font-semibold micro ${
+                                                    active
+                                                        ? 'bg-background text-foreground'
+                                                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/80'
+                                                }`}
+                                            >
+                                                {key === 'page' ? 'Page' : 'Hero'}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
                             <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted p-1">
@@ -1729,7 +1812,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                                                     <button
                                                         key={preset.id}
                                                         type="button"
-                                                        onClick={() => onApplyBackground(preset)}
+                                                        onClick={() => onApplyBackground(preset, { scope: backgroundScope })}
                                                         className={`rounded-2xl border text-left overflow-hidden micro ${
                                                             selected
                                                                 ? 'border-primary/40'
@@ -1869,7 +1952,6 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
 
                                     {activeBackground?.kind === 'image' ? (
                                         <div className="group relative overflow-hidden rounded-2xl border border-border bg-card">
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
                                                 src={activeBackground.url}
                                                 alt="Background preview"
@@ -1937,7 +2019,7 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                                         creditName: credit?.name,
                                         creditUrl: credit?.url,
                                         creditImageUrl: credit?.imageUrl,
-                                    });
+                                    }, { scope: backgroundScope });
                                 }}
                             />
 
@@ -1993,7 +2075,6 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                                             <div className="grid grid-cols-3 gap-2">
                                                 {detectedPageAssets.images.slice(0, 9).map((entry) => (
                                                     <div key={`${entry.src}-${entry.count}`} className="overflow-hidden rounded-xl border border-border bg-card">
-                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
                                                         <img src={entry.src} alt="Detected" className="h-20 w-full object-cover" />
                                                     </div>
                                                 ))}

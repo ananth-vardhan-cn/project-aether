@@ -30,7 +30,6 @@ import { useSeoBindingsFlow } from './hooks/useSeoBindingsFlow';
 import { useTemplateAdaptBootstrap } from './hooks/useTemplateAdaptBootstrap';
 import { pickCmsItemBySlug, pickPreferredCmsItem, renderCmsDynamicPage } from './lib/cmsRuntime';
 import {
-    IMPORT_PREVIEW_ROW_LIMIT,
     NEW_PAGE_PROMPT_EXAMPLES,
     PAGE_TRANSITION_EASING_OPTIONS,
     PAGE_TRANSITION_TYPE_OPTIONS,
@@ -58,6 +57,8 @@ import { timeToNextPaint } from './lib/perf';
 const ShareModal = dynamic(() => import('./components/ShareModal').then((mod) => mod.ShareModal), { ssr: false });
 const PublishPanel = dynamic(() => import('./components/PublishPanel').then((mod) => mod.PublishPanel), { ssr: false });
 const BackgroundImageModal = dynamic(() => import('./components/BackgroundImageModal').then((mod) => mod.BackgroundImageModal), { ssr: false });
+
+const EMPTY_NEW_PAGE_PROMPTS: string[] = [];
 const CmsImportModal = dynamic(() => import('./components/cms/CmsImportModal').then((mod) => mod.CmsImportModal), { ssr: false });
 const ProjectsList = dynamic(() => import('./components/ProjectsList').then((mod) => mod.ProjectsList), { ssr: false });
 const HeaderBar = dynamic(() => import('./components/HeaderBar').then((mod) => mod.HeaderBar), { ssr: false });
@@ -120,7 +121,7 @@ export type BuildingWorkspaceProps = {
     configuredProviders: Record<AIProvider, boolean>;
 
     onAuthClick: () => void;
-    onApiKeysClick: () => void;
+    onApiKeysClick?: () => void;
 
     pendingPrompt: PendingPrompt | null;
     consumePendingPrompt: () => void;
@@ -224,6 +225,7 @@ export function BuildingWorkspace({
     const [pendingError, setPendingError] = useState<string | null>(null);  // Preview runtime error awaiting user action
     const headerMenuRef = useRef<HTMLDivElement | null>(null);
     const isMountedRef = useRef(true);
+    const consumedPendingPromptKeyRef = useRef<string | null>(null);
     const cmsDataEnabled = Boolean(currentProjectId) && showCmsMenu;
 
     useEffect(() => {
@@ -231,6 +233,14 @@ export function BuildingWorkspace({
             isMountedRef.current = false;
         };
     }, []);
+
+    useEffect(() => {
+        const handler = () => {
+            void refreshProjects();
+        };
+        window.addEventListener('aether:projects:refresh', handler);
+        return () => window.removeEventListener('aether:projects:refresh', handler);
+    }, [refreshProjects]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -453,7 +463,15 @@ export function BuildingWorkspace({
         if (urlParams.get('cms') === '1') {
             setShowCmsMenu(true);
         }
-    }, []);
+    }, [
+        setCurrentProjectId,
+        setPendingRemixTemplateSlug,
+        setPendingRemixTemplateTitle,
+        setPendingTemplateAdapt,
+        setSelectedPageName,
+        setShowCmsMenu,
+        setViewState,
+    ]);
 
     useEffect(() => {
         if (!user?.id || !isSupabaseConfigured) return;
@@ -506,7 +524,14 @@ export function BuildingWorkspace({
         return () => {
             cancelled = true;
         };
-    }, [refreshProjects, user?.id]);
+    }, [
+        refreshProjects,
+        session?.access_token,
+        setCurrentProjectId,
+        setHeaderMenuError,
+        setViewState,
+        user?.id,
+    ]);
 
     useEffect(() => {
         if (!pendingRemixTemplateSlug) return;
@@ -667,6 +692,8 @@ export function BuildingWorkspace({
         pendingRemixTemplateSlug,
         pendingRemixTemplateTitle,
         session?.access_token,
+        setCurrentProjectId,
+        setViewState,
     ]);
 
     // Emit view state changes for main navbar visibility
@@ -828,9 +855,75 @@ export function BuildingWorkspace({
         if (!pendingPageGeneration) return undefined;
         return `What do you want on "${pendingPageGeneration.pageTitle}"? (Try: features, products, pricing, about, FAQ)`;
     }, [pendingPageGeneration]);
-    const pendingPageQuickPrompts = pendingPageGeneration ? NEW_PAGE_PROMPT_EXAMPLES : [];
+    const pendingPageQuickPrompts = useMemo(() => (
+        pendingPageGeneration ? NEW_PAGE_PROMPT_EXAMPLES : EMPTY_NEW_PAGE_PROMPTS
+    ), [pendingPageGeneration]);
 
     const isDirty = draftSignature !== savedSignature;
+    const [showUnsavedExitToast, setShowUnsavedExitToast] = useState(false);
+    const [isUnsavedExitToastSaving, setIsUnsavedExitToastSaving] = useState(false);
+    const [unsavedExitToastError, setUnsavedExitToastError] = useState<string | null>(null);
+
+    const performExitToHome = () => {
+        setCurrentProjectId(null);
+        setViewState(ViewState.LANDING);
+        setPreviewingVersion(null);
+        setShowVersionHistory(false);
+        setShowPagesMenu(false);
+        setShowCmsMenu(false);
+        setShowCreatePageInput(false);
+        setShowCreateCollectionInput(false);
+        setShowCreateFieldInput(false);
+        setShowCreateItemInput(false);
+        setEditingPageName(null);
+        setEditingCollectionId(null);
+        setItemDrafts({});
+        setSavingItemId(null);
+        setIsSavingSeoBindings(false);
+        setIsSavingPageTransition(false);
+        setSelectedCollectionId(null);
+        setCollectionSearchQuery('');
+        setCmsMenuView('collections');
+        setShowCmsImportModal(false);
+    };
+
+    const handleAttemptExitToHome = () => {
+        if (previewingVersion) {
+            performExitToHome();
+            return;
+        }
+        if (!isDirty) {
+            performExitToHome();
+            return;
+        }
+        setUnsavedExitToastError(null);
+        setShowUnsavedExitToast(true);
+    };
+
+    useEffect(() => {
+        if (!showUnsavedExitToast) return;
+        if (!currentProjectId) {
+            setShowUnsavedExitToast(false);
+            return;
+        }
+        if (!isDirty) {
+            setShowUnsavedExitToast(false);
+        }
+    }, [currentProjectId, isDirty, showUnsavedExitToast]);
+
+    useEffect(() => {
+        if (!currentProjectId) return;
+        if (previewingVersion) return;
+        if (!isDirty) return;
+
+        const handler = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+
+        window.addEventListener('beforeunload', handler);
+        return () => window.removeEventListener('beforeunload', handler);
+    }, [currentProjectId, isDirty, previewingVersion]);
 
     useEffect(() => {
         if (!currentProjectId) {
@@ -1312,8 +1405,18 @@ export function BuildingWorkspace({
     });
 
     useEffect(() => {
-        if (!pendingPrompt) return;
+        if (!pendingPrompt) {
+            consumedPendingPromptKeyRef.current = null;
+            return;
+        }
         if (viewState !== ViewState.BUILDING) return;
+
+        const attachmentKey = (pendingPrompt.attachments || [])
+            .map((attachment) => `${attachment.id}:${attachment.url || ''}`)
+            .join('|');
+        const pendingKey = `${pendingPrompt.content}::${attachmentKey}`;
+        if (consumedPendingPromptKeyRef.current === pendingKey) return;
+        consumedPendingPromptKeyRef.current = pendingKey;
 
         void handleSendMessage(pendingPrompt.content, pendingPrompt.attachments);
         consumePendingPrompt();
@@ -1500,7 +1603,6 @@ export function BuildingWorkspace({
     // Root App handles auth-loading and shared-project views.
     return (
         <>
-
             {/* Share Modal */}
             {currentProject && isAuthenticated && showShareModal ? (
                 <ShareModal
@@ -1602,26 +1704,7 @@ export function BuildingWorkspace({
                                     <HeaderBar
                                         currentProjectId={currentProjectId}
                                         onHome={() => {
-                                            setCurrentProjectId(null);
-                                            setViewState(ViewState.LANDING);
-                                            setPreviewingVersion(null);
-                                            setShowVersionHistory(false);
-                                            setShowPagesMenu(false);
-                                            setShowCmsMenu(false);
-                                            setShowCreatePageInput(false);
-                                            setShowCreateCollectionInput(false);
-                                            setShowCreateFieldInput(false);
-                                            setShowCreateItemInput(false);
-                                            setEditingPageName(null);
-                                            setEditingCollectionId(null);
-                                            setItemDrafts({});
-                                            setSavingItemId(null);
-                                            setIsSavingSeoBindings(false);
-                                            setIsSavingPageTransition(false);
-                                            setSelectedCollectionId(null);
-                                            setCollectionSearchQuery('');
-                                            setCmsMenuView('collections');
-                                            setShowCmsImportModal(false);
+                                            handleAttemptExitToHome();
                                         }}
                                         currentPageLabel={currentPageLabel}
                                         showVersionHistory={showVersionHistory}
@@ -2926,6 +3009,88 @@ export function BuildingWorkspace({
                         </div>
                 </div>
             </div>
+
+            {showUnsavedExitToast ? (
+                <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[520] max-w-[420px] w-[calc(100vw-2rem)]">
+                    <div className="glass-strong glass-border glass-shadow rounded-2xl overflow-hidden">
+                        <div className="flex items-start justify-between gap-3 p-3">
+                            <div className="flex items-start gap-2 min-w-0">
+                                <div className="shrink-0 w-7 h-7 rounded-md bg-amber-500/15 flex items-center justify-center mt-0.5">
+                                    <Icons.AlertTriangle size={14} className="text-amber-600 dark:text-amber-300" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-foreground truncate">Unsaved changes</div>
+                                    <div className="text-[11px] text-muted-foreground">
+                                        Your edits are applied to the preview, but won&apos;t persist unless you click Save.
+                                    </div>
+                                    {unsavedExitToastError ? (
+                                        <div className="mt-1 text-[11px] text-red-400 font-mono line-clamp-1">
+                                            {unsavedExitToastError}
+                                        </div>
+                                    ) : null}
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setShowUnsavedExitToast(false)}
+                                className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full micro"
+                                title="Dismiss"
+                                disabled={isUnsavedExitToastSaving}
+                            >
+                                <Icons.X size={14} />
+                            </button>
+                        </div>
+
+                        <div className="px-3 pb-3 flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowUnsavedExitToast(false)}
+                                className="px-3 py-2 text-xs font-semibold rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-muted/80 micro"
+                                disabled={isUnsavedExitToastSaving}
+                            >
+                                Keep editing
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleCancelDraft();
+                                    setShowUnsavedExitToast(false);
+                                    performExitToHome();
+                                }}
+                                className="px-3 py-2 text-xs font-semibold rounded-full border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted micro"
+                                disabled={isUnsavedExitToastSaving || isSavingDraft}
+                                title="Discard unsaved changes and leave"
+                            >
+                                Discard &amp; exit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    setUnsavedExitToastError(null);
+                                    setIsUnsavedExitToastSaving(true);
+                                    try {
+                                        await handleSaveDraft();
+                                        setShowUnsavedExitToast(false);
+                                        performExitToHome();
+                                    } catch (error) {
+                                        const message = error instanceof Error ? error.message : 'Failed to save changes.';
+                                        setUnsavedExitToastError(message);
+                                    } finally {
+                                        setIsUnsavedExitToastSaving(false);
+                                    }
+                                }}
+                                className="px-4 py-2 text-xs font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 micro flex items-center gap-2 shadow-sm active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none"
+                                disabled={isUnsavedExitToastSaving || isSavingDraft}
+                                title="Save changes and leave"
+                            >
+                                {isUnsavedExitToastSaving ? <Icons.Loader2 size={14} className="animate-spin" /> : <Icons.Check size={14} />}
+                                Save &amp; exit
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
         </>
     );
 }

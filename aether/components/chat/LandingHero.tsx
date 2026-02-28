@@ -7,6 +7,7 @@ import { ChatInputBox } from './ChatInputBox';
 import { SiteFooter } from '@/components/site-footer';
 import type { MarketplaceTemplate } from '@/lib/marketplace-types';
 import type { ChatInterfaceProps } from './chatInterfaceTypes';
+import { CoverMedia } from '@/components/ui/cover-media';
 
 const LIMITS = getPromptLimits();
 const MAX_INPUT_CHARS = LIMITS.maxInputLength;
@@ -19,6 +20,62 @@ const PLACEHOLDER_PROMPTS = [
     "Create a crypto trading dashboard with dark mode...",
     "Design a portfolio website for a creative agency..."
 ];
+
+const PROJECT_PREVIEW_FRAME = { width: 1280, height: 720 } as const;
+
+function ProjectPreview({ srcDoc, title }: { srcDoc: string; title: string }) {
+    const [scale, setScale] = useState(0.25);
+    const hostRef = React.useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const el = hostRef.current;
+        if (!el) return;
+
+        const compute = () => {
+            const rect = el.getBoundingClientRect();
+            const w = Math.max(1, rect.width);
+            const h = Math.max(1, rect.height);
+            const next = Math.min(
+                1,
+                Math.max(
+                    w / PROJECT_PREVIEW_FRAME.width,
+                    h / PROJECT_PREVIEW_FRAME.height
+                )
+            );
+            setScale(Math.max(0.05, Math.min(1, next)));
+        };
+
+        compute();
+        if (typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(() => compute());
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    return (
+        <div ref={hostRef} className="absolute inset-0 overflow-hidden bg-white">
+            <div
+                className="absolute left-1/2 top-1/2"
+                style={{
+                    width: PROJECT_PREVIEW_FRAME.width,
+                    height: PROJECT_PREVIEW_FRAME.height,
+                    transform: `translate(-50%, -50%) scale(${scale})`,
+                    transformOrigin: 'center',
+                }}
+            >
+                <iframe
+                    srcDoc={srcDoc}
+                    sandbox="allow-scripts"
+                    className="border-none bg-white"
+                    style={{ width: PROJECT_PREVIEW_FRAME.width, height: PROJECT_PREVIEW_FRAME.height }}
+                    tabIndex={-1}
+                    loading="lazy"
+                    title={title}
+                />
+            </div>
+        </div>
+    );
+}
 
 type LandingTemplatesCachePayload = {
     updatedAt: number;
@@ -333,12 +390,8 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                             >
                                                 {project.previewCode ? (
                                                     <div className="w-full h-full relative pointer-events-none select-none">
-                                                        <iframe
+                                                        <ProjectPreview
                                                             srcDoc={project.previewCode}
-                                                            sandbox="allow-scripts"
-                                                            className="w-full h-full border-none bg-white"
-                                                            tabIndex={-1}
-                                                            loading="lazy"
                                                             title={`Preview of ${project.name}`}
                                                         />
                                                         {/* Overlay to ensure clicks go to parent */}
@@ -465,8 +518,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                 >
                                                     <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
+                                                            <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
                                                             <div className="flex h-full items-center justify-center text-muted-foreground">
                                                                 <Icons.Layout size={48} />
@@ -533,8 +585,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                 >
                                                     <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
+                                                            <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
                                                             <div className="flex h-full items-center justify-center text-muted-foreground">
                                                                 <Icons.Layout size={48} />
@@ -596,8 +647,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                 >
                                                     <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={coverSrc} alt={template.name} className="h-full w-full object-cover" loading="lazy" />
+                                                            <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
                                                             <div className="flex h-full items-center justify-center text-muted-foreground">
                                                                 <Icons.Layout size={48} />

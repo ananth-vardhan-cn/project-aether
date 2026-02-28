@@ -5,10 +5,12 @@ import { Eye, Repeat2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { formatPaidTierLabel, resolvePaidTier } from "@/lib/paid-tier";
 
 type ComponentDetailViewProps = {
   item: ComponentDetail;
@@ -93,6 +95,8 @@ export function ComponentDetailView({
 
   const creatorName = item.author?.trim() || "Component creator";
   const creatorInitial = creatorName.slice(0, 1).toUpperCase();
+  const creatorTier = resolvePaidTier(item.authorTier);
+  const creatorTierLabel = creatorTier ? formatPaidTierLabel(creatorTier) : "";
   const aboutText =
     item.description?.trim() ||
     `${item.title} component with reusable, production-ready structure.`;
@@ -170,7 +174,17 @@ export function ComponentDetailView({
                     {creatorInitial}
                   </span>
                 )}
-                <span className="font-medium text-foreground">{creatorName}</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="font-medium text-foreground">{creatorName}</span>
+                  {creatorTierLabel ? (
+                    <Badge
+                      variant="secondary"
+                      className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                    >
+                      {creatorTierLabel}
+                    </Badge>
+                  ) : null}
+                </span>
               </div>
               {hasPositiveMetric(item.viewsCount) ? (
                 <>
@@ -348,7 +362,17 @@ export function ComponentDetailView({
                 </span>
               )}
               <div>
-                <p className="text-sm font-medium text-foreground">{creatorName}</p>
+                <p className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <span>{creatorName}</span>
+                  {creatorTierLabel ? (
+                    <Badge
+                      variant="secondary"
+                      className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                    >
+                      {creatorTierLabel}
+                    </Badge>
+                  ) : null}
+                </p>
                 {item.createdBy ? (
                   <Link
                     href={`/profile/${encodeURIComponent(item.createdBy)}`}
@@ -437,7 +461,7 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
   const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
 
   return (
-    <article className="group relative block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md">
+    <article className="micro group relative block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md">
       <Link
         href={`/components/${encodeURIComponent(entry.slug)}`}
         className="absolute inset-0 z-0"
@@ -449,11 +473,15 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
           src={thumbSrc}
           alt={`${entry.title} thumbnail`}
           loading="lazy"
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-black/0 to-black/0 opacity-0 transition duration-300 group-hover:opacity-100"
         />
       </div>
-      <div className="relative z-10 space-y-1 px-3 py-2 pointer-events-none">
-        <div className="line-clamp-1 text-xs font-semibold text-foreground">{entry.title}</div>
+      <div className="relative z-10 space-y-1 p-4 pointer-events-none">
+        <div className="line-clamp-1 text-sm font-semibold tracking-tight text-foreground">{entry.title}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
             {creatorHref ? (

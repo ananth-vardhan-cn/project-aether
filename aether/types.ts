@@ -47,6 +47,8 @@ export interface Project {
   lastModified: number;
   files: File[];
   previewCode: string; // Renderable HTML used for thumbnails/preview
+  thumbnailPath?: string | null;
+  thumbnailUrl?: string | null;
   messages: Message[];
   shareId?: string | null;    // Unique ID for public sharing
   isPublic?: boolean;         // Whether project is publicly accessible

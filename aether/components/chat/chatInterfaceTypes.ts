@@ -30,7 +30,7 @@ export interface ChatInterfaceProps {
     pendingError?: string | null;
     onAutoFix?: (error: string) => void;
     onDismissError?: () => void;
-    isAutoFixing?: boolean; // Hide Aether label during auto-fix
+    isAutoFixing?: boolean; // Hide Badger label during auto-fix
     generationError?: string | null;
     onRetryGeneration?: () => void;
     onDismissGenerationError?: () => void;

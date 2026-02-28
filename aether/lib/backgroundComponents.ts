@@ -5,16 +5,19 @@ import type { BackgroundPreset } from '@/lib/background-presets';
 
 export type { BackgroundPreset };
 
+export type BackgroundScope = 'page' | 'hero';
+
 export type ActiveBackground =
-    | { kind: 'unicornstudio'; projectId: string; alphaMask?: number }
-    | { kind: 'video'; url: string }
-    | { kind: 'image'; url: string; credit?: { name: string; url?: string; imageUrl?: string } }
+    | { kind: 'unicornstudio'; projectId: string; alphaMask?: number; scope?: BackgroundScope }
+    | { kind: 'video'; url: string; scope?: BackgroundScope }
+    | { kind: 'image'; url: string; credit?: { name: string; url?: string; imageUrl?: string }; scope?: BackgroundScope }
     | null;
 
 export const BACKGROUND_PRESETS: BackgroundPreset[] = DEFAULT_BACKGROUND_PRESETS;
 
 const AETHER_ATTR = 'data-aether-background';
 const AETHER_URL_ATTR = 'data-aether-background-url';
+const AETHER_SCOPE_ATTR = 'data-aether-background-scope';
 const AETHER_CREDIT_NAME_ATTR = 'data-aether-credit-name';
 const AETHER_CREDIT_URL_ATTR = 'data-aether-credit-url';
 const AETHER_CREDIT_IMAGE_ATTR = 'data-aether-credit-image-url';
@@ -32,6 +35,18 @@ const preserveDoctype = (originalHtml: string, serializedHtml: string) => {
     return `${match[0]}\n${serializedHtml}`;
 };
 
+function normalizeScope(raw: string | null | undefined, wrapperClassName?: string): BackgroundScope {
+    const value = String(raw || '').trim().toLowerCase();
+    if (value === 'hero') return 'hero';
+    if (value === 'page') return 'page';
+    const cls = String(wrapperClassName || '').toLowerCase();
+    if (cls.includes(' absolute ')) return 'hero';
+    if (cls.includes(' fixed ')) return 'page';
+    if (cls.split(/\s+/).includes('absolute')) return 'hero';
+    if (cls.split(/\s+/).includes('fixed')) return 'page';
+    return 'page';
+}
+
 export function getActiveBackgroundFromHtml(html: string): ActiveBackground {
     const source = String(html || '');
     if (!source.trim()) return null;
@@ -46,11 +61,12 @@ export function getActiveBackgroundFromHtml(html: string): ActiveBackground {
         if (!wrapper) return null;
 
         const kind = (wrapper.getAttribute(AETHER_ATTR) || '').trim().toLowerCase();
+        const scope = normalizeScope(wrapper.getAttribute(AETHER_SCOPE_ATTR), wrapper.getAttribute('class') || '');
         const alphaMaskRaw = wrapper.getAttribute('data-alpha-mask');
         const alphaMask = clampAlphaMask(alphaMaskRaw, 80);
         const url = (wrapper.getAttribute(AETHER_URL_ATTR) || '').trim();
 
-        // If Aura markup is present, kind might not be set; infer from known child mounts.
+        // If legacy markup is present, kind might not be set; infer from known child mounts.
         const inferredKind =
             kind === 'unicornstudio' || kind === ''
                 ? 'unicornstudio'
@@ -62,7 +78,7 @@ export function getActiveBackgroundFromHtml(html: string): ActiveBackground {
 
         if (inferredKind === 'video') {
             const src = url || (wrapper.querySelector('video')?.getAttribute('src') || '').trim();
-            return src ? { kind: 'video', url: src } : null;
+            return src ? { kind: 'video', url: src, scope } : null;
         }
 
         if (inferredKind === 'image') {
@@ -74,7 +90,7 @@ export function getActiveBackgroundFromHtml(html: string): ActiveBackground {
                 const credit = creditName
                     ? { name: creditName, url: creditUrl || undefined, imageUrl: creditImageUrl || undefined }
                     : undefined;
-                return { kind: 'image', url: src, credit };
+                return { kind: 'image', url: src, credit, scope };
             }
             const styleBg = (wrapper as HTMLElement).style?.getPropertyValue('background-image') || '';
             const match = /url\((['"]?)([^'")]+)\1\)/i.exec(styleBg);
@@ -85,13 +101,13 @@ export function getActiveBackgroundFromHtml(html: string): ActiveBackground {
             const credit = creditName
                 ? { name: creditName, url: creditUrl || undefined, imageUrl: creditImageUrl || undefined }
                 : undefined;
-            return { kind: 'image', url: match[2], credit };
+            return { kind: 'image', url: match[2], credit, scope };
         }
 
         if (inferredKind === 'unicornstudio') {
             const mount = wrapper.querySelector('[data-us-project]');
             const projectId = mount?.getAttribute('data-us-project') || '';
-            return projectId ? { kind: 'unicornstudio', projectId, alphaMask } : null;
+            return projectId ? { kind: 'unicornstudio', projectId, alphaMask, scope } : null;
         }
 
         return null;
@@ -145,7 +161,11 @@ export function removeBackgroundFromHtml(html: string): string {
     return preserveDoctype(source, root.outerHTML);
 }
 
-export function applyBackgroundToHtml(html: string, preset: BackgroundPreset): string {
+export function applyBackgroundToHtml(
+    html: string,
+    preset: BackgroundPreset,
+    options?: { scope?: BackgroundScope }
+): string {
     const source = String(html || '');
     if (!source.trim()) return source;
 
@@ -160,14 +180,19 @@ export function applyBackgroundToHtml(html: string, preset: BackgroundPreset): s
     );
     existing.forEach((node) => node.parentNode?.removeChild(node));
 
+    const scope = options?.scope ?? 'page';
+    const wrapperPositionClass = scope === 'hero' ? 'absolute' : 'fixed';
+    const wrapperTopInsetClass = scope === 'hero' ? 'top-0 inset-x-0 h-screen' : 'inset-0';
+
     if (preset.kind === 'unicornstudio') {
         const projectId = String(preset.projectId || '').trim();
         if (!projectId) return preserveDoctype(source, root.outerHTML);
 
         const alphaMask = clampAlphaMask(preset.alphaMask, 80);
         const wrapper = doc.createElement('div');
-        wrapper.className = 'aether-background-component aura-background-component fixed top-0 w-full h-screen -z-10';
+        wrapper.className = `aether-background-component aura-background-component ${wrapperPositionClass} ${wrapperTopInsetClass} w-full -z-10`;
         wrapper.setAttribute(AETHER_ATTR, preset.kind);
+        wrapper.setAttribute(AETHER_SCOPE_ATTR, scope);
         wrapper.setAttribute('data-alpha-mask', String(alphaMask));
 
         const mask = `linear-gradient(to bottom, transparent, black 0%, black ${alphaMask}%, transparent)`;
@@ -193,9 +218,10 @@ export function applyBackgroundToHtml(html: string, preset: BackgroundPreset): s
         if (!url) return preserveDoctype(source, root.outerHTML);
 
         const wrapper = doc.createElement('div');
-        wrapper.className = 'aether-background-component fixed inset-0 -z-10 overflow-hidden';
+        wrapper.className = `aether-background-component ${wrapperPositionClass} ${wrapperTopInsetClass} -z-10 overflow-hidden`;
         wrapper.setAttribute(AETHER_ATTR, 'video');
         wrapper.setAttribute(AETHER_URL_ATTR, url);
+        wrapper.setAttribute(AETHER_SCOPE_ATTR, scope);
         wrapper.setAttribute('aria-hidden', 'true');
         (wrapper as HTMLElement).style.setProperty('pointer-events', 'none');
 
@@ -220,9 +246,10 @@ export function applyBackgroundToHtml(html: string, preset: BackgroundPreset): s
         if (!url) return preserveDoctype(source, root.outerHTML);
 
         const wrapper = doc.createElement('div');
-        wrapper.className = 'aether-background-component fixed inset-0 -z-10';
+        wrapper.className = `aether-background-component ${wrapperPositionClass} ${wrapperTopInsetClass} -z-10`;
         wrapper.setAttribute(AETHER_ATTR, 'image');
         wrapper.setAttribute(AETHER_URL_ATTR, url);
+        wrapper.setAttribute(AETHER_SCOPE_ATTR, scope);
         if (preset.creditName) wrapper.setAttribute(AETHER_CREDIT_NAME_ATTR, preset.creditName);
         if (preset.creditUrl) wrapper.setAttribute(AETHER_CREDIT_URL_ATTR, preset.creditUrl);
         if (preset.creditImageUrl) wrapper.setAttribute(AETHER_CREDIT_IMAGE_ATTR, preset.creditImageUrl);

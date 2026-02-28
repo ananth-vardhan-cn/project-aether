@@ -14,6 +14,7 @@ export type ComponentCategory =
 export type ComponentSummary = {
   id: string;
   createdBy?: string;
+  authorTier?: string;
   slug: string;
   title: string;
   description: string;

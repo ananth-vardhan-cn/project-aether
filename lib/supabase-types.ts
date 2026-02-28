@@ -62,6 +62,18 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      billing_webhook_events: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      image_library_assets: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

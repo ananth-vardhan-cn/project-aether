@@ -49,9 +49,10 @@ const MetricBar = ({ value, label }: { value: number; label: string }) => (
 interface ModelDetailsCardProps {
     model: AIModel;
     isConfigured: boolean;
+    canManageApiKeys?: boolean;
 }
 
-const ModelDetailsCard: React.FC<ModelDetailsCardProps> = ({ model, isConfigured }) => (
+const ModelDetailsCard: React.FC<ModelDetailsCardProps> = ({ model, isConfigured, canManageApiKeys = false }) => (
     <motion.div
         key={model.id}
         initial={{ opacity: 0, x: -10, scale: 0.95 }}
@@ -92,7 +93,9 @@ const ModelDetailsCard: React.FC<ModelDetailsCardProps> = ({ model, isConfigured
             <div className="mt-auto bg-muted border border-border rounded-lg p-2.5 flex items-start gap-2">
                 <Icons.Lock size={14} className="text-muted-foreground shrink-0 mt-0.5" />
                 <p className="text-xs text-muted-foreground">
-                    Provider not configured. Click &quot;Configure Keys&quot; to enable.
+                    {canManageApiKeys
+                        ? 'Provider not configured. Click "Configure Keys" to enable.'
+                        : 'Provider currently unavailable. Try another model or check your plan access.'}
                 </p>
             </div>
         )}
@@ -108,6 +111,7 @@ interface ModelDropdownProps {
     onApiKeysClick?: () => void;
     onHoverModel?: (model: AIModel | null) => void;
     onClose: () => void;
+    canManageApiKeys?: boolean;
 }
 
 const ModelDropdown: React.FC<ModelDropdownProps> = ({
@@ -116,7 +120,8 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
     configuredProviders,
     onApiKeysClick,
     onHoverModel,
-    onClose
+    onClose,
+    canManageApiKeys = false,
 }) => (
     <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -154,11 +159,9 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
                                 if (isProviderConfigured) {
                                     onSelectModel(model);
                                     onClose();
-                                } else {
-                                    if (onApiKeysClick) {
-                                        onClose();
-                                        onApiKeysClick();
-                                    }
+                                } else if (onApiKeysClick && canManageApiKeys) {
+                                    onClose();
+                                    onApiKeysClick();
                                 }
                             }}
                             onMouseEnter={() => onHoverModel?.(model)}
@@ -196,20 +199,20 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
             })}
         </div>
 
-        <div className="p-2 border-t border-border bg-muted">
-            <button
-                onClick={() => {
-                    if (onApiKeysClick) {
+        {canManageApiKeys && onApiKeysClick ? (
+            <div className="p-2 border-t border-border bg-muted">
+                <button
+                    onClick={() => {
                         onClose();
                         onApiKeysClick();
-                    }
-                }}
-                className="w-full py-2.5 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 micro flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] text-xs font-medium"
-            >
-                <Icons.Settings size={12} />
-                <span>Configure Keys</span>
-            </button>
-        </div>
+                    }}
+                    className="w-full py-2.5 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 micro flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] text-xs font-medium"
+                >
+                    <Icons.Settings size={12} />
+                    <span>Configure Keys</span>
+                </button>
+            </div>
+        ) : null}
     </motion.div>
 );
 
@@ -333,6 +336,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                             onSelectModel={onSelectModel}
                             configuredProviders={configuredProviders}
                             onApiKeysClick={onApiKeysClick}
+                            canManageApiKeys={Boolean(onApiKeysClick)}
                             onHoverModel={showDetailsPanel ? setHoveredModel : undefined}
                             onClose={() => setIsOpen(false)}
                         />
@@ -343,6 +347,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 <ModelDetailsCard
                                     model={hoveredModel}
                                     isConfigured={configuredProviders[hoveredModel.provider]}
+                                    canManageApiKeys={Boolean(onApiKeysClick)}
                                 />
                             )}
                         </AnimatePresence>

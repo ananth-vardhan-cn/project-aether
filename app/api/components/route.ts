@@ -9,6 +9,7 @@ import { requireSupabaseUser } from "@/lib/supabase-admin";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const COMPONENTS_LIST_CACHE_TTL_MS = 5_000;
+const COMPONENTS_LIST_CACHE_CONTROL = "public, max-age=0, s-maxage=10, stale-while-revalidate=60";
 export async function GET(request: Request) {
   const perf = startApiPerf("api.components.get", request);
   const done = (response: NextResponse) => perf.finalize(response);
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
 
   return done(NextResponse.json(
     { items, page, limit: normalizedLimit, hasMore },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: { "Cache-Control": COMPONENTS_LIST_CACHE_CONTROL } }
   ));
 }
 

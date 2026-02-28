@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
+import { withIsolatedHtmlPreviewHeaders } from "@/lib/html-preview-security";
+import { coerceComponentCodeObjectPath, normalizeComponentStorageSlug } from "@/lib/storage-path-guards";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +26,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     const admin = getSupabaseAdminClient();
     const { data, error } = await admin
       .from("components_library")
-      .select("code_path,background,is_public")
+      .select("slug,code_path,background,is_public")
       .eq("slug", slug)
       .eq("is_public", true)
       .maybeSingle();
@@ -33,7 +35,9 @@ export async function GET(request: Request, { params }: RouteProps) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
-    const codePath = asString((data as Record<string, unknown>)["code_path"]);
+    const row = data as Record<string, unknown>;
+    const componentSlug = normalizeComponentStorageSlug(asString(row["slug"]) || slug);
+    const codePath = coerceComponentCodeObjectPath(componentSlug, row["code_path"]);
     if (!codePath) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
@@ -56,11 +60,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     });
 
     return new NextResponse(html, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers: withIsolatedHtmlPreviewHeaders(),
     });
   } catch {
     return NextResponse.json({ error: "Not found." }, { status: 404 });

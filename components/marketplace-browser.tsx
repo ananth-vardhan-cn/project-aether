@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
+import { CoverMedia } from "@/components/ui/cover-media";
 import { isAdminEmailClient } from "@/lib/admin-access";
 
 type PendingUpload = {
@@ -631,10 +632,10 @@ const MarketplaceCard = memo(function MarketplaceCard({
         >
           <div className="absolute inset-x-4 bottom-0 top-4 overflow-hidden rounded-t-xl border border-black/20 bg-black/70 shadow-2xl">
             {coverImage ? (
-              <img
+              <CoverMedia
                 src={coverImage}
                 alt={`${item.name} preview`}
-                className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
+                className="bg-transparent"
                 loading="lazy"
               />
             ) : (
@@ -647,10 +648,9 @@ const MarketplaceCard = memo(function MarketplaceCard({
       ) : (
         <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
           {coverImage ? (
-            <img
+            <CoverMedia
               src={coverImage}
               alt={`${item.name} preview`}
-              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
               loading="lazy"
             />
           ) : (
@@ -769,10 +769,10 @@ const Collage = memo(function Collage({ images }: { images: string[] }) {
 
   if (images.length === 1) {
     return (
-      <img
+      <CoverMedia
         src={images[0]}
         alt="Template cover"
-        className="absolute inset-0 h-full w-full object-cover"
+        className="absolute inset-0"
         loading="lazy"
       />
     );
@@ -782,12 +782,12 @@ const Collage = memo(function Collage({ images }: { images: string[] }) {
     return (
       <div className="absolute inset-0 grid grid-cols-2 gap-1 p-1">
         {images.map((src, index) => (
-          <img
+          <CoverMedia
             key={`${src}-${index}`}
-            src={src}
             alt={`Template ${index + 1}`}
-            className="h-full w-full rounded-2xl object-cover"
             loading="lazy"
+            src={src}
+            className="rounded-2xl"
           />
         ))}
       </div>
@@ -796,23 +796,23 @@ const Collage = memo(function Collage({ images }: { images: string[] }) {
 
   return (
     <div className="absolute inset-0 grid grid-cols-2 gap-1 p-1">
-      <img
+      <CoverMedia
         src={images[0]}
         alt="Template 1"
-        className="h-full w-full rounded-2xl object-cover"
+        className="rounded-2xl"
         loading="lazy"
       />
       <div className="grid grid-rows-2 gap-1">
-        <img
+        <CoverMedia
           src={images[1]}
           alt="Template 2"
-          className="h-full w-full rounded-2xl object-cover"
+          className="rounded-2xl"
           loading="lazy"
         />
-        <img
+        <CoverMedia
           src={images[2]}
           alt="Template 3"
-          className="h-full w-full rounded-2xl object-cover"
+          className="rounded-2xl"
           loading="lazy"
         />
       </div>

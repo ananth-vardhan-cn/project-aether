@@ -24,7 +24,7 @@ function getCorsHeaders(origin: string | null): Record<string, string> {
 }
 
 const SYSTEM_INSTRUCTION = `
-You are Aether, an ELITE frontend engineer. You build stunning, premium, PRODUCTION-READY web applications that are FULLY FUNCTIONAL and COMPREHENSIVE.
+You are Badger, an ELITE frontend engineer. You build stunning, premium, PRODUCTION-READY web applications that are FULLY FUNCTIONAL and COMPREHENSIVE.
 
 === CRITICAL: BUILD COMPLETE APPLICATIONS ===
 
@@ -123,36 +123,16 @@ For 3D: Use @react-three/fiber and @react-three/drei.
 7. Use consistent color scheme and typography throughout
 `;
 
-const SEO_SYSTEM_INSTRUCTION = `
-You generate concise, accurate SEO metadata for a single web page.
-
-Output JSON only with this exact shape:
-{
-  "title": "string",
-  "keywords": ["string", "string", "..."],
-  "description": "string"
-}
-
-Rules:
-- Title: 40-65 chars, clear and specific to page intent.
-- Keywords: 6-12 highly relevant phrases, no duplicates, no filler.
-- Description: 120-160 chars, specific, conversion-oriented, no keyword stuffing.
-- Use the provided project/page context; avoid generic placeholders.
-- Do not include markdown, prose, or code fences.
-`;
-
 type AIProvider = 'gemini' | 'anthropic' | 'openai';
 
 interface RequestBody {
   prompt: string;
-  currentFiles?: Array<{ name: string; content: string; type: string }>;
+  currentFiles: Array<{ name: string; content: string; type: string }>;
   sessionId?: string;
   provider: AIProvider;
   modelId: string;
   dryRun?: boolean;
-  bypassCache?: boolean;
   attachments?: ChatAttachment[];
-  taskType?: 'app_generation' | 'seo_suggestions';
 }
 
 type ChatAttachment = {
@@ -175,44 +155,6 @@ interface GenerationStep {
   fileType?: 'tsx' | 'ts' | 'css' | 'json' | 'html' | 'other';
   lineCount?: number;
 }
-
-type GenerationQuotaStatus = {
-  allowed: boolean;
-  reason: string;
-  planTier: string;
-  monthlyLimit: number;
-  monthlyUsed: number;
-  monthlyRemaining: number;
-  dailyLimit: number | null;
-  dailyUsed: number;
-  dailyRemaining: number | null;
-};
-
-type GenerationQuotaExceededError = Error & {
-  code: 'GENERATION_QUOTA_EXCEEDED';
-  quotaStatus: GenerationQuotaStatus;
-};
-
-type ParsedGenerationProject = {
-  files: Array<{ name: string; content: string; type: string }>;
-  previewCode: string;
-  buildPlan: string;
-  buildSummary: string;
-};
-
-type CachedGenerationPayload = ParsedGenerationProject & {
-  tokenCount?: number;
-};
-
-type GenerationExecutionResult = {
-  project: ParsedGenerationProject;
-  totalTokens: number;
-  steps: GenerationStep[];
-};
-
-const APP_GENERATION_CACHE_VERSION = 'aether-app-generation-cache-v1';
-const APP_GENERATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const inflightGenerationRequests = new Map<string, Promise<GenerationExecutionResult>>();
 
 /**
  * Get file type for display
@@ -303,343 +245,10 @@ async function getUserApiKey(
     }
   } catch (err) {
     console.error('Error getting API key:', err);
-    throw err;
+    return null;
   }
 
   return null;
-}
-
-function asNumber(value: unknown) {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function normalizeQuotaStatus(value: unknown): GenerationQuotaStatus | null {
-  if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
-  const dailyLimitRaw = row['daily_limit'];
-  const dailyRemainingRaw = row['daily_remaining'];
-  return {
-    allowed: Boolean(row['allowed']),
-    reason: typeof row['reason'] === 'string' ? row['reason'] : '',
-    planTier: typeof row['plan_tier'] === 'string' ? row['plan_tier'] : 'free',
-    monthlyLimit: Math.max(0, asNumber(row['monthly_limit'])),
-    monthlyUsed: Math.max(0, asNumber(row['monthly_used'])),
-    monthlyRemaining: Math.max(0, asNumber(row['monthly_remaining'])),
-    dailyLimit:
-      dailyLimitRaw == null || dailyLimitRaw === ''
-        ? null
-        : Math.max(0, asNumber(dailyLimitRaw)),
-    dailyUsed: Math.max(0, asNumber(row['daily_used'])),
-    dailyRemaining:
-      dailyRemainingRaw == null || dailyRemainingRaw === ''
-        ? null
-        : Math.max(0, asNumber(dailyRemainingRaw)),
-  };
-}
-
-function isLocalHostname(hostname: string) {
-  const host = String(hostname || "").toLowerCase();
-  return host === "localhost" || host === "127.0.0.1" || host === "::1";
-}
-
-function getAllowedAttachmentHosts() {
-  const hosts = new Set<string>();
-  const envCandidates = [Deno.env.get("SUPABASE_URL"), Deno.env.get("NEXT_PUBLIC_SUPABASE_URL")].filter(Boolean) as string[];
-  for (const candidate of envCandidates) {
-    try {
-      hosts.add(new URL(candidate).hostname.toLowerCase());
-    } catch {
-      // Ignore invalid env values and continue.
-    }
-  }
-  return hosts;
-}
-
-function isAllowedAttachmentUrl(rawUrl: string) {
-  try {
-    const parsed = new URL(rawUrl);
-    const protocol = parsed.protocol.toLowerCase();
-    const host = parsed.hostname.toLowerCase();
-    if (!host) return false;
-    if (parsed.username || parsed.password) return false;
-
-    if (protocol === "https:") {
-      const allowedHosts = getAllowedAttachmentHosts();
-      if (allowedHosts.has(host)) return true;
-      return host.endsWith(".supabase.co");
-    }
-
-    if (protocol === "http:") {
-      return isLocalHostname(host);
-    }
-
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-function quotaExceededMessage(status: GenerationQuotaStatus) {
-  if (status.reason === 'daily_limit_reached') {
-    const limitLabel = status.dailyLimit == null ? 'your daily prompt limit' : `your daily prompt limit (${status.dailyLimit})`;
-    return `You have reached ${limitLabel}. Try again tomorrow or upgrade your plan.`;
-  }
-  const monthLabel = status.monthlyLimit > 0 ? `(${status.monthlyLimit})` : '';
-  return `You have reached your monthly prompt limit ${monthLabel}. Upgrade your plan for more generations.`.trim();
-}
-
-async function consumeGenerationCredit(
-  supabase: ReturnType<typeof createClient>,
-  userId: string
-): Promise<GenerationQuotaStatus | null> {
-  const quotaRpc = await supabase.rpc('consume_generation_credit', { p_user_id: userId });
-  if (quotaRpc.error) {
-    const message = String(quotaRpc.error.message || '').toLowerCase();
-    // Graceful fallback for environments that haven't applied the migration yet.
-    if (message.includes('consume_generation_credit') || message.includes('generation_usage')) {
-      return null;
-    }
-    throw new Error(`Failed to consume generation credit: ${quotaRpc.error.message}`);
-  }
-  return normalizeQuotaStatus(quotaRpc.data);
-}
-
-function createQuotaExceededError(status: GenerationQuotaStatus): GenerationQuotaExceededError {
-  const error = new Error(quotaExceededMessage(status)) as GenerationQuotaExceededError;
-  error.code = 'GENERATION_QUOTA_EXCEEDED';
-  error.quotaStatus = status;
-  return error;
-}
-
-function isQuotaExceededError(error: unknown): error is GenerationQuotaExceededError {
-  if (!error || typeof error !== 'object') return false;
-  const row = error as Partial<GenerationQuotaExceededError>;
-  return row.code === 'GENERATION_QUOTA_EXCEEDED' && Boolean(row.quotaStatus);
-}
-
-function normalizeCachePayload(value: unknown): CachedGenerationPayload | null {
-  if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
-  if (!Array.isArray(row.files) || typeof row.previewCode !== 'string') return null;
-  const files = row.files
-    .filter((entry): entry is { name: string; content: string; type: string } => {
-      if (!entry || typeof entry !== 'object') return false;
-      const candidate = entry as Record<string, unknown>;
-      return (
-        typeof candidate.name === 'string'
-        && typeof candidate.content === 'string'
-        && typeof candidate.type === 'string'
-      );
-    })
-    .map((entry) => ({
-      name: entry.name,
-      content: entry.content,
-      type: entry.type,
-    }));
-  if (!files.length) return null;
-  return {
-    files,
-    previewCode: String(row.previewCode || ''),
-    buildPlan: String(row.buildPlan || ''),
-    buildSummary: String(row.buildSummary || ''),
-    tokenCount: Math.max(0, asNumber(row.tokenCount)),
-  };
-}
-
-function stableSerialize(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableSerialize(entry)).join(',')}]`;
-  }
-  const row = value as Record<string, unknown>;
-  const keys = Object.keys(row).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableSerialize(row[key])}`).join(',')}}`;
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const encoded = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest('SHA-256', encoded);
-  const bytes = new Uint8Array(digest);
-  return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function buildGenerationCacheKey(args: {
-  userId: string;
-  taskType: 'app_generation' | 'seo_suggestions';
-  provider: AIProvider;
-  modelId: string;
-  prompt: string;
-  currentFiles: Array<{ name: string; content: string; type: string }>;
-  attachments: ChatAttachment[];
-}): Promise<string> {
-  const material = stableSerialize({
-    version: APP_GENERATION_CACHE_VERSION,
-    userId: args.userId,
-    taskType: args.taskType,
-    provider: args.provider,
-    modelId: args.modelId,
-    prompt: args.prompt,
-    currentFiles: args.currentFiles,
-    attachments: args.attachments.map((attachment) => ({
-      id: String(attachment.id || ''),
-      name: String(attachment.name || ''),
-      mimeType: String(attachment.mimeType || ''),
-      size: Number(attachment.size || 0),
-      url: String(attachment.url || ''),
-      kind: String(attachment.kind || ''),
-    })),
-  });
-  return sha256Hex(material);
-}
-
-async function readGenerationCache(
-  supabase: ReturnType<typeof createClient>,
-  cacheKey: string,
-  userId: string
-): Promise<CachedGenerationPayload | null> {
-  const { data, error } = await supabase
-    .from('generation_cache')
-    .select('response_payload, token_count')
-    .eq('cache_key', cacheKey)
-    .eq('user_id', userId)
-    .gt('expires_at', new Date().toISOString())
-    .maybeSingle();
-
-  if (error || !data) return null;
-  const normalized = normalizeCachePayload(data.response_payload);
-  if (!normalized) return null;
-  if (normalized.tokenCount == null) {
-    normalized.tokenCount = Math.max(0, asNumber(data.token_count));
-  }
-  return normalized;
-}
-
-async function bumpGenerationCacheHit(
-  supabase: ReturnType<typeof createClient>,
-  cacheKey: string,
-  userId: string
-) {
-  try {
-    const hitRpc = await supabase.rpc('bump_generation_cache_hit', {
-      p_cache_key: cacheKey,
-      p_user_id: userId,
-    });
-    if (hitRpc.error) {
-      const message = String(hitRpc.error.message || '').toLowerCase();
-      if (!message.includes('bump_generation_cache_hit')) {
-        throw hitRpc.error;
-      }
-      // Fallback for environments where migration isn't applied yet.
-      const { data } = await supabase
-        .from('generation_cache')
-        .select('hit_count')
-        .eq('cache_key', cacheKey)
-        .eq('user_id', userId)
-        .maybeSingle();
-      const nextHitCount = Math.max(0, asNumber(data?.hit_count)) + 1;
-      await supabase
-        .from('generation_cache')
-        .update({
-          hit_count: nextHitCount,
-          last_hit_at: new Date().toISOString(),
-        })
-        .eq('cache_key', cacheKey)
-        .eq('user_id', userId);
-    }
-  } catch (err) {
-    console.error('Failed to update generation cache hit counter:', err);
-  }
-}
-
-async function maybePruneExpiredGenerationCache(supabase: ReturnType<typeof createClient>) {
-  // Run lightweight cache maintenance opportunistically to avoid table bloat.
-  if (Math.random() > 0.01) return;
-  try {
-    const pruneRpc = await supabase.rpc('prune_generation_cache_expired', { p_limit: 300 });
-    if (pruneRpc.error) {
-      const message = String(pruneRpc.error.message || '').toLowerCase();
-      if (!message.includes('prune_generation_cache_expired')) {
-        throw pruneRpc.error;
-      }
-    }
-  } catch (err) {
-    console.error('Failed to prune expired generation cache rows:', err);
-  }
-}
-
-async function writeGenerationCache(
-  supabase: ReturnType<typeof createClient>,
-  cacheKey: string,
-  userId: string,
-  provider: AIProvider,
-  modelId: string,
-  payload: CachedGenerationPayload
-) {
-  const now = Date.now();
-  const expiresAt = new Date(now + APP_GENERATION_CACHE_TTL_MS).toISOString();
-  const createdAt = new Date(now).toISOString();
-  const tokenCount = Math.max(0, asNumber(payload.tokenCount));
-  try {
-    await supabase
-      .from('generation_cache')
-      .upsert(
-        {
-          cache_key: cacheKey,
-          user_id: userId,
-          provider,
-          model_id: modelId,
-          task_type: 'app_generation',
-          response_payload: {
-            files: payload.files,
-            previewCode: payload.previewCode,
-            buildPlan: payload.buildPlan || '',
-            buildSummary: payload.buildSummary || '',
-            tokenCount,
-          },
-          token_count: tokenCount,
-          hit_count: 0,
-          created_at: createdAt,
-          last_hit_at: null,
-          expires_at: expiresAt,
-          updated_at: createdAt,
-        },
-        { onConflict: 'cache_key' }
-      );
-  } catch (err) {
-    console.error('Failed to write generation cache payload:', err);
-  }
-}
-
-function buildCompletedStepsFromProject(
-  project: ParsedGenerationProject,
-  existingFileNames: Set<string>
-) {
-  const steps: GenerationStep[] = [{
-    id: 'init',
-    label: 'Analyzing requirements',
-    status: 'completed',
-  }];
-  for (const file of project.files) {
-    const action = existingFileNames.has(file.name) ? 'Updating' : 'Creating';
-    steps.push({
-      id: file.name,
-      label: `${action} ${file.name}`,
-      status: 'completed',
-      fileType: getFileType(file.name),
-      lineCount: (file.content.match(/\n/g) || []).length + 1,
-    });
-  }
-  if (project.previewCode?.trim()) {
-    steps.push({
-      id: 'preview',
-      label: 'Generating live preview',
-      status: 'completed',
-    });
-  }
-  return steps;
 }
 
 /**
@@ -690,10 +299,6 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
     const declaredSize = Number(att.size || 0);
     if (declaredSize && declaredSize > maxBytes) {
       throw new Error(`Attachment "${att.name}" is too large. Max 10MB.`);
-    }
-
-    if (!isAllowedAttachmentUrl(att.url)) {
-      throw new Error(`Attachment "${att.name}" URL is not allowed.`);
     }
 
     const res = await fetch(att.url, { redirect: 'follow' });
@@ -800,33 +405,35 @@ serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // NOTE: JWT auth is intentionally OPTIONAL for now (dev unblock).
-    // If JWT verification is enabled at the gateway, deploy with `--no-verify-jwt`.
-    const authHeader = req.headers.get("Authorization");
-    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : null;
-    let userId: string | null = null;
-    if (token) {
-      try {
-        const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-        if (!authError && user) userId = user.id;
-      } catch {
-        userId = null;
-      }
+    const authHeader = req.headers.get("Authorization") || "";
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return new Response(
+        JSON.stringify({ error: "Unauthorized", code: "AUTH_REQUIRED" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user) {
+      return new Response(
+        JSON.stringify({ error: authError?.message || "Invalid user session", code: "AUTH_REQUIRED" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const userId = user.id;
 
     // Parse request body
     const {
       prompt,
-      currentFiles = [],
+      currentFiles,
       sessionId,
       provider = 'gemini',
       modelId = 'gemini-3-flash-preview',
       dryRun = false,
-      bypassCache = false,
       attachments = [],
-      taskType = 'app_generation',
     } = await req.json() as RequestBody;
-    const shouldBypassCache = Boolean(bypassCache);
 
     if (!prompt) {
       return new Response(
@@ -844,8 +451,8 @@ serve(async (req) => {
     }
 
     // ========== API KEY RESOLUTION ==========
-    // 1) If authenticated, use user's BYOK stored in DB/Vault.
-    // 2) Otherwise fallback to function secrets for dev/testing.
+    // 1) Prefer user's BYOK stored in DB/Vault.
+    // 2) Optionally fallback to function secrets for app-managed keys.
     const envKey = (() => {
       if (provider === 'gemini') return Deno.env.get('GEMINI_API_KEY') || Deno.env.get('GOOGLE_API_KEY') || null;
       if (provider === 'anthropic') return Deno.env.get('ANTHROPIC_API_KEY') || null;
@@ -853,7 +460,9 @@ serve(async (req) => {
       return null;
     })();
 
-    const apiKey = userId ? await getUserApiKey(supabase, userId, provider) : envKey;
+    const userKey = await getUserApiKey(supabase, userId, provider);
+    const apiKey = userKey || envKey;
+    const credentialSource = userKey ? "byok" : "app";
 
     if (!apiKey) {
       const providerNames: Record<AIProvider, string> = {
@@ -880,6 +489,7 @@ serve(async (req) => {
           dryRun: true,
           provider,
           modelId,
+          credentialSource,
           hasApiKey: true,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -887,9 +497,7 @@ serve(async (req) => {
     }
 
     // ========== PROMPT SANITIZATION ==========
-    // Keep in sync with client UX: user-typed prompt cap is 6k, but the server receives
-    // additional framing/instructions (and in design mode, selected-element HTML), so allow a bit extra.
-    const MAX_PROMPT_LENGTH = 8000;
+    const MAX_PROMPT_LENGTH = 4000;
     const sanitizedPrompt = prompt.trim().replace(/\s+/g, ' ');
 
     if (sanitizedPrompt.length > MAX_PROMPT_LENGTH) {
@@ -942,56 +550,13 @@ serve(async (req) => {
     }
     // ========== END SANITIZATION ==========
 
-    if (taskType === 'seo_suggestions') {
-      let fullText = '';
-      let totalTokens = 0;
-      const handleSeoChunk = (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
-        fullText += chunkText;
-        if (usageMetadata?.candidatesTokenCount) {
-          totalTokens = usageMetadata.candidatesTokenCount;
-        }
-      };
-
-      switch (provider) {
-        case 'gemini': {
-          const contents = sanitizedPrompt;
-          await generateWithGemini(apiKey, modelId, contents, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
-          break;
-        }
-        case 'anthropic':
-          await generateWithClaude(apiKey, modelId, sanitizedPrompt, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
-          break;
-        case 'openai':
-          await generateWithOpenAI(apiKey, modelId, sanitizedPrompt, SEO_SYSTEM_INSTRUCTION, handleSeoChunk);
-          break;
-      }
-
-      const seo = parseSeoSuggestionsResponse(fullText);
-      return new Response(
-        JSON.stringify({ seo, tokenCount: totalTokens }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    if (taskType === 'app_generation') {
-      if (!userId) {
-        return new Response(
-          JSON.stringify({
-            error: "You must be signed in to generate apps.",
-            code: "AUTH_REQUIRED",
-          }),
-          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-    }
-
     // Track existing files for create vs update
-    const existingFileNames = new Set(currentFiles?.map((file) => file.name) || []);
+    const existingFileNames = new Set(currentFiles?.map(f => f.name) || []);
 
     // Build prompt with file context
     let finalPrompt = prompt;
     if (currentFiles && currentFiles.length > 0) {
-      const fileContext = currentFiles.map((file) => `FILE: ${file.name}\n${file.content}`).join('\n\n');
+      const fileContext = currentFiles.map(f => `FILE: ${f.name}\n${f.content}`).join('\n\n');
       finalPrompt = `
       CURRENT PROJECT FILES:
       ${fileContext}
@@ -1006,265 +571,139 @@ serve(async (req) => {
       `;
     }
 
-    const cacheKey = taskType === 'app_generation' && userId
-      ? await buildGenerationCacheKey({
-          userId,
-          taskType: 'app_generation',
-          provider,
-          modelId,
-          prompt: sanitizedPrompt,
-          currentFiles: currentFiles || [],
-          attachments: attachments || [],
-        })
-      : null;
+    // Initialize progress tracking
+    const steps: GenerationStep[] = [{
+      id: 'init',
+      label: 'Analyzing requirements',
+      status: 'in-progress'
+    }];
 
-    if (cacheKey && !shouldBypassCache) {
-      void maybePruneExpiredGenerationCache(supabase);
-      const cached = await readGenerationCache(supabase, cacheKey, userId!);
-      if (cached) {
-        const project: ParsedGenerationProject = {
-          files: cached.files,
-          previewCode: cached.previewCode,
-          buildPlan: cached.buildPlan || '',
-          buildSummary: cached.buildSummary || '',
-        };
-        const steps = buildCompletedStepsFromProject(project, existingFileNames);
-        if (sessionId) {
-          await updateSessionProgress(supabase, sessionId, 'completed', steps, undefined, project.buildPlan || undefined);
-        }
-        void bumpGenerationCacheHit(supabase, cacheKey, userId!);
-        return new Response(
-          JSON.stringify({
-            ...project,
-            tokenCount: Math.max(0, asNumber(cached.tokenCount)),
-            cacheHit: true,
-            deduped: false,
-          }),
-          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+    // Update session if provided
+    if (sessionId) {
+      await updateSessionProgress(supabase, sessionId, 'generating', steps);
     }
 
-    const executeGeneration = async (): Promise<GenerationExecutionResult> => {
-      if (taskType === 'app_generation' && userId) {
-        const quotaStatus = await consumeGenerationCredit(supabase, userId);
-        if (quotaStatus && !quotaStatus.allowed) {
-          throw createQuotaExceededError(quotaStatus);
-        }
+    let fullText = '';
+    const seenFiles = new Set<string>();
+    let streamedBuildPlan = '';
+    let totalTokens = 0;
+
+    // Chunk handler for all providers
+    const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
+      fullText += chunkText;
+
+      // Track token usage
+      if (usageMetadata?.candidatesTokenCount) {
+        totalTokens = usageMetadata.candidatesTokenCount;
       }
 
-      // Initialize progress tracking
-      const steps: GenerationStep[] = [{
-        id: 'init',
-        label: 'Analyzing requirements',
-        status: 'in-progress',
-      }];
-
-      // Update session if provided
-      if (sessionId) {
-        await updateSessionProgress(supabase, sessionId, 'generating', steps);
-      }
-
-      let fullText = '';
-      const seenFiles = new Set<string>();
-      let streamedBuildPlan = '';
-      let totalTokens = 0;
-
-      // Chunk handler for all providers
-      const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
-        fullText += chunkText;
-
-        // Track token usage
-        if (usageMetadata?.candidatesTokenCount) {
-          totalTokens = usageMetadata.candidatesTokenCount;
-        }
-
-        // Extract build_plan as soon as it's complete in the stream
-        if (!streamedBuildPlan) {
-          const buildPlanMatch = fullText.match(/<build_plan>([\s\S]*?)<\/build_plan>/);
-          if (buildPlanMatch) {
-            streamedBuildPlan = buildPlanMatch[1].trim();
-            if (sessionId) {
-              await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
-            }
-          }
-        }
-
-        // Mark init as completed after first chunk
-        if (steps[0].status === 'in-progress' && fullText.length > 50) {
-          steps[0].status = 'completed';
+      // Extract build_plan as soon as it's complete in the stream
+      if (!streamedBuildPlan) {
+        const buildPlanMatch = fullText.match(/<build_plan>([\s\S]*?)<\/build_plan>/);
+        if (buildPlanMatch) {
+          streamedBuildPlan = buildPlanMatch[1].trim();
           if (sessionId) {
             await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
           }
         }
+      }
 
-        // Find file names in the stream
-        const fileMatches = [...fullText.matchAll(/<file name="(.*?)">/g)];
+      // Mark init as completed after first chunk
+      if (steps[0].status === 'in-progress' && fullText.length > 50) {
+        steps[0].status = 'completed';
+        if (sessionId) {
+          await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
+        }
+      }
 
-        for (const match of fileMatches) {
-          const fileName = match[1];
-          if (!seenFiles.has(fileName)) {
-            seenFiles.add(fileName);
+      // Find file names in the stream
+      const fileMatches = [...fullText.matchAll(/<file name="(.*?)">/g)];
 
-            const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
+      for (const match of fileMatches) {
+        const fileName = match[1];
+        if (!seenFiles.has(fileName)) {
+          seenFiles.add(fileName);
 
-            steps.push({
-              id: fileName,
-              label: `${action} ${fileName}`,
-              status: 'in-progress',
-              fileType: getFileType(fileName),
-            });
+          const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
+
+          steps.push({
+            id: fileName,
+            label: `${action} ${fileName}`,
+            status: 'in-progress',
+            fileType: getFileType(fileName)
+          });
+
+          if (sessionId) {
+            await updateSessionProgress(supabase, sessionId, 'generating', steps);
+          }
+        }
+      }
+
+      // Check for file completions
+      for (const fileName of seenFiles) {
+        const fileBlockRegex = new RegExp(`<file name="${fileName}">[\\s\\S]*?<\\/file>`);
+        if (fileBlockRegex.test(fullText)) {
+          const step = steps.find(s => s.id === fileName);
+          if (step && step.status !== 'completed') {
+            step.status = 'completed';
+
+            // Count lines in completed file
+            const fileMatch = fullText.match(new RegExp(`<file name="${fileName}">([\\s\\S]*?)<\\/file>`));
+            if (fileMatch) {
+              step.lineCount = (fileMatch[1].match(/\n/g) || []).length + 1;
+            }
 
             if (sessionId) {
               await updateSessionProgress(supabase, sessionId, 'generating', steps);
             }
           }
         }
-
-        // Check for file completions
-        for (const fileName of seenFiles) {
-          const fileBlockRegex = new RegExp(`<file name="${fileName}">[\\s\\S]*?<\\/file>`);
-          if (fileBlockRegex.test(fullText)) {
-            const step = steps.find((entry) => entry.id === fileName);
-            if (step && step.status !== 'completed') {
-              step.status = 'completed';
-
-              // Count lines in completed file
-              const fileMatch = fullText.match(new RegExp(`<file name="${fileName}">([\\s\\S]*?)<\\/file>`));
-              if (fileMatch) {
-                step.lineCount = (fileMatch[1].match(/\n/g) || []).length + 1;
-              }
-
-              if (sessionId) {
-                await updateSessionProgress(supabase, sessionId, 'generating', steps);
-              }
-            }
-          }
-        }
-      };
-
-      // Call the appropriate AI provider
-      switch (provider) {
-        case 'gemini':
-          {
-            const inlineParts = await toGeminiInlineDataParts(attachments);
-            const contents = inlineParts.length
-              ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
-              : finalPrompt;
-            await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk);
-          }
-          break;
-        case 'anthropic':
-          await generateWithClaude(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-          break;
-        case 'openai':
-          await generateWithOpenAI(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-          break;
       }
-
-      // Parse the final response
-      const project = parseXmlResponse(fullText);
-
-      // Add preview step
-      if (project.previewCode) {
-        steps.push({
-          id: 'preview',
-          label: 'Generating live preview',
-          status: 'completed',
-        });
-      }
-
-      // Mark session as completed
-      if (sessionId) {
-        await updateSessionProgress(supabase, sessionId, 'completed', steps, undefined, project.buildPlan || undefined);
-      }
-
-      return {
-        project,
-        totalTokens,
-        steps,
-      };
     };
 
-    if (cacheKey && !shouldBypassCache && inflightGenerationRequests.has(cacheKey)) {
-      if (sessionId) {
-        await updateSessionProgress(
-          supabase,
-          sessionId,
-          'generating',
-          [{ id: 'dedupe', label: 'Reusing in-flight generation request', status: 'in-progress' }]
-        );
-      }
-      const shared = await inflightGenerationRequests.get(cacheKey)!;
-      if (sessionId) {
-        await updateSessionProgress(supabase, sessionId, 'completed', shared.steps, undefined, shared.project.buildPlan || undefined);
-      }
-      return new Response(
-        JSON.stringify({
-          ...shared.project,
-          tokenCount: shared.totalTokens,
-          cacheHit: false,
-          deduped: true,
-        }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // Call the appropriate AI provider
+    switch (provider) {
+      case 'gemini':
+        {
+          const inlineParts = await toGeminiInlineDataParts(attachments);
+          const contents = inlineParts.length
+            ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
+            : finalPrompt;
+          await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk);
+        }
+        break;
+      case 'anthropic':
+        await generateWithClaude(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
+        break;
+      case 'openai':
+        await generateWithOpenAI(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
+        break;
     }
 
-    const generationPromise = executeGeneration();
-    if (cacheKey && !shouldBypassCache) {
-      inflightGenerationRequests.set(
-        cacheKey,
-        generationPromise.finally(() => {
-          inflightGenerationRequests.delete(cacheKey);
-        })
-      );
-    }
+    // Parse the final response
+    const project = parseXmlResponse(fullText);
 
-    const result = await generationPromise;
-
-    if (cacheKey) {
-      await writeGenerationCache(supabase, cacheKey, userId!, provider, modelId, {
-        files: result.project.files,
-        previewCode: result.project.previewCode,
-        buildPlan: result.project.buildPlan || '',
-        buildSummary: result.project.buildSummary || '',
-        tokenCount: result.totalTokens,
+    // Add preview step
+    if (project.previewCode) {
+      steps.push({
+        id: 'preview',
+        label: 'Generating live preview',
+        status: 'completed'
       });
     }
 
+    // Mark session as completed
+    if (sessionId) {
+      await updateSessionProgress(supabase, sessionId, 'completed', steps);
+    }
+
     return new Response(
-      JSON.stringify({
-        ...result.project,
-        tokenCount: result.totalTokens,
-        cacheHit: false,
-        deduped: false,
-      }),
+      JSON.stringify({ ...project, tokenCount: totalTokens }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
 
   } catch (error: unknown) {
     console.error("Error:", error);
-    if (isQuotaExceededError(error)) {
-      const quotaStatus = error.quotaStatus;
-      return new Response(
-        JSON.stringify({
-          error: quotaExceededMessage(quotaStatus),
-          code: "GENERATION_QUOTA_EXCEEDED",
-          reason: quotaStatus.reason,
-          quota: {
-            planTier: quotaStatus.planTier,
-            monthlyLimit: quotaStatus.monthlyLimit,
-            monthlyUsed: quotaStatus.monthlyUsed,
-            monthlyRemaining: quotaStatus.monthlyRemaining,
-            dailyLimit: quotaStatus.dailyLimit,
-            dailyUsed: quotaStatus.dailyUsed,
-            dailyRemaining: quotaStatus.dailyRemaining,
-          },
-        }),
-        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
     const errorMessage = error instanceof Error ? error.message : "Unknown error";
 
     // Check for common API errors
@@ -1289,8 +728,8 @@ serve(async (req) => {
   }
 });
 
-function parseXmlResponse(text: string): ParsedGenerationProject {
-  const project: ParsedGenerationProject = {
+function parseXmlResponse(text: string) {
+  const project = {
     files: [] as Array<{ name: string; content: string; type: string }>,
     previewCode: '',
     buildPlan: '',
@@ -1340,63 +779,4 @@ function parseXmlResponse(text: string): ParsedGenerationProject {
   }
 
   return project;
-}
-
-function parseSeoSuggestionsResponse(text: string) {
-  const fallback = {
-    title: '',
-    keywords: '',
-    description: '',
-  };
-
-  const normalize = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-  const normalizeKeywords = (value: unknown) => {
-    if (Array.isArray(value)) {
-      const arr = value
-        .map((item) => (typeof item === 'string' ? item.trim() : ''))
-        .filter(Boolean);
-      return Array.from(new Set(arr)).join(', ');
-    }
-    if (typeof value === 'string') {
-      const arr = value
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
-      return Array.from(new Set(arr)).join(', ');
-    }
-    return '';
-  };
-
-  const parseCandidate = (candidate: unknown) => {
-    if (!candidate || typeof candidate !== 'object') return null;
-    const row = candidate as Record<string, unknown>;
-    const title = normalize(row.title);
-    const keywords = normalizeKeywords(row.keywords);
-    const description = normalize(row.description);
-    if (!title && !keywords && !description) return null;
-    return {
-      title,
-      keywords,
-      description,
-    };
-  };
-
-  try {
-    const direct = parseCandidate(JSON.parse(text));
-    if (direct) return direct;
-  } catch {
-    // fallback parse below
-  }
-
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    try {
-      const parsed = parseCandidate(JSON.parse(jsonMatch[0]));
-      if (parsed) return parsed;
-    } catch {
-      // keep fallback
-    }
-  }
-
-  return fallback;
 }
