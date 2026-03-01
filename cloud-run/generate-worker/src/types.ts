@@ -40,5 +40,5 @@ export type GenerateAppResponse = {
   cacheHit?: boolean;
   deduped?: boolean;
   error?: string;
+  status?: number;
 };
-

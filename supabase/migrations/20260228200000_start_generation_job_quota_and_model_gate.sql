@@ -27,7 +27,7 @@ declare
   existing_job public.generation_jobs;
   job_row public.generation_jobs;
   normalized_provider text := lower(coalesce(p_provider, ''));
-  normalized_model_id text := coalesce(p_model_id, '');
+  normalized_model_id text := btrim(coalesce(p_model_id, ''));
   normalized_payload jsonb := coalesce(p_request_payload, '{}'::jsonb);
   now_ts timestamptz := now();
   quota jsonb;
@@ -39,7 +39,7 @@ begin
   end if;
 
   -- Serialize checks per user to keep enforcement consistent under concurrency.
-  perform pg_advisory_xact_lock(hashtext(p_user_id::text));
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
 
   select
     lower(coalesce(p.subscription_tier, 'free')),
@@ -122,7 +122,7 @@ begin
   from public.generation_jobs
   where user_id = p_user_id
     and status in ('pending', 'running')
-    and provider = normalized_provider
+    and lower(provider) = normalized_provider
     and model_id = normalized_model_id
     and request_payload = normalized_payload
     and created_at >= now_ts - interval '30 seconds'
@@ -228,4 +228,3 @@ begin
   );
 end;
 $$;
-

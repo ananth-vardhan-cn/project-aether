@@ -1,8 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment, GenerateAppRequest, GenerateAppResponse } from "./types.js";
 import { parseXmlResponse } from "./parse-response.js";
 import { sanitizePrompt } from "./sanitize.js";
+import { isIP } from "node:net";
 
 type GenerationStep = {
   id: string;
@@ -21,9 +22,10 @@ function getFileType(filename: string): GenerationStep["fileType"] {
   return "other";
 }
 
+type SupabaseAdminClient = SupabaseClient<any>;
+
 async function updateSessionProgress(args: {
-  supabaseUrl: string;
-  serviceRoleKey: string;
+  supabase: SupabaseAdminClient;
   sessionId: string;
   userId: string;
   status: string;
@@ -31,18 +33,20 @@ async function updateSessionProgress(args: {
   buildPlan?: string;
   errorMessage?: string;
 }) {
-  const { supabaseUrl, serviceRoleKey, sessionId, userId, status, steps, buildPlan, errorMessage } = args;
-  if (!supabaseUrl || !serviceRoleKey) return;
-  const supabase = createClient(supabaseUrl, serviceRoleKey);
+  const { supabase, sessionId, userId, status, steps, buildPlan, errorMessage } = args;
   try {
-    const updateData: Record<string, unknown> = {
+    const updateData: any = {
       status,
       steps,
       error_message: errorMessage,
       updated_at: new Date().toISOString(),
     };
     if (buildPlan) updateData.build_plan = buildPlan;
-    await supabase.from("generation_sessions").update(updateData).eq("id", sessionId).eq("user_id", userId);
+    await (supabase as any)
+      .from("generation_sessions")
+      .update(updateData)
+      .eq("id", sessionId)
+      .eq("user_id", userId);
   } catch {
     // best-effort
   }
@@ -50,8 +54,111 @@ async function updateSessionProgress(args: {
 
 type GeminiInlineDataPart = { inlineData: { mimeType: string; data: string } };
 
+class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function isLocalHostname(hostname: string) {
+  const normalized = String(hostname || "").trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized === "localhost"
+    || normalized === "127.0.0.1"
+    || normalized === "0.0.0.0"
+    || normalized.endsWith(".localhost")
+  );
+}
+
+function isPrivateIpv4(ip: string) {
+  const parts = ip.split(".").map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 10) return true;
+  if (a === 127) return true;
+  if (a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+function isPrivateIpv6(ip: string) {
+  const normalized = ip.toLowerCase();
+  if (normalized === "::1") return true;
+  if (normalized.startsWith("fe80:")) return true; // link-local
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // unique local
+  return false;
+}
+
+function isPrivateIpLiteral(hostname: string) {
+  const ipType = isIP(hostname);
+  if (!ipType) return false;
+  if (ipType === 4) return isPrivateIpv4(hostname);
+  return isPrivateIpv6(hostname);
+}
+
+function normalizeHostname(value: string) {
+  return String(value || "").trim().toLowerCase().replace(/\.+$/, "");
+}
+
+function parseAllowedHosts() {
+  const out = new Set<string>();
+  const raw = String(process.env.AETHER_ATTACHMENT_HOST_ALLOWLIST || "").trim();
+  if (raw) {
+    for (const entry of raw.split(",")) {
+      const host = normalizeHostname(entry);
+      if (host) out.add(host);
+    }
+  }
+  const supabaseUrl = String(process.env.SUPABASE_URL || "").trim();
+  try {
+    const host = normalizeHostname(new URL(supabaseUrl).hostname);
+    if (host) out.add(host);
+  } catch {
+    // ignore
+  }
+  return out;
+}
+
+function coerceAttachmentUrl(raw: string, allowedHosts: Set<string>) {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new HttpError(400, "Invalid attachment URL.");
+  }
+
+  const protocol = url.protocol.toLowerCase();
+  const hostname = normalizeHostname(url.hostname);
+  if (!hostname) throw new HttpError(400, "Invalid attachment URL.");
+
+  if (protocol !== "https:" && !(protocol === "http:" && isLocalHostname(hostname))) {
+    throw new HttpError(400, "Attachment URL must use https.");
+  }
+
+  if (isPrivateIpLiteral(hostname)) {
+    throw new HttpError(400, "Attachment URL host is not allowed.");
+  }
+
+  if (!allowedHosts.size) {
+    throw new HttpError(500, "Worker misconfigured: missing attachment host allowlist.");
+  }
+
+  if (!allowedHosts.has(hostname)) {
+    throw new HttpError(400, "Attachment URL host is not allowed.");
+  }
+
+  return url;
+}
+
 async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<GeminiInlineDataPart[]> {
   const maxBytes = 10 * 1024 * 1024;
+  const allowedHosts = parseAllowedHosts();
   const imageAttachments = (attachments || [])
     .filter((a) => a && typeof a.url === "string" && (a.kind === "image" || (a.mimeType || "").startsWith("image/")))
     .slice(0, 2);
@@ -59,14 +166,20 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
   const parts: GeminiInlineDataPart[] = [];
   for (const att of imageAttachments) {
     const declaredSize = Number(att.size || 0);
-    if (declaredSize && declaredSize > maxBytes) throw new Error(`Attachment "${att.name}" is too large. Max 10MB.`);
+    if (declaredSize && declaredSize > maxBytes) {
+      throw new HttpError(413, `Attachment "${att.name}" is too large. Max 10MB.`);
+    }
 
-    const res = await fetch(att.url, { redirect: "follow" });
-    if (!res.ok) throw new Error(`Failed to fetch attachment "${att.name}" (${res.status}).`);
+    const safeUrl = coerceAttachmentUrl(att.url, allowedHosts);
+    const res = await fetch(safeUrl, { redirect: "manual" });
+    if (res.status >= 300 && res.status < 400) {
+      throw new HttpError(400, `Attachment "${att.name}" URL redirected.`);
+    }
+    if (!res.ok) throw new HttpError(400, `Failed to fetch attachment "${att.name}" (${res.status}).`);
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > maxBytes) throw new Error(`Attachment "${att.name}" is too large. Max 10MB.`);
+    if (buf.length > maxBytes) throw new HttpError(413, `Attachment "${att.name}" is too large. Max 10MB.`);
     const contentType = (res.headers.get("content-type") || att.mimeType || "").split(";")[0].trim();
-    if (!contentType.startsWith("image/")) throw new Error(`Attachment "${att.name}" is not an image.`);
+    if (!contentType.startsWith("image/")) throw new HttpError(400, `Attachment "${att.name}" is not an image.`);
     parts.push({ inlineData: { mimeType: contentType, data: buf.toString("base64") } });
   }
   return parts;
@@ -125,12 +238,12 @@ export async function runGeneration(args: {
 
   const provider = request.provider || "gemini";
   if (provider !== "gemini") {
-    return { error: "Only Google Gemini is supported." };
+    return { error: "Only Google Gemini is supported.", status: 400 };
   }
 
   const modelId = String(request.modelId || "gemini-3-flash-preview").trim();
   const promptCheck = sanitizePrompt(request.prompt);
-  if (!promptCheck.ok) return { error: promptCheck.error };
+  if (!promptCheck.ok) return { error: promptCheck.error, status: 400 };
 
   // Build prompt with file context (parity with Edge Function)
   const currentFiles = Array.isArray(request.currentFiles) ? request.currentFiles : [];
@@ -155,6 +268,12 @@ INSTRUCTIONS:
   const supabaseUrl = String(process.env.SUPABASE_URL || "").trim();
   const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   const sessionId = String(request.sessionId || "").trim();
+  const supabaseAdmin: SupabaseAdminClient | null =
+    sessionId && supabaseUrl && serviceRoleKey
+      ? (createClient(supabaseUrl, serviceRoleKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        }) as unknown as SupabaseAdminClient)
+      : null;
 
   let steps: GenerationStep[] = [{
     id: "init",
@@ -162,10 +281,9 @@ INSTRUCTIONS:
     status: "in-progress",
   }];
   let streamedBuildPlan = "";
-  if (sessionId && supabaseUrl && serviceRoleKey) {
+  if (supabaseAdmin) {
     await updateSessionProgress({
-      supabaseUrl,
-      serviceRoleKey,
+      supabase: supabaseAdmin,
       sessionId,
       userId,
       status: "generating",
@@ -173,14 +291,23 @@ INSTRUCTIONS:
     });
   }
 
-  const inlineParts = await toGeminiInlineDataParts(request.attachments || []);
+  let inlineParts: GeminiInlineDataPart[] = [];
+  try {
+    inlineParts = await toGeminiInlineDataParts(request.attachments || []);
+  } catch (err: unknown) {
+    if (err instanceof HttpError) {
+      return { error: err.message, status: err.status };
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    return { error: message || "Invalid attachments.", status: 400 };
+  }
   const contents = inlineParts.length
     ? [{ role: "user", parts: [{ text: finalPrompt }, ...inlineParts] }]
     : [{ role: "user", parts: [{ text: finalPrompt }] }];
 
   const project = String(process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || "").trim();
   const location = String(process.env.VERTEX_LOCATION || process.env.GOOGLE_CLOUD_LOCATION || "us-central1").trim();
-  if (!project) return { error: "Worker misconfigured: missing GCP project id." };
+  if (!project) return { error: "Worker misconfigured: missing GCP project id.", status: 500 };
 
   const vertexModel = resolveVertexModel(modelId);
   const maxOutputTokens = resolveMaxOutputTokens(modelId);
@@ -203,13 +330,12 @@ INSTRUCTIONS:
   let lastSessionWriteAt = 0;
 
   const maybeWriteSession = async (force = false) => {
-    if (!sessionId || !supabaseUrl || !serviceRoleKey) return;
+    if (!supabaseAdmin) return;
     const now = Date.now();
     if (!force && now - lastSessionWriteAt < 1500) return; // throttle
     lastSessionWriteAt = now;
     await updateSessionProgress({
-      supabaseUrl,
-      serviceRoleKey,
+      supabase: supabaseAdmin,
       sessionId,
       userId,
       status: "generating",
@@ -308,10 +434,9 @@ INSTRUCTIONS:
   if (parsed.previewCode) {
     steps = steps.concat([{ id: "preview", label: "Generating live preview", status: "completed" }]);
   }
-  if (sessionId && supabaseUrl && serviceRoleKey) {
+  if (supabaseAdmin) {
     await updateSessionProgress({
-      supabaseUrl,
-      serviceRoleKey,
+      supabase: supabaseAdmin,
       sessionId,
       userId,
       status: "completed",
@@ -321,7 +446,7 @@ INSTRUCTIONS:
   }
 
   if (!parsed.files.length && !parsed.previewCode.trim()) {
-    return { error: "No files were generated." };
+    return { error: "No files were generated.", status: 502 };
   }
 
   return {
