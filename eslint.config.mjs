@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".marketplace/**",
+    // Cloud Run services live in their own subprojects.
+    "cloud-run/**",
     "reports/**",
     "out/**",
     "build/**",
