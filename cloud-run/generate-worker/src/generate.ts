@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment, GenerateAppRequest, GenerateAppResponse } from "./types.js";
 import { parseXmlResponse } from "./parse-response.js";
 import { sanitizePrompt } from "./sanitize.js";
+import { promises as dns } from "node:dns";
 import { isIP } from "node:net";
 
 type GenerationStep = {
@@ -125,7 +126,7 @@ function parseAllowedHosts() {
   return out;
 }
 
-function coerceAttachmentUrl(raw: string, allowedHosts: Set<string>) {
+async function coerceAttachmentUrl(raw: string, allowedHosts: Set<string>) {
   let url: URL;
   try {
     url = new URL(raw);
@@ -153,6 +154,22 @@ function coerceAttachmentUrl(raw: string, allowedHosts: Set<string>) {
     throw new HttpError(400, "Attachment URL host is not allowed.");
   }
 
+  // Basic SSRF hardening: block hostnames that resolve to private/link-local IPs.
+  // (DNS rebinding is still possible; the allowlist should remain the primary control.)
+  if (!isLocalHostname(hostname)) {
+    try {
+      const records = await dns.lookup(hostname, { all: true, verbatim: true });
+      for (const record of records) {
+        if (record?.address && isPrivateIpLiteral(record.address)) {
+          throw new HttpError(400, "Attachment URL host is not allowed.");
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(400, "Unable to resolve attachment URL host.");
+    }
+  }
+
   return url;
 }
 
@@ -170,7 +187,7 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
       throw new HttpError(413, `Attachment "${att.name}" is too large. Max 10MB.`);
     }
 
-    const safeUrl = coerceAttachmentUrl(att.url, allowedHosts);
+    const safeUrl = await coerceAttachmentUrl(att.url, allowedHosts);
     const res = await fetch(safeUrl, { redirect: "manual" });
     if (res.status >= 300 && res.status < 400) {
       throw new HttpError(400, `Attachment "${att.name}" URL redirected.`);
