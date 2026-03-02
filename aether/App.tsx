@@ -5,9 +5,9 @@ import dynamic from 'next/dynamic';
 import { ChatInterface } from './components/ChatInterface';
 import { PerfOverlay } from './components/PerfOverlay';
 import { AI_MODELS, type AIModel, type ChatAttachment, ViewState } from './types';
-import { useApiKeys } from './hooks/useApiKeys';
 import { useAuth } from './hooks/useAuth';
 import { useProjectStore } from './hooks/useProjectStore';
+import { useProviderAccess } from './hooks/useProviderAccess';
 import type { PendingPrompt } from './BuildingWorkspace';
 import { timeToNextPaint } from './lib/perf';
 
@@ -38,7 +38,11 @@ export default function App() {
     unpinProject,
   } = useProjectStore({ userId: user?.id, userEmail: user?.email, isAuthenticated });
 
-  const { configured: configuredProviders } = useApiKeys();
+  const { configuredProviders, byokManagementEnabled } = useProviderAccess();
+  const handleOpenApiKeys = useCallback(() => {
+    if (!byokManagementEnabled) return;
+    setShowApiKeysModal(true);
+  }, [byokManagementEnabled]);
 
   const [viewState, setViewState] = useState<ViewState>(ViewState.LANDING);
   const previousViewStateRef = useRef<ViewState>(ViewState.LANDING);
@@ -147,7 +151,7 @@ export default function App() {
         />
       ) : null}
 
-      {showApiKeysModal ? (
+      {byokManagementEnabled && showApiKeysModal ? (
         <ApiKeysModal
           isOpen={showApiKeysModal}
           onClose={() => setShowApiKeysModal(false)}
@@ -173,7 +177,7 @@ export default function App() {
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             configuredProviders={configuredProviders}
-            onApiKeysClick={() => setShowApiKeysModal(true)}
+            onApiKeysClick={byokManagementEnabled ? handleOpenApiKeys : undefined}
           />
         </div>
 
@@ -200,7 +204,7 @@ export default function App() {
             setSelectedModel={setSelectedModel}
             configuredProviders={configuredProviders}
             onAuthClick={() => setShowAuthModal(true)}
-            onApiKeysClick={() => setShowApiKeysModal(true)}
+            onApiKeysClick={byokManagementEnabled ? handleOpenApiKeys : undefined}
             pendingPrompt={pendingPrompt}
             consumePendingPrompt={() => setPendingPrompt(null)}
           />

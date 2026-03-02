@@ -8,6 +8,7 @@ import {
   isBillingProviderConfigured,
   isBillingInterval,
   isPaidPlan,
+  normalizePlanTier,
   razorpayRequest,
   resolveAppUrl,
   stripeRequest,
@@ -57,6 +58,10 @@ export async function POST(request: Request) {
     if (!isPaidPlan(requestedPlan)) {
       return NextResponse.json({ error: "Invalid plan." }, { status: 400 });
     }
+    const canonicalPlan = normalizePlanTier(requestedPlan);
+    if (canonicalPlan !== "pro" && canonicalPlan !== "plus" && canonicalPlan !== "ultra") {
+      return NextResponse.json({ error: "Invalid plan." }, { status: 400 });
+    }
     if (!isBillingInterval(requestedInterval)) {
       return NextResponse.json({ error: "Invalid billing interval." }, { status: 400 });
     }
@@ -74,10 +79,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Billing provider ${provider} is not configured.` }, { status: 500 });
     }
 
-    const providerPlanId = getProviderPlanId(provider, requestedPlan, requestedInterval);
+    const providerPlanId = getProviderPlanId(provider, canonicalPlan, requestedInterval);
     if (!providerPlanId) {
       return NextResponse.json(
-        { error: `Plan is not configured for ${requestedPlan} (${requestedInterval}) on ${provider}.` },
+        { error: `Plan is not configured for ${canonicalPlan} (${requestedInterval}) on ${provider}.` },
         { status: 500 }
       );
     }
@@ -144,12 +149,12 @@ export async function POST(request: Request) {
           allow_promotion_codes: true,
           client_reference_id: user.id,
           "metadata[supabase_user_id]": user.id,
-          "metadata[plan_tier]": requestedPlan,
+          "metadata[plan_tier]": canonicalPlan,
           "metadata[billing_interval]": requestedInterval,
           "subscription_data[metadata][supabase_user_id]": user.id,
-          "subscription_data[metadata][plan_tier]": requestedPlan,
+          "subscription_data[metadata][plan_tier]": canonicalPlan,
         },
-        idempotencyKey: `checkout:${user.id}:${requestedPlan}:${requestedInterval}`,
+        idempotencyKey: `checkout:${user.id}:${canonicalPlan}:${requestedInterval}`,
       });
 
       const checkoutUrl = asString(session.url);
@@ -173,7 +178,7 @@ export async function POST(request: Request) {
         customer_notify: 1,
         notes: {
           supabase_user_id: user.id,
-          plan_tier: requestedPlan,
+          plan_tier: canonicalPlan,
           billing_interval: requestedInterval,
           app: "aether",
         },

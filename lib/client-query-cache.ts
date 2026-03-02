@@ -91,10 +91,6 @@ export async function loadWithClientQueryCache<T>({
   return promise;
 }
 
-export function invalidateClientQueryCache(key: string) {
-  memoryCache.delete(key);
-}
-
 export function invalidateClientQueryCacheByPrefix(prefix: string) {
   for (const key of memoryCache.keys()) {
     if (key.startsWith(prefix)) {

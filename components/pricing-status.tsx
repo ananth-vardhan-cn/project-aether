@@ -24,7 +24,7 @@ function isPaidEntitlements(value: Entitlements | null) {
   if (value.isPro) return true;
   const tier = String(value.subscriptionTier || "").toLowerCase();
   const status = String(value.subscriptionStatus || "").toLowerCase();
-  return status === "active" && ["pro", "max", "ultra", "elite"].includes(tier);
+  return status === "active" && ["pro", "plus", "max", "ultra", "elite"].includes(tier);
 }
 
 export function PricingStatus({
@@ -178,9 +178,15 @@ export function PricingStatus({
 
   const tier = String(status?.subscriptionTier || "").trim().toLowerCase() || "free";
   const statusLabel = String(status?.subscriptionStatus || "").trim().toLowerCase() || "inactive";
-  const displayTier = tier === "elite" ? "ultra" : tier;
+  const displayTier = tier === "elite"
+    ? "ultra"
+    : tier === "max"
+      ? "plus"
+      : tier === "free"
+        ? "hobby"
+        : tier;
   const isActive = statusLabel === "active" || statusLabel === "trialing";
-  const headline = isActive ? `Current plan: ${displayTier}` : "Current plan: free";
+  const headline = isActive ? `Current plan: ${displayTier}` : "Current plan: hobby";
 
   return (
     <div className="mt-2 space-y-2">

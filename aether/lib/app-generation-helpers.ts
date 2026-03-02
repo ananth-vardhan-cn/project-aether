@@ -20,7 +20,6 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
 
   if (
     lowered.includes('generation_quota_exceeded') ||
-    lowered.includes('daily_limit_reached') ||
     lowered.includes('monthly_limit_reached')
   ) {
     return {

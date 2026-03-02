@@ -236,26 +236,6 @@ export async function getComponentSummaryBySlugSupabase(slug: string): Promise<C
   return toSummary(data);
 }
 
-export async function getComponentThumbnailUrlSupabase(slug: string): Promise<string | null> {
-  const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
-    .from("components_library")
-    .select("slug,thumbnail_path")
-    .eq("slug", slug)
-    .maybeSingle();
-  if (error) throw error;
-  const row = (data as Record<string, unknown> | null) || null;
-  if (!row) return null;
-  const componentSlug = normalizeComponentStorageSlug(asString(row["slug"]) || slug);
-  const thumbnailPath = coerceComponentThumbnailObjectPath(componentSlug, row["thumbnail_path"]);
-  if (!thumbnailPath) return null;
-  const { data: url, error: signedError } = await admin.storage
-    .from(COMPONENTS_BUCKET)
-    .createSignedUrl(thumbnailPath, 60);
-  if (signedError) throw signedError;
-  return url.signedUrl;
-}
-
 export async function listMoreComponentsByCreatorSupabase(args: {
   creatorId: string;
   excludeSlug: string;

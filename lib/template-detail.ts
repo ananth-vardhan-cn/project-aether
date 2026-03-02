@@ -135,7 +135,7 @@ function isPromptLikeSentence(value: string) {
   return false;
 }
 
-export function parseTemplateTagsFromKeywords(keywords: string) {
+function parseTemplateTagsFromKeywords(keywords: string) {
   const raw = keywords
     .split(/[,|]/g)
     .map((entry) => normalizeText(entry))

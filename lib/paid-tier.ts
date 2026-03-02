@@ -3,7 +3,10 @@ function asString(value: unknown) {
 }
 
 function normalize(value: unknown) {
-  return asString(value).toLowerCase();
+  const tier = asString(value).toLowerCase();
+  if (tier === "max") return "plus";
+  if (tier === "hobby") return "free";
+  return tier;
 }
 
 export function resolvePaidTier(tier: unknown, status?: unknown) {

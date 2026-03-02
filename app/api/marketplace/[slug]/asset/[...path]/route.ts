@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import path from "path";
 
+import {
+  contentTypeFromPath,
+  getFromMemoryBlobCache,
+  setInMemoryBlobCache,
+  type MemoryBlobCacheEntry,
+} from "@/app/api/_shared/blob-cache";
 import { getMarketplaceTemplateGate } from "@/lib/access-gating";
 import { getMarketplaceStoragePaths } from "@/lib/marketplace-supabase";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -8,68 +13,26 @@ import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-type MemoryCacheEntry = {
-  body: Blob;
-  contentType: string;
-  expiresAt: number;
-};
-
 const MEMORY_CACHE_TTL_MS = 2 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 200;
-const memoryCache = new Map<string, MemoryCacheEntry>();
+const memoryCache = new Map<string, MemoryBlobCacheEntry>();
 
-function getFromMemoryCache(key: string) {
-  const hit = memoryCache.get(key);
-  if (!hit) return null;
-  if (Date.now() > hit.expiresAt) {
-    memoryCache.delete(key);
-    return null;
-  }
-  return hit;
-}
-
-function setMemoryCache(key: string, entry: Omit<MemoryCacheEntry, "expiresAt">) {
-  if (memoryCache.size >= MEMORY_CACHE_MAX_ENTRIES) {
-    const firstKey = memoryCache.keys().next().value as string | undefined;
-    if (firstKey) memoryCache.delete(firstKey);
-  }
-  memoryCache.set(key, { ...entry, expiresAt: Date.now() + MEMORY_CACHE_TTL_MS });
-}
-
-function contentTypeForPath(filePath: string) {
-  const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case ".css":
-      return "text/css; charset=utf-8";
-    case ".js":
-      return "text/javascript; charset=utf-8";
-    case ".mjs":
-      return "text/javascript; charset=utf-8";
-    case ".json":
-      return "application/json; charset=utf-8";
-    case ".html":
-      return "text/html; charset=utf-8";
-    case ".svg":
-      return "image/svg+xml";
-    case ".png":
-      return "image/png";
-    case ".jpg":
-    case ".jpeg":
-      return "image/jpeg";
-    case ".webp":
-      return "image/webp";
-    case ".gif":
-      return "image/gif";
-    case ".woff":
-      return "font/woff";
-    case ".woff2":
-      return "font/woff2";
-    case ".ttf":
-      return "font/ttf";
-    default:
-      return "application/octet-stream";
-  }
-}
+const ASSET_CONTENT_TYPES = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+} as const;
 
 export async function GET(
   _request: Request,
@@ -92,7 +55,7 @@ export async function GET(
     const admin = getSupabaseAdminClient();
     const storagePath = `${getMarketplaceStoragePaths(slug).filesPrefix}/${relPath}`;
     const cacheKey = `${slug}:${relPath}`;
-    const cached = getFromMemoryCache(cacheKey);
+    const cached = getFromMemoryBlobCache(memoryCache, cacheKey);
     if (cached) {
       return new NextResponse(cached.body, {
         headers: {
@@ -106,9 +69,15 @@ export async function GET(
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
 
-    const contentType = contentTypeForPath(relPath);
+    const contentType = contentTypeFromPath(relPath, ASSET_CONTENT_TYPES);
     const body = new Blob([await data.arrayBuffer()], { type: contentType });
-    setMemoryCache(cacheKey, { body, contentType });
+    setInMemoryBlobCache(
+      memoryCache,
+      cacheKey,
+      { body, contentType },
+      MEMORY_CACHE_TTL_MS,
+      MEMORY_CACHE_MAX_ENTRIES
+    );
     const res = new NextResponse(body, {
       headers: {
         "Content-Type": contentType,

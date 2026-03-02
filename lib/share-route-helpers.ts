@@ -1,6 +1,6 @@
 import { normalizePageSlug } from "@/lib/page-path";
 
-export function normalizeRequestedPath(input: string) {
+function normalizeRequestedPath(input: string) {
   const value = String(input || "")
     .trim()
     .toLowerCase()

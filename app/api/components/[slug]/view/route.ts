@@ -1,6 +1,4 @@
-import { NextResponse } from "next/server";
-
-import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { handleViewAnalyticsPost } from "@/app/api/_shared/view-analytics";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -11,11 +9,5 @@ type RouteProps = {
 
 export async function POST(_request: Request, { params }: RouteProps) {
   const { slug } = await params;
-  try {
-    const admin = getSupabaseAdminClient();
-    await admin.rpc("increment_component_views", { p_slug: slug });
-  } catch {
-    // ignore (analytics should never break the app)
-  }
-  return new NextResponse(null, { status: 204 });
+  return handleViewAnalyticsPost(slug, "increment_component_views");
 }

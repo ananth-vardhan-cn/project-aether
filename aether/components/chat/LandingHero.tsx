@@ -119,7 +119,6 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
         isLoading,
         projects = [],
         onSelectProject,
-        onDeleteProject,
         onPinProject,
         currentFiles = [],
         selectedModel = AI_MODELS[0],
@@ -434,18 +433,6 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                             </button>
                                                         )}
 
-                                                        {onDeleteProject && (
-                                                            <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    onDeleteProject(project.id);
-                                                                }}
-                                                                className="p-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg micro opacity-0 group-hover:opacity-100"
-                                                                title="Delete Project"
-                                                            >
-                                                                <Icons.Trash size={16} />
-                                                            </button>
-                                                        )}
                                                     </div>
                                                 </div>
 

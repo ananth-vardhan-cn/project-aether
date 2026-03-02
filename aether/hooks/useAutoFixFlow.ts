@@ -59,7 +59,6 @@ export function useAutoFixFlow({
       return;
     }
 
-    console.log('Triggering Auto-Fix for error:', error);
     setAutoFixCount((prev) => prev + 1);
     setIsLoading(true);
     setIsAutoFixing(true);
@@ -159,7 +158,6 @@ export function useAutoFixFlow({
       const loweredMessage = String(errorLike.message || '').toLowerCase();
       if (
         loweredMessage.includes('generation_quota_exceeded') ||
-        loweredMessage.includes('daily_limit_reached') ||
         loweredMessage.includes('monthly_limit_reached')
       ) {
         errorMessage = 'Auto-fix paused: plan generation limit reached.';

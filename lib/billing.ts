@@ -2,7 +2,8 @@ import "server-only";
 
 import crypto from "node:crypto";
 
-export type PaidPlanTier = "pro" | "max" | "ultra";
+export type PaidPlanTier = "pro" | "plus" | "ultra";
+export type PaidPlanTierInput = PaidPlanTier | "max";
 export type BillingInterval = "monthly" | "annual";
 export type BillingProvider = "razorpay" | "stripe";
 export type StripeSubscriptionState = "active" | "inactive";
@@ -23,38 +24,47 @@ type RazorpayApiErrorBody = {
   };
 };
 
-const STRIPE_PLAN_ENV_KEYS: Record<PaidPlanTier, Record<BillingInterval, string>> = {
+const STRIPE_PLAN_ENV_KEYS: Record<PaidPlanTier, Record<BillingInterval, string[]>> = {
   pro: {
-    monthly: "STRIPE_PRICE_PRO_MONTHLY",
-    annual: "STRIPE_PRICE_PRO_ANNUAL",
+    monthly: ["STRIPE_PRICE_PRO_MONTHLY"],
+    annual: ["STRIPE_PRICE_PRO_ANNUAL"],
   },
-  max: {
-    monthly: "STRIPE_PRICE_MAX_MONTHLY",
-    annual: "STRIPE_PRICE_MAX_ANNUAL",
+  plus: {
+    monthly: ["STRIPE_PRICE_PLUS_MONTHLY", "STRIPE_PRICE_MAX_MONTHLY"],
+    annual: ["STRIPE_PRICE_PLUS_ANNUAL", "STRIPE_PRICE_MAX_ANNUAL"],
   },
   ultra: {
-    monthly: "STRIPE_PRICE_ULTRA_MONTHLY",
-    annual: "STRIPE_PRICE_ULTRA_ANNUAL",
+    monthly: ["STRIPE_PRICE_ULTRA_MONTHLY"],
+    annual: ["STRIPE_PRICE_ULTRA_ANNUAL"],
   },
 };
 
-const RAZORPAY_PLAN_ENV_KEYS: Record<PaidPlanTier, Record<BillingInterval, string>> = {
+const RAZORPAY_PLAN_ENV_KEYS: Record<PaidPlanTier, Record<BillingInterval, string[]>> = {
   pro: {
-    monthly: "RAZORPAY_PLAN_PRO_MONTHLY",
-    annual: "RAZORPAY_PLAN_PRO_ANNUAL",
+    monthly: ["RAZORPAY_PLAN_PRO_MONTHLY"],
+    annual: ["RAZORPAY_PLAN_PRO_ANNUAL"],
   },
-  max: {
-    monthly: "RAZORPAY_PLAN_MAX_MONTHLY",
-    annual: "RAZORPAY_PLAN_MAX_ANNUAL",
+  plus: {
+    monthly: ["RAZORPAY_PLAN_PLUS_MONTHLY", "RAZORPAY_PLAN_MAX_MONTHLY"],
+    annual: ["RAZORPAY_PLAN_PLUS_ANNUAL", "RAZORPAY_PLAN_MAX_ANNUAL"],
   },
   ultra: {
-    monthly: "RAZORPAY_PLAN_ULTRA_MONTHLY",
-    annual: "RAZORPAY_PLAN_ULTRA_ANNUAL",
+    monthly: ["RAZORPAY_PLAN_ULTRA_MONTHLY"],
+    annual: ["RAZORPAY_PLAN_ULTRA_ANNUAL"],
   },
 };
 
 function asString(value: unknown) {
   return typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
+}
+
+async function readResponseJson(response: Response) {
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
 }
 
 function hasEnv(name: string) {
@@ -67,7 +77,7 @@ function parseBillingProvider(value: unknown): BillingProvider | null {
   return null;
 }
 
-export function getRequiredEnv(name: string) {
+function getRequiredEnv(name: string) {
   const value = asString(process.env[name]);
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
@@ -90,7 +100,7 @@ export function getBillingProvider() {
   );
 }
 
-export function getStripeSecretKey() {
+function getStripeSecretKey() {
   return getRequiredEnv("STRIPE_SECRET_KEY");
 }
 
@@ -102,7 +112,7 @@ export function getRazorpayKeyId() {
   return getRequiredEnv("RAZORPAY_KEY_ID");
 }
 
-export function getRazorpayKeySecret() {
+function getRazorpayKeySecret() {
   return getRequiredEnv("RAZORPAY_KEY_SECRET");
 }
 
@@ -110,19 +120,28 @@ export function getRazorpayWebhookSecret() {
   return getRequiredEnv("RAZORPAY_WEBHOOK_SECRET");
 }
 
-export function getProviderPlanId(provider: BillingProvider, plan: PaidPlanTier, interval: BillingInterval) {
-  const envKey = provider === "razorpay"
-    ? RAZORPAY_PLAN_ENV_KEYS[plan][interval]
-    : STRIPE_PLAN_ENV_KEYS[plan][interval];
-  return asString(process.env[envKey]);
+function normalizePaidPlanTier(value: unknown): PaidPlanTier | null {
+  const tier = asString(value).toLowerCase();
+  if (tier === "max") return "plus";
+  if (tier === "pro" || tier === "plus" || tier === "ultra") return tier;
+  return null;
 }
 
-export function getStripePriceId(plan: PaidPlanTier, interval: BillingInterval) {
-  return getProviderPlanId("stripe", plan, interval);
+function getPlanEnvKeys(provider: BillingProvider, plan: PaidPlanTierInput, interval: BillingInterval) {
+  const normalizedPlan = normalizePaidPlanTier(plan);
+  if (!normalizedPlan) return [];
+  return provider === "razorpay"
+    ? RAZORPAY_PLAN_ENV_KEYS[normalizedPlan][interval]
+    : STRIPE_PLAN_ENV_KEYS[normalizedPlan][interval];
 }
 
-export function getRazorpayPlanId(plan: PaidPlanTier, interval: BillingInterval) {
-  return getProviderPlanId("razorpay", plan, interval);
+export function getProviderPlanId(provider: BillingProvider, plan: PaidPlanTierInput, interval: BillingInterval) {
+  const envKeys = getPlanEnvKeys(provider, plan, interval);
+  for (const envKey of envKeys) {
+    const configured = asString(process.env[envKey]);
+    if (configured) return configured;
+  }
+  return "";
 }
 
 export function findPlanByProviderPlanId(provider: BillingProvider, planId: string): PaidPlanTier | null {
@@ -131,20 +150,20 @@ export function findPlanByProviderPlanId(provider: BillingProvider, planId: stri
   const envMap = provider === "razorpay" ? RAZORPAY_PLAN_ENV_KEYS : STRIPE_PLAN_ENV_KEYS;
   for (const plan of Object.keys(envMap) as PaidPlanTier[]) {
     for (const interval of Object.keys(envMap[plan]) as BillingInterval[]) {
-      const envKey = envMap[plan][interval];
-      if (asString(process.env[envKey]) === normalized) return plan;
+      const envKeys = envMap[plan][interval];
+      for (const envKey of envKeys) {
+        if (asString(process.env[envKey]) === normalized) return plan;
+      }
     }
   }
   return null;
 }
 
-export function findPlanByPriceId(priceId: string): PaidPlanTier | null {
-  return findPlanByProviderPlanId("stripe", priceId);
-}
-
 export function normalizePlanTier(value: unknown) {
   const tier = asString(value).toLowerCase();
-  if (tier === "pro" || tier === "max" || tier === "ultra" || tier === "elite") return tier;
+  if (tier === "hobby") return "free";
+  if (tier === "max") return "plus";
+  if (tier === "pro" || tier === "plus" || tier === "ultra" || tier === "elite") return tier;
   return "free";
 }
 
@@ -160,8 +179,8 @@ export function normalizeRazorpaySubscriptionState(rawStatus: unknown): Razorpay
   return "inactive";
 }
 
-export function isPaidPlan(value: string): value is PaidPlanTier {
-  return value === "pro" || value === "max" || value === "ultra";
+export function isPaidPlan(value: string): value is PaidPlanTierInput {
+  return value === "pro" || value === "plus" || value === "ultra" || value === "max";
 }
 
 export function isBillingInterval(value: string): value is BillingInterval {
@@ -202,13 +221,7 @@ export async function stripeRequest<T>(path: string, init?: {
     cache: "no-store",
   });
 
-  const text = await response.text();
-  let payload: unknown = null;
-  try {
-    payload = text ? JSON.parse(text) : null;
-  } catch {
-    payload = null;
-  }
+  const payload = await readResponseJson(response);
 
   if (!response.ok) {
     const errBody = (payload || {}) as StripeApiErrorBody;
@@ -244,13 +257,7 @@ export async function razorpayRequest<T>(path: string, init?: {
     cache: "no-store",
   });
 
-  const text = await response.text();
-  let payload: unknown = null;
-  try {
-    payload = text ? JSON.parse(text) : null;
-  } catch {
-    payload = null;
-  }
+  const payload = await readResponseJson(response);
 
   if (!response.ok) {
     const errBody = (payload || {}) as RazorpayApiErrorBody;

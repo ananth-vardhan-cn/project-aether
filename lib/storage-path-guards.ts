@@ -21,7 +21,7 @@ export function normalizeComponentStorageSlug(value: string) {
   return asString(value).trim().toLowerCase();
 }
 
-export function getExpectedComponentCodePath(slug: string) {
+function getExpectedComponentCodePath(slug: string) {
   return `${COMPONENTS_PREFIX}/${slug}/code.html`;
 }
 

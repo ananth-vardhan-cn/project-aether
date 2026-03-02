@@ -28,9 +28,6 @@ type ProfileEntitlements = {
   monthlyLimit: number;
   monthlyUsed: number;
   monthlyRemaining: number;
-  dailyLimit: number | null;
-  dailyUsed: number;
-  dailyRemaining: number | null;
 };
 
 function asNumber(value: unknown, fallback = 0) {
@@ -40,7 +37,9 @@ function asNumber(value: unknown, fallback = 0) {
 
 function formatPlanTierLabel(value: string) {
   const tier = String(value || "free").trim().toLowerCase();
-  if (!tier) return "FREE";
+  if (!tier || tier === "free" || tier === "hobby") return "HOBBY";
+  if (tier === "max" || tier === "plus") return "PLUS";
+  if (tier === "elite") return "ULTRA";
   return tier.toUpperCase();
 }
 
@@ -106,12 +105,9 @@ export function SiteHeader() {
     subscriptionStatus: "inactive",
     isPro: false,
     planTier: "free",
-    monthlyLimit: 1,
+    monthlyLimit: 2,
     monthlyUsed: 0,
-    monthlyRemaining: 1,
-    dailyLimit: 1,
-    dailyUsed: 0,
-    dailyRemaining: 1,
+    monthlyRemaining: 2,
   };
   const monthlyUsagePercent =
     effectiveEntitlements.monthlyLimit > 0
@@ -123,24 +119,12 @@ export function SiteHeader() {
           )
         )
       : 0;
-  const dailyUsagePercent =
-    effectiveEntitlements.dailyLimit && effectiveEntitlements.dailyLimit > 0
-      ? Math.max(
-          0,
-          Math.min(
-            100,
-            Math.round((effectiveEntitlements.dailyUsed / effectiveEntitlements.dailyLimit) * 100)
-          )
-        )
-      : 0;
   const nextMonthlyResetLabel = getNextMonthlyResetLabel();
-  const showDailyPromptCounter =
-    effectiveEntitlements.planTier === "free" && effectiveEntitlements.dailyLimit != null;
   const planBadgeLabel =
     isLoadingEntitlements && !entitlements
       ? null
       : formatPlanTierLabel(effectiveEntitlements.planTier);
-  const showPlanBadge = Boolean(user) && Boolean(planBadgeLabel) && planBadgeLabel !== "FREE";
+  const showPlanBadge = Boolean(user) && Boolean(planBadgeLabel) && planBadgeLabel !== "HOBBY";
   
   // Start as true if on studio page (assume landing until told otherwise)
   const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
@@ -390,27 +374,15 @@ export function SiteHeader() {
         }
         const row = responsePayload.entitlements;
         const normalizedPlanTier = String(row.planTier || "free").toLowerCase();
-        const forceFreeDaily = normalizedPlanTier === "free";
         if (!isActive) return;
-        const dailyLimitRaw = row.dailyLimit;
-        const dailyRemainingRaw = row.dailyRemaining;
         setEntitlements({
           subscriptionTier: String(row.subscriptionTier || "free").toLowerCase(),
           subscriptionStatus: String(row.subscriptionStatus || "inactive").toLowerCase(),
           isPro: Boolean(row.isPro),
           planTier: normalizedPlanTier,
-          monthlyLimit: Math.max(0, asNumber(row.monthlyLimit, 1)),
+          monthlyLimit: Math.max(0, asNumber(row.monthlyLimit, 2)),
           monthlyUsed: Math.max(0, asNumber(row.monthlyUsed, 0)),
           monthlyRemaining: Math.max(0, asNumber(row.monthlyRemaining, 0)),
-          dailyLimit:
-            forceFreeDaily && dailyLimitRaw != null
-              ? Math.max(0, asNumber(dailyLimitRaw, 0))
-              : null,
-          dailyUsed: forceFreeDaily ? Math.max(0, asNumber(row.dailyUsed, 0)) : 0,
-          dailyRemaining:
-            forceFreeDaily && dailyRemainingRaw != null
-              ? Math.max(0, asNumber(dailyRemainingRaw, 0))
-              : null,
         });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "";
@@ -517,7 +489,7 @@ export function SiteHeader() {
                   Subscription Tier
                 </Label>
                 <div className="flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 text-sm">
-                  <span className="text-foreground">Free</span>
+                  <span className="text-foreground">Hobby</span>
                   <Link href="/pricing" className="text-xs font-semibold text-blue-400 transition hover:text-blue-300">
                     Upgrade
                   </Link>
@@ -741,30 +713,6 @@ export function SiteHeader() {
                             : formatPlanTierLabel(effectiveEntitlements.planTier)}
                         </span>
                       </div>
-
-                      {showDailyPromptCounter ? (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Daily prompts</span>
-                            <span className="font-semibold text-foreground">
-                              {effectiveEntitlements.dailyLimit == null
-                                ? "No limit"
-                                : `${effectiveEntitlements.dailyUsed}/${effectiveEntitlements.dailyLimit}`}
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-white/10">
-                            <div
-                              className="h-1.5 rounded-full bg-white/40 transition-[width]"
-                              style={{
-                                width:
-                                  effectiveEntitlements.dailyLimit == null
-                                    ? "100%"
-                                    : `${dailyUsagePercent}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ) : null}
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">

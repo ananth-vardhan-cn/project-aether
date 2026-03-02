@@ -1,25 +1,107 @@
-// Supabase Edge Function: Multi-Provider AI Code Generation (BYOK)
+// Supabase Edge Function: Gemini code generation (Hosted + BYOK fallback)
 // Deploy with: npx supabase functions deploy generate-app
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { GoogleGenAI } from "npm:@google/genai@^1.0.0";
-import Anthropic from "npm:@anthropic-ai/sdk@^0.39.0";
-import OpenAI from "npm:openai@^4.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
 
-// Allowed origins for CORS - add production domains when ready
-const ALLOWED_ORIGINS = [
+const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:3000",
   "http://127.0.0.1:5173",
 ];
 
-function getCorsHeaders(origin: string | null): Record<string, string> {
-  const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+function normalizeOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    const protocol = parsed.protocol.toLowerCase();
+    const hostname = parsed.hostname.toLowerCase();
+    const port = parsed.port ? `:${parsed.port}` : "";
+    return `${protocol}//${hostname}${port}`;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHostname(hostname: string) {
+  const normalized = String(hostname || "").trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized === "localhost"
+    || normalized === "127.0.0.1"
+    || normalized === "0.0.0.0"
+    || normalized.endsWith(".localhost")
+  );
+}
+
+function hasConfiguredOrigins(): boolean {
+  const raw = String(
+    Deno.env.get("AETHER_ALLOWED_ORIGINS")
+    || Deno.env.get("CORS_ALLOWED_ORIGINS")
+    || "",
+  ).trim();
+  return Boolean(raw);
+}
+
+function getAllowedOrigins(): string[] {
+  const configured = String(
+    Deno.env.get("AETHER_ALLOWED_ORIGINS")
+    || Deno.env.get("CORS_ALLOWED_ORIGINS")
+    || "",
+  )
+    .split(",")
+    .map((entry) => normalizeOrigin(entry.trim()))
+    .filter((value): value is string => Boolean(value));
+
+  const merged = [...DEFAULT_ALLOWED_ORIGINS, ...configured]
+    .map((entry) => normalizeOrigin(entry) || "")
+    .filter(Boolean);
+
+  return Array.from(new Set(merged));
+}
+
+const ALLOWED_ORIGINS = getAllowedOrigins();
+const HAS_CONFIGURED_ORIGINS = hasConfiguredOrigins();
+
+function isLocalDevOrigin(normalizedOrigin: string | null) {
+  if (!normalizedOrigin) return false;
+  try {
+    const parsed = new URL(normalizedOrigin);
+    return parsed.protocol.toLowerCase() === "http:" && isLocalHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function buildAllowedHeaders(requestedHeadersRaw: string | null): string {
+  const baseline = ["authorization", "x-client-info", "apikey", "content-type"];
+  const requested = String(requestedHeadersRaw || "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set([...baseline, ...requested])).join(", ");
+}
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin");
+  const normalizedOrigin = normalizeOrigin(origin);
+  const fallbackOrigin = DEFAULT_ALLOWED_ORIGINS[0];
+  const allowedOrigin = (() => {
+    if (!normalizedOrigin) return "*";
+    if (!HAS_CONFIGURED_ORIGINS) return normalizedOrigin;
+    if (ALLOWED_ORIGINS.includes(normalizedOrigin) || isLocalDevOrigin(normalizedOrigin)) {
+      return normalizedOrigin;
+    }
+    return fallbackOrigin;
+  })();
+  const requestedHeaders = req.headers.get("Access-Control-Request-Headers");
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Headers": buildAllowedHeaders(requestedHeaders),
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Credentials": allowedOrigin === "*" ? "false" : "true",
+    "Vary": "Origin",
   };
 }
 
@@ -123,7 +205,9 @@ For 3D: Use @react-three/fiber and @react-three/drei.
 7. Use consistent color scheme and typography throughout
 `;
 
-type AIProvider = 'gemini' | 'anthropic' | 'openai';
+type AIProvider = 'gemini';
+
+type CredentialMode = "auto" | "hosted" | "byok";
 
 interface RequestBody {
   prompt: string;
@@ -133,6 +217,12 @@ interface RequestBody {
   modelId: string;
   dryRun?: boolean;
   attachments?: ChatAttachment[];
+  credentialMode?: CredentialMode;
+  /**
+   * Internal-only hint set by generate-app-job to avoid double quota consumption.
+   * Ignored unless the caller also provides a valid internal job token header.
+   */
+  quotaConsumed?: boolean;
 }
 
 type ChatAttachment = {
@@ -154,6 +244,48 @@ interface GenerationStep {
   status: 'pending' | 'in-progress' | 'completed';
   fileType?: 'tsx' | 'ts' | 'css' | 'json' | 'html' | 'other';
   lineCount?: number;
+}
+
+function parseBooleanEnv(value: string | undefined): boolean | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return null;
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return null;
+}
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function normalizePlanTier(raw: unknown): string {
+  const tier = String(raw || '').trim().toLowerCase();
+  return tier || 'free';
+}
+
+function isAllowedGeminiModelForPlan(planTier: string, modelId: string): boolean {
+  const normalizedTier = normalizePlanTier(planTier);
+  const normalizedModel = String(modelId || '').trim();
+  if (!normalizedModel) return false;
+
+  // Free users: Flash-only.
+  if (normalizedTier === 'free') {
+    return normalizedModel === 'gemini-3-flash-preview';
+  }
+
+  // Paid tiers: Flash + 3.1 Pro.
+  return normalizedModel === 'gemini-3-flash-preview' || normalizedModel === 'gemini-3.1-pro-preview';
+}
+
+function getHostedGeminiApiKey(): string | null {
+  return (
+    Deno.env.get('AETHER_GEMINI_API_KEY') ||
+    Deno.env.get('AETHER_HOSTED_GEMINI_API_KEY') ||
+    Deno.env.get('GEMINI_API_KEY') ||
+    Deno.env.get('GOOGLE_API_KEY') ||
+    null
+  );
 }
 
 /**
@@ -259,7 +391,8 @@ async function generateWithGemini(
   modelId: string,
   contents: unknown,
   systemInstruction: string,
-  onChunk: (text: string, usageMetadata?: { candidatesTokenCount?: number }) => void
+  onChunk: (text: string, usageMetadata?: { candidatesTokenCount?: number }) => boolean | Promise<boolean>,
+  opts?: { maxOutputTokens?: number }
 ): Promise<void> {
   const ai = new GoogleGenAI({ apiKey });
 
@@ -269,12 +402,13 @@ async function generateWithGemini(
     config: {
       systemInstruction,
       temperature: 0.6,
-      maxOutputTokens: 65536,
+      maxOutputTokens: opts?.maxOutputTokens ?? 65536,
     },
   });
 
   for await (const chunk of responseStream) {
-    onChunk(chunk.text || '', chunk.usageMetadata);
+    const shouldContinue = await onChunk(chunk.text || '', chunk.usageMetadata);
+    if (shouldContinue === false) break;
   }
 }
 
@@ -332,67 +466,8 @@ async function toGeminiInlineDataParts(attachments: ChatAttachment[]): Promise<G
   return parts;
 }
 
-/**
- * Generate content with Claude
- */
-async function generateWithClaude(
-  apiKey: string,
-  modelId: string,
-  prompt: string,
-  systemInstruction: string,
-  onChunk: (text: string, usageMetadata?: { candidatesTokenCount?: number }) => void
-): Promise<void> {
-  const anthropic = new Anthropic({ apiKey });
-
-  const stream = await anthropic.messages.stream({
-    model: modelId,
-    max_tokens: 16384,
-    system: systemInstruction,
-    messages: [{ role: 'user', content: prompt }],
-  });
-
-  let totalTokens = 0;
-  for await (const event of stream) {
-    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-      onChunk(event.delta.text, { candidatesTokenCount: totalTokens });
-    }
-    if (event.type === 'message_delta' && event.usage) {
-      totalTokens = event.usage.output_tokens;
-    }
-  }
-}
-
-/**
- * Generate content with OpenAI
- */
-async function generateWithOpenAI(
-  apiKey: string,
-  modelId: string,
-  prompt: string,
-  systemInstruction: string,
-  onChunk: (text: string, usageMetadata?: { candidatesTokenCount?: number }) => void
-): Promise<void> {
-  const openai = new OpenAI({ apiKey });
-
-  const stream = await openai.chat.completions.create({
-    model: modelId,
-    messages: [
-      { role: 'system', content: systemInstruction },
-      { role: 'user', content: prompt },
-    ],
-    max_tokens: 16384,
-    stream: true,
-  });
-
-  for await (const chunk of stream) {
-    const text = chunk.choices[0]?.delta?.content || '';
-    onChunk(text);
-  }
-}
-
 serve(async (req) => {
-  const origin = req.headers.get("Origin");
-  const corsHeaders = getCorsHeaders(origin);
+  const corsHeaders = getCorsHeaders(req);
 
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -407,22 +482,39 @@ serve(async (req) => {
 
     const authHeader = req.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (!token) {
-      return new Response(
-        JSON.stringify({ error: "Unauthorized", code: "AUTH_REQUIRED" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+
+    // Internal job calls should not depend on an end-user JWT (tokens can expire mid-job).
+    // Instead, generate-app-job authenticates via X-Aether-Job-Token and provides X-Aether-User-Id.
+    const internalToken = String(Deno.env.get("AETHER_INTERNAL_JOB_TOKEN") || "");
+    const callerToken = String(req.headers.get("X-Aether-Job-Token") || "");
+    const isInternalJob = Boolean(internalToken) && callerToken === internalToken;
+
+    let userId = "";
+    if (isInternalJob) {
+      const provided = String(req.headers.get("X-Aether-User-Id") || "").trim();
+      if (provided && isUuid(provided)) {
+        userId = provided;
+      }
     }
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: authError?.message || "Invalid user session", code: "AUTH_REQUIRED" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    if (!userId) {
+      if (!token) {
+        return new Response(
+          JSON.stringify({ error: "Unauthorized", code: "AUTH_REQUIRED" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
 
-    const userId = user.id;
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !user) {
+        return new Response(
+          JSON.stringify({ error: authError?.message || "Invalid user session", code: "AUTH_REQUIRED" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      userId = user.id;
+    }
 
     // Parse request body
     const {
@@ -433,6 +525,8 @@ serve(async (req) => {
       modelId = 'gemini-3-flash-preview',
       dryRun = false,
       attachments = [],
+      credentialMode = "auto",
+      quotaConsumed = false,
     } = await req.json() as RequestBody;
 
     if (!prompt) {
@@ -443,42 +537,109 @@ serve(async (req) => {
     }
 
     // Validate provider
-    if (!['gemini', 'anthropic', 'openai'].includes(provider)) {
+    if (provider !== 'gemini') {
       return new Response(
-        JSON.stringify({ error: "Invalid AI provider" }),
+        JSON.stringify({ error: "Only Google Gemini is supported.", code: "PROVIDER_NOT_ALLOWED" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // ========== API KEY RESOLUTION ==========
-    // 1) Prefer user's BYOK stored in DB/Vault.
-    // 2) Optionally fallback to function secrets for app-managed keys.
-    const envKey = (() => {
-      if (provider === 'gemini') return Deno.env.get('GEMINI_API_KEY') || Deno.env.get('GOOGLE_API_KEY') || null;
-      if (provider === 'anthropic') return Deno.env.get('ANTHROPIC_API_KEY') || null;
-      if (provider === 'openai') return Deno.env.get('OPENAI_API_KEY') || null;
-      return null;
+    const hostedEnabled = parseBooleanEnv(Deno.env.get("AETHER_HOSTED_GEMINI_ENABLED")) ?? false;
+
+    // ========== API KEY RESOLUTION (Hosted vs BYOK) ==========
+    // - auto: use BYOK if present, else hosted (if enabled)
+    // - hosted: force hosted (if enabled)
+    // - byok: force BYOK
+    const envKey = hostedEnabled ? getHostedGeminiApiKey() : null;
+    const userKey = await getUserApiKey(supabase, userId, provider);
+
+    const resolved = (() => {
+      const mode = String(credentialMode || "auto").trim().toLowerCase() as CredentialMode;
+      if (mode === "byok") return { apiKey: userKey, source: "byok" as const };
+      if (mode === "hosted") return { apiKey: envKey, source: "hosted" as const };
+
+      // auto:
+      // Hosted should be the primary path (paid product UX). BYOK is the fallback.
+      if (hostedEnabled && envKey) return { apiKey: envKey, source: "hosted" as const };
+      return { apiKey: userKey, source: "byok" as const };
     })();
 
-    const userKey = await getUserApiKey(supabase, userId, provider);
-    const apiKey = userKey || envKey;
-    const credentialSource = userKey ? "byok" : "app";
+    const apiKey = resolved.apiKey;
+    const credentialSource = resolved.source;
 
     if (!apiKey) {
-      const providerNames: Record<AIProvider, string> = {
-        gemini: 'Google Gemini',
-        anthropic: 'Anthropic Claude',
-        openai: 'OpenAI'
-      };
       return new Response(
         JSON.stringify({
-          error: userId
-            ? `No ${providerNames[provider]} API key configured. Please add your API key in Settings → API Keys.`
-            : `No ${providerNames[provider]} API key configured. Set a function secret (e.g. GEMINI_API_KEY) or sign in with a saved key.`,
-          code: 'API_KEY_MISSING'
+          error: hostedEnabled
+            ? "No hosted Gemini key configured on the server, and no BYOK key found. Please add your API key in Settings -> API Keys."
+            : "No Gemini API key configured. Please add your API key in Settings -> API Keys.",
+          code: "API_KEY_MISSING"
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    // ========== QUOTA + MODEL GATING ==========
+    // Clients must never be able to skip quota by passing `quotaConsumed` themselves.
+    // Only generate-app-job can skip by providing an internal token header.
+    const canSkipQuota = isInternalJob;
+    const quotaAlreadyConsumed = canSkipQuota && Boolean(quotaConsumed);
+
+    const { data: quotaStatus, error: quotaStatusError } = await supabase.rpc(
+      "get_generation_quota_status",
+      { p_user_id: userId },
+    ) as { data: unknown; error: { message?: string } | null };
+
+    if (quotaStatusError || !quotaStatus || typeof quotaStatus !== "object") {
+      return new Response(
+        JSON.stringify({ error: quotaStatusError?.message || "Failed to resolve quota status." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const quotaObj = quotaStatus as Record<string, unknown>;
+    const planTier = normalizePlanTier(quotaObj.plan_tier ?? quotaObj.planTier);
+
+    if (!isAllowedGeminiModelForPlan(planTier, modelId)) {
+      return new Response(
+        JSON.stringify({
+          error: `Model \"${modelId}\" is not allowed for your plan.`,
+          code: "MODEL_NOT_ALLOWED",
+          planTier,
+        }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!quotaAlreadyConsumed) {
+      const { data: consumeResult, error: consumeError } = await supabase.rpc(
+        "consume_generation_credit",
+        { p_user_id: userId },
+      ) as { data: unknown; error: { message?: string } | null };
+
+      if (consumeError || !consumeResult || typeof consumeResult !== "object") {
+        return new Response(
+          JSON.stringify({ error: consumeError?.message || "Failed to consume generation credit." }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const consumeObj = consumeResult as Record<string, unknown>;
+      if (!Boolean(consumeObj.allowed)) {
+        const reason = String(consumeObj.reason || "monthly_limit_reached");
+        return new Response(
+          JSON.stringify({
+            error: "Generation quota exceeded for this billing period.",
+            code: "GENERATION_QUOTA_EXCEEDED",
+            reason,
+            planTier: consumeObj.plan_tier ?? planTier,
+            monthlyLimit: consumeObj.monthly_limit ?? null,
+            monthlyUsed: consumeObj.monthly_used ?? null,
+            monthlyRemaining: consumeObj.monthly_remaining ?? null,
+          }),
+          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     // Dry-run mode: validate auth + key retrieval + model selection without calling external providers.
@@ -491,6 +652,9 @@ serve(async (req) => {
           modelId,
           credentialSource,
           hasApiKey: true,
+          hostedEnabled,
+          planTier,
+          quotaAlreadyConsumed,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
@@ -572,21 +736,76 @@ serve(async (req) => {
     }
 
     // Initialize progress tracking
-    const steps: GenerationStep[] = [{
+    let steps: GenerationStep[] = [{
       id: 'init',
       label: 'Analyzing requirements',
       status: 'in-progress'
     }];
 
-    // Update session if provided
+    let fullText = '';
+    let streamedBuildPlan = '';
+
+    // If the client already created a generation session, don't clobber its progress on retries.
+    // generate-app-job may retry the same request/sessionId; keep the best-known steps/build plan.
     if (sessionId) {
-      await updateSessionProgress(supabase, sessionId, 'generating', steps);
+      try {
+        const { data: existingSession } = await supabase
+          .from('generation_sessions')
+          .select('id,user_id,steps,build_plan')
+          .eq('id', sessionId)
+          .maybeSingle() as {
+            data: null | { id: string; user_id: string; steps?: unknown; build_plan?: unknown };
+          };
+
+        if (existingSession && existingSession.user_id === userId) {
+          const existingSteps = Array.isArray(existingSession.steps) ? existingSession.steps : null;
+          if (existingSteps && existingSteps.length > 0) {
+            steps = existingSteps
+              .filter((step) => step && typeof step === 'object')
+              .map((step) => {
+                const obj = step as Record<string, unknown>;
+                return {
+                  id: String(obj.id || ''),
+                  label: String(obj.label || ''),
+                  status: String(obj.status || 'pending') as GenerationStep['status'],
+                  fileType: obj.fileType ? String(obj.fileType) as GenerationStep['fileType'] : undefined,
+                  lineCount: typeof obj.lineCount === 'number' ? obj.lineCount : undefined,
+                } satisfies GenerationStep;
+              })
+              .filter((step) => step.id.trim().length > 0);
+          }
+
+          const existingBuildPlan = String(existingSession.build_plan || '').trim();
+          if (existingBuildPlan) streamedBuildPlan = existingBuildPlan;
+        }
+      } catch {
+        // Best-effort; fall back to fresh steps.
+      }
+
+      // Ensure init step exists for UI consistency.
+      if (!steps.some((s) => s.id === 'init')) {
+        steps = [{
+          id: 'init',
+          label: 'Analyzing requirements',
+          status: 'in-progress',
+        }, ...steps];
+      }
+
+      // Only seed the session once (avoid overwriting progress on retries).
+      await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan || undefined);
     }
 
-    let fullText = '';
-    const seenFiles = new Set<string>();
-    let streamedBuildPlan = '';
+    const seenFiles = new Set<string>(
+      steps
+        .map((s) => String(s.id || '').trim())
+        .filter((id) => id && id !== 'init' && id !== 'preview')
+    );
     let totalTokens = 0;
+    let sawProjectClose = false;
+    let lastTokenScanIndex = 0;
+    let buildPlanStartPos: number | null = null;
+    let openFileName: string | null = null;
+    const fileLineCounts = new Map<string, number>();
 
     // Chunk handler for all providers
     const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
@@ -597,88 +816,114 @@ serve(async (req) => {
         totalTokens = usageMetadata.candidatesTokenCount;
       }
 
-      // Extract build_plan as soon as it's complete in the stream
-      if (!streamedBuildPlan) {
-        const buildPlanMatch = fullText.match(/<build_plan>([\s\S]*?)<\/build_plan>/);
-        if (buildPlanMatch) {
-          streamedBuildPlan = buildPlanMatch[1].trim();
-          if (sessionId) {
-            await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
-          }
-        }
-      }
+      let dirty = false;
 
       // Mark init as completed after first chunk
       if (steps[0].status === 'in-progress' && fullText.length > 50) {
         steps[0].status = 'completed';
-        if (sessionId) {
-          await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
+        dirty = true;
+      }
+
+      // Track newlines (best-effort) for the currently open file.
+      if (openFileName) {
+        const addedLines = (chunkText.match(/\n/g) || []).length;
+        if (addedLines) {
+          fileLineCounts.set(openFileName, (fileLineCounts.get(openFileName) || 0) + addedLines);
         }
       }
 
-      // Find file names in the stream
-      const fileMatches = [...fullText.matchAll(/<file name="(.*?)">/g)];
+      // Incremental token scan to avoid O(n^2) regex over large outputs (Pro can be huge).
+      const scanStart = Math.max(0, Math.min(lastTokenScanIndex, fullText.length));
+      const scanText = fullText.slice(scanStart);
+      const tokenRegex = /<build_plan>|<\/build_plan>|<file name="([^"]+)">|<\/file>|<\/project>/g;
+      let match: RegExpExecArray | null;
+      while ((match = tokenRegex.exec(scanText)) !== null) {
+        const absoluteIndex = scanStart + (match.index || 0);
+        const token = match[0];
 
-      for (const match of fileMatches) {
-        const fileName = match[1];
-        if (!seenFiles.has(fileName)) {
-          seenFiles.add(fileName);
+        if (token === '<build_plan>') {
+          if (!streamedBuildPlan && buildPlanStartPos == null) {
+            buildPlanStartPos = absoluteIndex + token.length;
+          }
+          continue;
+        }
 
-          const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
+        if (token === '</build_plan>') {
+          if (!streamedBuildPlan && buildPlanStartPos != null) {
+            streamedBuildPlan = fullText.slice(buildPlanStartPos, absoluteIndex).trim();
+            buildPlanStartPos = null;
+            dirty = true;
+          }
+          continue;
+        }
 
-          steps.push({
-            id: fileName,
-            label: `${action} ${fileName}`,
-            status: 'in-progress',
-            fileType: getFileType(fileName)
-          });
+        if (token === '</project>') {
+          sawProjectClose = true;
+          dirty = true;
+          break;
+        }
 
-          if (sessionId) {
-            await updateSessionProgress(supabase, sessionId, 'generating', steps);
+        if (token === '</file>') {
+          if (openFileName) {
+            const step = steps.find((s) => s.id === openFileName);
+            if (step && step.status !== 'completed') {
+              step.status = 'completed';
+              const lines = (fileLineCounts.get(openFileName) || 0) + 1;
+              step.lineCount = lines;
+              dirty = true;
+            }
+            openFileName = null;
+          }
+          continue;
+        }
+
+        const fileName = String(match[1] || '').trim();
+        if (fileName) {
+          openFileName = fileName;
+          if (!seenFiles.has(fileName)) {
+            seenFiles.add(fileName);
+            const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
+            steps.push({
+              id: fileName,
+              label: `${action} ${fileName}`,
+              status: 'in-progress',
+              fileType: getFileType(fileName),
+            });
+            dirty = true;
           }
         }
       }
 
-      // Check for file completions
-      for (const fileName of seenFiles) {
-        const fileBlockRegex = new RegExp(`<file name="${fileName}">[\\s\\S]*?<\\/file>`);
-        if (fileBlockRegex.test(fullText)) {
-          const step = steps.find(s => s.id === fileName);
-          if (step && step.status !== 'completed') {
-            step.status = 'completed';
+      // Move scan index forward but keep a small overlap to catch split tokens across chunks.
+      lastTokenScanIndex = Math.max(0, fullText.length - 512);
 
-            // Count lines in completed file
-            const fileMatch = fullText.match(new RegExp(`<file name="${fileName}">([\\s\\S]*?)<\\/file>`));
-            if (fileMatch) {
-              step.lineCount = (fileMatch[1].match(/\n/g) || []).length + 1;
-            }
-
-            if (sessionId) {
-              await updateSessionProgress(supabase, sessionId, 'generating', steps);
-            }
-          }
-        }
+      if (dirty && sessionId) {
+        await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
       }
+
+      if (sawProjectClose) return false;
+
+      return true;
     };
 
-    // Call the appropriate AI provider
-    switch (provider) {
-      case 'gemini':
-        {
-          const inlineParts = await toGeminiInlineDataParts(attachments);
-          const contents = inlineParts.length
-            ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
-            : finalPrompt;
-          await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk);
-        }
-        break;
-      case 'anthropic':
-        await generateWithClaude(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-        break;
-      case 'openai':
-        await generateWithOpenAI(apiKey, modelId, finalPrompt, SYSTEM_INSTRUCTION, handleChunk);
-        break;
-    }
+    // Gemini-only generation
+    const inlineParts = await toGeminiInlineDataParts(attachments);
+    const contents = inlineParts.length
+      ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
+      : finalPrompt;
+
+    const maxOutputTokens = (() => {
+      const isPro = String(modelId || '').includes('3.1-pro');
+      const envName = isPro ? 'AETHER_GEMINI_MAX_OUTPUT_TOKENS_PRO' : 'AETHER_GEMINI_MAX_OUTPUT_TOKENS_FLASH';
+      const raw = Number(Deno.env.get(envName) || '');
+      if (Number.isFinite(raw) && raw > 0) {
+        return Math.min(Math.max(Math.round(raw), 2048), 65536);
+      }
+      // Pro is slower; keep it generous but not "infinite".
+      return isPro ? 24576 : 65536;
+    })();
+
+    await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk, { maxOutputTokens });
 
     // Parse the final response
     const project = parseXmlResponse(fullText);
@@ -709,7 +954,7 @@ serve(async (req) => {
     // Check for common API errors
     if (errorMessage.includes('401') || errorMessage.includes('invalid_api_key') || errorMessage.includes('Unauthorized')) {
       return new Response(
-        JSON.stringify({ error: "Invalid API key. Please check your API key in Settings → API Keys.", code: 'INVALID_API_KEY' }),
+        JSON.stringify({ error: "Invalid API key. Please check your API key in Settings -> API Keys.", code: 'INVALID_API_KEY' }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
