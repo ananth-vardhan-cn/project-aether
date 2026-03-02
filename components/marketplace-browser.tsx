@@ -11,7 +11,7 @@ import { formatBytes } from "@/lib/format-bytes";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { useAuth } from "@/aether/hooks/useAuth";
-import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS, CardStyleToggle, TEMPLATE_ACCENTS } from "@/components/browser-shared";
+import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS } from "@/components/browser-shared";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
@@ -64,8 +64,6 @@ export function MarketplaceBrowser({
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [useFramerStyleCards, setUseFramerStyleCards] = useState(true);
-  const [useAccentFrame, setUseAccentFrame] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fetchRequestIdRef = useRef(0);
 
@@ -269,14 +267,9 @@ export function MarketplaceBrowser({
   const renderedMarketplaceCards = useMemo(
     () =>
       items.map((item) => (
-        <MarketplaceCard
-          key={item.id}
-          item={item}
-          useFramerStyleCards={useFramerStyleCards}
-          useAccentFrame={useAccentFrame}
-        />
+        <MarketplaceCard key={item.id} item={item} />
       )),
-    [items, useAccentFrame, useFramerStyleCards]
+    [items]
   );
 
   return (
@@ -311,12 +304,6 @@ export function MarketplaceBrowser({
               Upload HTML
             </Button>
           ) : null}
-          <CardStyleToggle
-            useFramerStyleCards={useFramerStyleCards}
-            setUseFramerStyleCards={setUseFramerStyleCards}
-            useAccentFrame={useAccentFrame}
-            setUseAccentFrame={setUseAccentFrame}
-          />
           <input
             ref={inputRef}
             type="file"
@@ -501,12 +488,8 @@ export function MarketplaceBrowser({
 
 const MarketplaceCard = memo(function MarketplaceCard({
   item,
-  useFramerStyleCards,
-  useAccentFrame,
 }: {
   item: MarketplaceTemplate;
-  useFramerStyleCards: boolean;
-  useAccentFrame: boolean;
 }) {
   const router = useRouter();
   const images = [
@@ -519,12 +502,6 @@ const MarketplaceCard = memo(function MarketplaceCard({
     .slice(0, 3);
   const author = item.author?.trim() || "Unknown";
   const initial = author.trim().slice(0, 1).toUpperCase();
-  const accent =
-    TEMPLATE_ACCENTS[
-      Array.from(item.slug).reduce((sum, char) => sum + char.charCodeAt(0), 0) %
-        TEMPLATE_ACCENTS.length
-    ];
-
   const coverImage = images[0] ?? null;
   const remixable = isTemplateRemixable(item);
   const creatorHref = item.createdBy ? `/profile/${encodeURIComponent(item.createdBy)}` : null;
@@ -543,82 +520,6 @@ const MarketplaceCard = memo(function MarketplaceCard({
     router.prefetch(creatorHref);
   };
 
-  if (!useFramerStyleCards) {
-    return (
-      <Link
-        href={`/marketplace/${item.slug}`}
-        onMouseEnter={prefetchTemplateRoute}
-        onFocus={prefetchTemplateRoute}
-        className="group block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:bg-muted/40 hover:shadow-md"
-      >
-        <div className="relative aspect-[16/10] bg-muted">
-          <Collage images={images} />
-        </div>
-
-        <div className="space-y-2 px-4 py-3">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="min-w-0 line-clamp-1 text-sm font-semibold leading-5">
-              {item.name}
-            </h2>
-            <div className="shrink-0">
-              {item.premium ? (
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                  PRO
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div
-              className={`flex min-w-0 items-center gap-2 ${creatorHref ? "cursor-pointer hover:text-foreground" : ""}`}
-              onClick={navigateToCreator}
-              onMouseEnter={prefetchCreatorRoute}
-              onFocus={prefetchCreatorRoute}
-              onKeyDown={(event) => {
-                if (!creatorHref) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  navigateToCreator(event);
-                }
-              }}
-              role={creatorHref ? "link" : undefined}
-              tabIndex={creatorHref ? 0 : -1}
-            >
-              {item.authorAvatarUrl ? (
-                <img
-                  src={item.authorAvatarUrl}
-                  alt={author}
-                  className="h-6 w-6 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                />
-              ) : (
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground">
-                  {initial}
-                </span>
-              )}
-              <span className="truncate">{author}</span>
-            </div>
-
-            <div className="inline-flex items-center gap-2">
-              {remixable ? (
-                <span className="inline-flex items-center gap-1">
-                  <Repeat2 className="size-3 opacity-70" />
-                  Remix
-                </span>
-              ) : null}
-              <EngagementMetrics
-                views={item.viewsCount}
-                remixes={item.remixesCount}
-                tone="default"
-              />
-            </div>
-          </div>
-        </div>
-      </Link>
-    );
-  }
-
   return (
     <Link
       href={`/marketplace/${item.slug}`}
@@ -626,40 +527,19 @@ const MarketplaceCard = memo(function MarketplaceCard({
       onFocus={prefetchTemplateRoute}
       className="group block space-y-3"
     >
-      {useAccentFrame ? (
-        <div
-          className={`relative aspect-[16/10] overflow-hidden rounded-2xl p-4 shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg ${accent}`}
-        >
-          <div className="absolute inset-x-4 bottom-0 top-4 overflow-hidden rounded-t-xl border border-black/20 bg-black/70 shadow-2xl">
-            {coverImage ? (
-              <CoverMedia
-                src={coverImage}
-                alt={`${item.name} preview`}
-                className="bg-transparent"
-                loading="lazy"
-              />
-            ) : (
-              <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-white/70">
-                Add cover image
-              </div>
-            )}
+      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+        {coverImage ? (
+          <CoverMedia
+            src={coverImage}
+            alt={`${item.name} preview`}
+            loading="lazy"
+          />
+        ) : (
+          <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
+            Add cover image
           </div>
-        </div>
-      ) : (
-        <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
-          {coverImage ? (
-            <CoverMedia
-              src={coverImage}
-              alt={`${item.name} preview`}
-              loading="lazy"
-            />
-          ) : (
-            <div className="grid h-full w-full place-items-center px-4 text-center text-sm font-medium text-muted-foreground">
-              Add cover image
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="space-y-2 px-4">
         <div className="flex items-start justify-between gap-3">

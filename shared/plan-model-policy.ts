@@ -1,15 +1,19 @@
-export const PRO_PLAN_TIERS = new Set(["pro", "max", "ultra", "elite"]);
+export const PRO_PLAN_TIERS = new Set(["pro", "plus", "ultra", "elite"]);
 
 export const PLAN_MODEL_ALLOWLIST: Record<string, string[]> = {
   free: ["gemini-3-flash-preview"],
   pro: [
     "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
+    // Legacy alias kept for backward compatibility with older links/selections.
     "gemini-3-pro-preview",
     "claude-sonnet-4-5-20250929",
     "gpt-5.2",
   ],
-  max: [
+  plus: [
     "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
+    // Legacy alias kept for backward compatibility with older links/selections.
     "gemini-3-pro-preview",
     "claude-sonnet-4-5-20250929",
     "claude-opus-4-5-20251101",
@@ -22,7 +26,9 @@ export const PLAN_MODEL_ALLOWLIST: Record<string, string[]> = {
 
 export function normalizePlanTier(value: unknown) {
   const tier = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (tier === "pro" || tier === "max" || tier === "ultra" || tier === "elite") return tier;
+  if (tier === "hobby") return "free";
+  if (tier === "max") return "plus";
+  if (tier === "pro" || tier === "plus" || tier === "ultra" || tier === "elite") return tier;
   return "free";
 }
 

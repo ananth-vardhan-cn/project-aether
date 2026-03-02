@@ -150,7 +150,7 @@ export const buildNewPageHtml = (pageTitle: string) => `<!doctype html>
 </body>
 </html>`;
 
-export const NEW_PAGE_PLACEHOLDER_TEXT = "Start building this page.";
+const NEW_PAGE_PLACEHOLDER_TEXT = "Start building this page.";
 
 export const isNewPagePlaceholderHtml = (html: string) => {
   const source = String(html || "");

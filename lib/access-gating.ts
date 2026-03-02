@@ -20,6 +20,8 @@ type GateMeta = {
   purchaseUrl: string | null;
 };
 
+type GateTable = "marketplace_templates" | "components_library";
+
 function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
@@ -35,10 +37,10 @@ function asNullableNumber(value: unknown) {
   return Number.isFinite(n) ? n : null;
 }
 
-export async function getMarketplaceTemplateGate(slug: string): Promise<GateMeta | null> {
+async function getGateFromTable(table: GateTable, slug: string): Promise<GateMeta | null> {
   const admin = getSupabaseAdminClient();
   const { data, error } = await admin
-    .from("marketplace_templates")
+    .from(table)
     .select("premium,price_cents,purchase_url")
     .eq("slug", slug)
     .maybeSingle();
@@ -58,27 +60,12 @@ export async function getMarketplaceTemplateGate(slug: string): Promise<GateMeta
   };
 }
 
-export async function getComponentGate(slug: string): Promise<GateMeta | null> {
-  const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
-    .from("components_library")
-    .select("premium,price_cents,purchase_url")
-    .eq("slug", slug)
-    .maybeSingle();
+export async function getMarketplaceTemplateGate(slug: string): Promise<GateMeta | null> {
+  return getGateFromTable("marketplace_templates", slug);
+}
 
-  if (error) {
-    const msg = asString((error as { message?: unknown }).message).toLowerCase();
-    if (msg.includes("premium") || msg.includes("price_cents") || msg.includes("purchase_url")) {
-      return { premium: false, priceCents: null, purchaseUrl: null };
-    }
-    throw error;
-  }
-  if (!data) return null;
-  return {
-    premium: Boolean((data as Record<string, unknown>)["premium"]),
-    priceCents: asNullableNumber((data as Record<string, unknown>)["price_cents"]),
-    purchaseUrl: asNullableString((data as Record<string, unknown>)["purchase_url"]),
-  };
+export async function getComponentGate(slug: string): Promise<GateMeta | null> {
+  return getGateFromTable("components_library", slug);
 }
 
 export async function enforceGate(request: Request, gate: GateMeta) {

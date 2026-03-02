@@ -45,6 +45,11 @@ export function useTemplateAdaptBootstrap({
   handleSendMessage,
 }: UseTemplateAdaptBootstrapArgs) {
   const templateAdaptBootstrapRef = useRef<string | null>(null);
+  const normalizeModelId = (value: string) => {
+    const normalized = String(value || '').trim();
+    if (normalized === 'gemini-3-pro-preview') return 'gemini-3.1-pro-preview';
+    return normalized;
+  };
 
   useEffect(() => {
     if (!pendingTemplateAdapt) return;
@@ -54,7 +59,7 @@ export function useTemplateAdaptBootstrap({
     if (!currentProject) return;
     if (isLoading) return;
 
-    const targetModelId = String(pendingTemplateAdapt.modelId || '').trim();
+    const targetModelId = normalizeModelId(pendingTemplateAdapt.modelId || '');
     if (targetModelId) {
       const targetModel = allModels.find((model) => model.id === targetModelId);
       if (targetModel && targetModel.id !== selectedModel.id) {

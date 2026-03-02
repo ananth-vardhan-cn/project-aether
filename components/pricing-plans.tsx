@@ -13,7 +13,7 @@ type Billing = "monthly" | "annual";
 type BillingProvider = "razorpay" | "stripe";
 
 type Plan = {
-  key: "free" | "pro" | "max" | "ultra";
+  key: "free" | "pro" | "plus" | "ultra";
   name: string;
   blurb: string;
   highlight?: boolean;
@@ -113,7 +113,7 @@ export function PricingPlans(props: {
         blurb: "Starter access",
         monthly: { top: "Free" },
         annual: { top: "Free" },
-        features: ["1 monthly AI prompt", "2 pages per project", "Personal use only"],
+        features: ["2 monthly AI prompts", "2 pages per project", "Personal use only"],
         cta: { label: "Get Started", href: "/studio", variant: "outline" },
       },
       {
@@ -135,7 +135,7 @@ export function PricingPlans(props: {
         cta: { label: "Get Pro", variant: "default" },
       },
       {
-        key: "max",
+        key: "plus",
         name: "Plus",
         blurb: "Maximum for power users",
         highlight: true,
@@ -166,7 +166,8 @@ export function PricingPlans(props: {
     const status = String(props.currentStatus || "").trim().toLowerCase();
     const active = status === "active" || status === "trialing";
     if (!active) return "free" as const;
-    if (tier === "pro" || tier === "max" || tier === "ultra") return tier;
+    if (tier === "pro" || tier === "plus" || tier === "ultra") return tier;
+    if (tier === "max") return "plus" as const;
     if (tier === "elite") return "ultra" as const;
     if (props.isPro) return "pro" as const;
     return "free" as const;

@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
-import path from "path";
-
+import {
+  contentTypeFromPath,
+  getFromMemoryBlobCache,
+  setInMemoryBlobCache,
+  type MemoryBlobCacheEntry,
+} from "@/app/api/_shared/blob-cache";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 import { coerceComponentThumbnailObjectPath, normalizeComponentStorageSlug } from "@/lib/storage-path-guards";
 
@@ -12,52 +16,18 @@ type RouteProps = {
   params: Promise<{ slug: string }>;
 };
 
-type MemoryCacheEntry = {
-  body: Blob;
-  contentType: string;
-  expiresAt: number;
-};
-
 const MEMORY_CACHE_TTL_MS = 5 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 200;
-const memoryCache = new Map<string, MemoryCacheEntry>();
+const memoryCache = new Map<string, MemoryBlobCacheEntry>();
 
-function getFromMemoryCache(key: string) {
-  const hit = memoryCache.get(key);
-  if (!hit) return null;
-  if (Date.now() > hit.expiresAt) {
-    memoryCache.delete(key);
-    return null;
-  }
-  return hit;
-}
-
-function setMemoryCache(key: string, entry: Omit<MemoryCacheEntry, "expiresAt">) {
-  if (memoryCache.size >= MEMORY_CACHE_MAX_ENTRIES) {
-    const firstKey = memoryCache.keys().next().value as string | undefined;
-    if (firstKey) memoryCache.delete(firstKey);
-  }
-  memoryCache.set(key, { ...entry, expiresAt: Date.now() + MEMORY_CACHE_TTL_MS });
-}
-
-function contentTypeForPath(filePath: string) {
-  const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case ".png":
-      return "image/png";
-    case ".jpg":
-    case ".jpeg":
-      return "image/jpeg";
-    case ".webp":
-      return "image/webp";
-    case ".gif":
-      return "image/gif";
-    case ".svg":
-      return "image/svg+xml";
-    default:
-      return "application/octet-stream";
-  }
-}
+const THUMB_CONTENT_TYPES = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+} as const;
 
 export async function GET(_request: Request, { params }: RouteProps) {
   const { slug } = await params;
@@ -68,7 +38,7 @@ export async function GET(_request: Request, { params }: RouteProps) {
     }
 
     const cacheKey = normalizedSlug;
-    const cached = getFromMemoryCache(cacheKey);
+    const cached = getFromMemoryBlobCache(memoryCache, cacheKey);
     if (cached) {
       return new NextResponse(cached.body, {
         headers: {
@@ -101,9 +71,15 @@ export async function GET(_request: Request, { params }: RouteProps) {
       return NextResponse.json({ error: "No thumbnail." }, { status: 404 });
     }
 
-    const contentType = contentTypeForPath(thumbnailPath);
+    const contentType = contentTypeFromPath(thumbnailPath, THUMB_CONTENT_TYPES);
     const body = new Blob([await data.arrayBuffer()], { type: contentType });
-    setMemoryCache(cacheKey, { body, contentType });
+    setInMemoryBlobCache(
+      memoryCache,
+      cacheKey,
+      { body, contentType },
+      MEMORY_CACHE_TTL_MS,
+      MEMORY_CACHE_MAX_ENTRIES
+    );
     return new NextResponse(body, {
       headers: {
         "Content-Type": contentType,

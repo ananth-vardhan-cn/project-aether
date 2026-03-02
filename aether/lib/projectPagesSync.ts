@@ -4,7 +4,7 @@ import { fileNameToPageSlug as toPageSlug, normalizePageSlug, pageSlugToFileName
 
 export const FREE_PROJECT_PAGE_LIMIT = 2;
 export const PROJECT_PAGE_LIMIT = 100;
-const PRO_TIERS = new Set(['pro', 'max', 'ultra', 'elite']);
+const PRO_TIERS = new Set(['pro', 'plus', 'max', 'ultra', 'elite']);
 
 function asLowerString(value: unknown) {
     return typeof value === 'string' ? value.trim().toLowerCase() : '';

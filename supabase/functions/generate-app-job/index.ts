@@ -123,7 +123,9 @@ function getCorsHeaders(req: Request): Record<string, string> {
   };
 }
 
-type AIProvider = "gemini" | "anthropic" | "openai";
+type AIProvider = "gemini";
+
+type CredentialMode = "auto" | "hosted" | "byok";
 
 type ChatAttachment = {
   id: string;
@@ -144,11 +146,14 @@ type GenerateAppRequest = {
   bypassCache?: boolean;
   attachments?: ChatAttachment[];
   taskType?: "app_generation" | "seo_suggestions";
+  credentialMode?: CredentialMode;
+  quotaConsumed?: boolean;
 };
 
 type RequestBody =
   | { action: "start"; request: GenerateAppRequest }
-  | { action: "status"; jobId: string };
+  | { action: "status"; jobId: string }
+  | { action: "cancel"; jobId: string };
 
 type StartJobRpcSuccess = {
   ok: true;
@@ -214,6 +219,27 @@ function getErrorMessage(error: unknown) {
   }
 }
 
+function truncate(value: string, maxChars: number) {
+  const text = String(value || "");
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}…`;
+}
+
+function sanitizeUpstreamError(value: string) {
+  let text = String(value || "");
+
+  // Avoid leaking auth material if it ever shows up in upstream messages/logs.
+  text = text.replace(/Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/gi, "Bearer [REDACTED]");
+  text = text.replace(/\b(ya29\.[A-Za-z0-9\-_]+)\b/g, "[REDACTED_OAUTH_TOKEN]");
+  text = text.replace(/\bAIza[0-9A-Za-z\-_]{20,}\b/g, "AIza[REDACTED]");
+  text = text.replace(/\bsk-[A-Za-z0-9]{10,}\b/g, "sk-[REDACTED]");
+
+  // Collapse excessive whitespace/newlines for UI safety.
+  text = text.replace(/\s+/g, " ").trim();
+
+  return truncate(text, 500);
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -266,7 +292,7 @@ function parseGenerateRequest(value: unknown): GenerateAppRequest | null {
   const provider = String(row.provider || "").trim() as AIProvider;
   const modelId = String(row.modelId || "").trim();
   if (!prompt || !modelId) return null;
-  if (!["gemini", "anthropic", "openai"].includes(provider)) return null;
+  if (provider !== "gemini") return null;
   const dryRun = Boolean(row.dryRun);
 
   const currentFiles = Array.isArray(row.currentFiles)
@@ -301,6 +327,10 @@ function parseGenerateRequest(value: unknown): GenerateAppRequest | null {
 
   const sessionId = String(row.sessionId || "").trim();
   const taskType = String(row.taskType || "app_generation").trim() as "app_generation" | "seo_suggestions";
+  const credentialModeRaw = String(row.credentialMode || "").trim().toLowerCase();
+  const credentialMode = (credentialModeRaw === "auto" || credentialModeRaw === "hosted" || credentialModeRaw === "byok")
+    ? (credentialModeRaw as CredentialMode)
+    : undefined;
 
   return {
     prompt,
@@ -312,10 +342,22 @@ function parseGenerateRequest(value: unknown): GenerateAppRequest | null {
     sessionId: sessionId || undefined,
     bypassCache: Boolean(row.bypassCache),
     taskType,
+    credentialMode,
   };
 }
 
-function isRetryableFailure(statusCode: number | null, message: string) {
+function isRetryableFailure(statusCode: number | null, message: string, code?: string | null) {
+  const normalizedCode = String(code || "").trim().toUpperCase();
+  if (
+    normalizedCode === "GENERATION_QUOTA_EXCEEDED"
+    || normalizedCode === "MODEL_NOT_ALLOWED"
+    || normalizedCode === "PROVIDER_NOT_ALLOWED"
+    || normalizedCode === "API_KEY_MISSING"
+    || normalizedCode === "AUTH_REQUIRED"
+    || normalizedCode === "INVALID_API_KEY"
+  ) {
+    return false;
+  }
   const normalized = String(message || "").toLowerCase();
   if (
     normalized.includes("generation_quota_exceeded")
@@ -354,7 +396,9 @@ async function markJobFailed(
       retry_count: retryCount,
       completed_at: new Date().toISOString(),
     })
-    .eq("id", jobId);
+    .eq("id", jobId)
+    // Don't overwrite explicit cancellation.
+    .eq("status", "running");
 }
 
 async function markJobCompleted(
@@ -372,7 +416,9 @@ async function markJobCompleted(
       retry_count: retryCount,
       completed_at: new Date().toISOString(),
     })
-    .eq("id", jobId);
+    .eq("id", jobId)
+    // Don't overwrite explicit cancellation.
+    .eq("status", "running");
 }
 
 async function processJob(
@@ -384,6 +430,17 @@ async function processJob(
   token: string,
 ) {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
+  const anonKey = String(Deno.env.get("SUPABASE_ANON_KEY") || "");
+  const cloudRunUrl = String(
+    Deno.env.get("AETHER_CLOUDRUN_GENERATOR_URL")
+    || Deno.env.get("AETHER_CLOUD_RUN_URL")
+    || "",
+  ).trim().replace(/\/+$/, "");
+  const cloudRunToken = String(
+    Deno.env.get("AETHER_CLOUDRUN_GENERATOR_TOKEN")
+    || Deno.env.get("AETHER_WORKER_TOKEN")
+    || "",
+  ).trim();
   const { data: jobRow } = await supabase
     .from("generation_jobs")
     .select("id,status,retry_count")
@@ -405,21 +462,55 @@ async function processJob(
       completed_at: null,
     })
     .eq("id", jobId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .in("status", ["pending", "running"]);
 
   const stopHeartbeat = startJobHeartbeat(supabase, jobId, userId);
   try {
     while (attempt < MAX_JOB_ATTEMPTS) {
       attempt += 1;
       try {
-        const response = await fetch(`${supabaseUrl}/functions/v1/generate-app`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(request),
-        });
+        const { data: statusRow } = await supabase
+          .from("generation_jobs")
+          .select("status")
+          .eq("id", jobId)
+          .eq("user_id", userId)
+          .maybeSingle() as { data: Pick<GenerationJobRow, "status"> | null };
+        if (statusRow?.status === "cancelled") return;
+
+        const internalJobToken = String(Deno.env.get("AETHER_INTERNAL_JOB_TOKEN") || "");
+        if (!internalJobToken) {
+          throw new Error("Server misconfigured: missing AETHER_INTERNAL_JOB_TOKEN.");
+        }
+
+        const response = cloudRunUrl
+          ? await fetch(`${cloudRunUrl}/generate`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              // Cloud Run is internal. We authenticate with a shared token.
+              // Prefer a dedicated token if configured; otherwise fall back to internal job token.
+              Authorization: `Bearer ${cloudRunToken || internalJobToken}`,
+              "X-Aether-Job-Token": cloudRunToken || internalJobToken,
+            },
+            body: JSON.stringify({
+              jobId,
+              userId,
+              request: { ...request, quotaConsumed: true },
+            }),
+          })
+          : await fetch(`${supabaseUrl}/functions/v1/generate-app`, {
+            method: "POST",
+            headers: {
+              // Supabase Edge Functions are fronted by the API gateway which expects `apikey`.
+              // (The browser/supabase-js always includes it; internal fetches must as well.)
+              ...(anonKey ? { apikey: anonKey } : {}),
+              "Content-Type": "application/json",
+              "X-Aether-Job-Token": internalJobToken,
+              "X-Aether-User-Id": userId,
+            },
+            body: JSON.stringify({ ...request, quotaConsumed: true }),
+          });
 
         const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
         const parsedPayload = contentType.includes("application/json")
@@ -431,12 +522,38 @@ async function processJob(
           return;
         }
 
-        const message = typeof parsedPayload === "object" && parsedPayload && "error" in parsedPayload
-          ? String((parsedPayload as { error?: unknown }).error || "Generation failed")
-          : typeof parsedPayload === "string"
-            ? parsedPayload
-            : "Generation failed";
-        const retryable = isRetryableFailure(response.status, message);
+        const payloadObject = (typeof parsedPayload === "object" && parsedPayload)
+          ? parsedPayload as Record<string, unknown>
+          : null;
+        const payloadCode = payloadObject && typeof payloadObject.code !== "undefined"
+          ? String(payloadObject.code || "")
+          : null;
+        const message = (() => {
+          if (typeof parsedPayload === "string") {
+            const trimmed = parsedPayload.trim();
+            return trimmed || "Generation failed";
+          }
+          if (payloadObject) {
+            // Supabase gateway errors often use { message }, while our own handlers use { error }.
+            const candidate =
+              payloadObject.error
+              ?? payloadObject.message
+              ?? payloadObject.error_description
+              ?? payloadObject.details
+              ?? payloadObject.hint;
+            const rendered = typeof candidate === "string" ? candidate.trim() : "";
+            if (rendered) return rendered;
+            try {
+              const asJson = JSON.stringify(payloadObject);
+              return asJson && asJson !== "{}" ? asJson : "Generation failed";
+            } catch {
+              return "Generation failed";
+            }
+          }
+          return "Generation failed";
+        })();
+        const messageWithStatus = sanitizeUpstreamError(`HTTP ${response.status}: ${message}`);
+        const retryable = isRetryableFailure(response.status, message, payloadCode);
 
         if (retryable && attempt < MAX_JOB_ATTEMPTS) {
           await supabase
@@ -444,7 +561,7 @@ async function processJob(
             .update({
               status: "running",
               retry_count: attempt,
-              error_message: `Attempt ${attempt} failed: ${message}`,
+              error_message: `Attempt ${attempt} failed: ${messageWithStatus}`,
             })
             .eq("id", jobId)
             .eq("user_id", userId);
@@ -452,11 +569,11 @@ async function processJob(
           continue;
         }
 
-        await markJobFailed(supabase, jobId, message, attempt);
+        await markJobFailed(supabase, jobId, messageWithStatus, attempt);
         return;
       } catch (error: unknown) {
         const message = getErrorMessage(error);
-        const retryable = isRetryableFailure(null, message);
+        const retryable = isRetryableFailure(null, message, null);
 
         if (retryable && attempt < MAX_JOB_ATTEMPTS) {
           await supabase
@@ -697,6 +814,62 @@ serve(async (req) => {
     );
   }
 
+  if (body.action === "cancel") {
+    const jobId = String(body.jobId || "").trim();
+    if (!jobId) {
+      return jsonResponse({ error: "jobId is required for cancel action." }, 400, corsHeaders);
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: cancelledJob, error: cancelError } = await supabase
+      .from("generation_jobs")
+      .update({
+        status: "cancelled",
+        error_message: "Cancelled by user.",
+        completed_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("id", jobId)
+      .eq("user_id", user.id)
+      .in("status", ["pending", "running"])
+      .select("id,user_id,status,provider,model_id,request_payload,result_payload,error_message,retry_count,created_at,started_at,completed_at,updated_at")
+      .maybeSingle() as { data: GenerationJobRow | null; error: { message?: string } | null };
+
+    if (cancelError) {
+      return jsonResponse({ error: cancelError.message || "Failed to cancel generation job." }, 500, corsHeaders);
+    }
+
+    // If it wasn't pending/running, return current job state for clarity.
+    const effective = cancelledJob ?? (await supabase
+      .from("generation_jobs")
+      .select("id,user_id,status,provider,model_id,request_payload,result_payload,error_message,retry_count,created_at,started_at,completed_at,updated_at")
+      .eq("id", jobId)
+      .eq("user_id", user.id)
+      .maybeSingle() as { data: GenerationJobRow | null }).data;
+
+    if (!effective) {
+      return jsonResponse({ error: "Generation job not found." }, 404, corsHeaders);
+    }
+
+    return jsonResponse(
+      {
+        jobId: effective.id,
+        status: effective.status,
+        provider: effective.provider,
+        modelId: effective.model_id,
+        output: effective.result_payload ?? null,
+        error: effective.error_message ?? null,
+        retryCount: effective.retry_count,
+        createdAt: effective.created_at,
+        startedAt: effective.started_at,
+        completedAt: effective.completed_at,
+        updatedAt: effective.updated_at,
+      },
+      200,
+      corsHeaders,
+    );
+  }
+
   if (body.action !== "start") {
     return jsonResponse({ error: "Invalid action. Use 'start' or 'status'." }, 400, corsHeaders);
   }
@@ -719,7 +892,11 @@ serve(async (req) => {
 
   if (!rpcData.ok) {
     const code = String(rpcData.code || "RATE_LIMITED");
-    const status = code === "RATE_LIMITED" || code === "CONCURRENCY_LIMIT" ? 429 : 400;
+    const status = code === "RATE_LIMITED" || code === "CONCURRENCY_LIMIT"
+      ? 429
+      : code === "GENERATION_QUOTA_EXCEEDED"
+        ? 402
+        : 400;
     return jsonResponse(
       {
         error: rpcData.message || "Generation start denied.",

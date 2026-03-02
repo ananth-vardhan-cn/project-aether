@@ -66,8 +66,8 @@ export const INJECT_ATTR = "data-aether-studio-injected";
 export const ID_ATTR = "data-aether-studio-id";
 export const SELECTED_ATTR = "data-aether-studio-selected";
 export const HOVER_ATTR = "data-aether-studio-hover";
-export const INLINE_ORIG_HREF_ATTR = "data-aether-studio-inline-orig-href";
-export const INLINE_ORIG_SRC_ATTR = "data-aether-studio-inline-orig-src";
+const INLINE_ORIG_HREF_ATTR = "data-aether-studio-inline-orig-href";
+const INLINE_ORIG_SRC_ATTR = "data-aether-studio-inline-orig-src";
 
 export const PREVIEW_PIPELINE_CONFIG: PreviewPipelineConfig = {
   injectAttr: INJECT_ATTR,

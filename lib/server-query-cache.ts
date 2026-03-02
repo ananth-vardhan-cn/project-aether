@@ -95,12 +95,3 @@ export async function loadWithServerQueryCache<T>(options: LoadOptions<T>): Prom
   }
 }
 
-export function invalidateServerQueryCacheByPrefix(prefix: string) {
-  const normalized = String(prefix || "");
-  if (!normalized) return;
-  for (const key of cache.keys()) {
-    if (key.startsWith(normalized)) {
-      cache.delete(key);
-    }
-  }
-}

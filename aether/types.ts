@@ -100,8 +100,8 @@ export interface AIModel {
 export const AI_MODELS: AIModel[] = [
   // Gemini
   {
-    id: 'gemini-3-pro-preview',
-    name: 'Gemini 3 Pro',
+    id: 'gemini-3.1-pro-preview',
+    name: 'Gemini 3.1 Pro',
     provider: 'gemini',
     description: 'Most intelligent model',
     capabilities: [

@@ -47,7 +47,7 @@ export function MarketplaceTemplateHero({
 }: MarketplaceTemplateHeroProps) {
   const { session } = useAuth();
   const defaultRemixModel =
-    AI_MODELS.find((model) => model.id === "gemini-3-pro-preview") || AI_MODELS[0];
+    AI_MODELS.find((model) => model.id === "gemini-3.1-pro-preview") || AI_MODELS[0];
   const [activeTab, setActiveTab] = useState<ViewerTab>("preview");
   const [isCheckingEntitlements, setIsCheckingEntitlements] = useState(false);
   const [hasProAccess, setHasProAccess] = useState(false);

@@ -148,7 +148,6 @@ function isRetryableGenerationError(err: unknown) {
     // Plan quota exhaustion should surface immediately without retry loops.
     if (
         message.includes('generation_quota_exceeded') ||
-        message.includes('daily_limit_reached') ||
         message.includes('monthly_limit_reached')
     ) {
         return false;
@@ -734,7 +733,7 @@ export const generateAppCodeStream = async (
                     modelId = 'gemini-3-flash-preview';
                     onStepChange([{
                         id: 'model-fallback',
-                        label: `Gemini 3 Pro is temporarily unavailable. Retrying with Gemini 3 Flash (${attempt + 1}/${DEFAULT_MAX_ATTEMPTS})...`,
+                        label: `Gemini 3.1 Pro is temporarily unavailable. Retrying with Gemini 3 Flash (${attempt + 1}/${DEFAULT_MAX_ATTEMPTS})...`,
                         status: 'in-progress',
                     }]);
                     continue;
@@ -826,7 +825,7 @@ async function generateWithoutRealtime(
                 && shouldFallbackFromGeminiPro(err, provider, workingModelId);
             if (shouldFallbackModel) {
                 workingModelId = 'gemini-3-flash-preview';
-                steps[0].label = `Gemini 3 Pro is temporarily unavailable. Retrying with Gemini 3 Flash (${attempt + 1}/${DEFAULT_MAX_ATTEMPTS})...`;
+                steps[0].label = `Gemini 3.1 Pro is temporarily unavailable. Retrying with Gemini 3 Flash (${attempt + 1}/${DEFAULT_MAX_ATTEMPTS})...`;
                 onStepChange([...steps]);
                 continue;
             }
