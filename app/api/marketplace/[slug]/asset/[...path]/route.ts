@@ -6,7 +6,7 @@ import {
   setInMemoryBlobCache,
   type MemoryBlobCacheEntry,
 } from "@/app/api/_shared/blob-cache";
-import { getMarketplaceTemplateGate } from "@/lib/access-gating";
+import { AccessError, enforceGate, getMarketplaceTemplateGate } from "@/lib/access-gating";
 import { getMarketplaceStoragePaths } from "@/lib/marketplace-supabase";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
@@ -35,7 +35,7 @@ const ASSET_CONTENT_TYPES = {
 } as const;
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ slug: string; path: string[] }> }
 ) {
   const { slug, path: filePathParts } = await params;
@@ -49,8 +49,7 @@ export async function GET(
     if (!gate) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
-    // Keep asset files publicly reachable for iframe previews/remixes.
-    // Source-code endpoints (`/manifest`, `/file`) remain gated.
+    await enforceGate(request, gate);
 
     const admin = getSupabaseAdminClient();
     const storagePath = `${getMarketplaceStoragePaths(slug).filesPrefix}/${relPath}`;
@@ -86,7 +85,10 @@ export async function GET(
       },
     });
     return res;
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof AccessError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 }

@@ -16,6 +16,7 @@ import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { BROWSER_SORT_OPTIONS, BROWSER_TIME_OPTIONS } from "@/components/browser-shared";
+import { BrowseCardSkeleton } from "@/components/ui/browse-card-skeleton";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
@@ -82,6 +83,8 @@ export function MarketplaceBrowser({
   const fetchRequestIdRef = useRef(0);
   const hasRestoredScrollRef = useRef(false);
   const coverRequestVersionRef = useRef<Record<string, number>>({});
+  const skipInitialFetchRef = useRef(true);
+  const initialPrefetchDoneRef = useRef(false);
 
   const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
@@ -178,11 +181,43 @@ export function MarketplaceBrowser({
   }, [buildQueryString, query, sort, time]);
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     const handle = setTimeout(() => {
       fetchPage(1, false).catch(() => {});
     }, 250);
     return () => clearTimeout(handle);
   }, [fetchPage]);
+
+  useEffect(() => {
+    if (initialPrefetchDoneRef.current) return;
+    initialPrefetchDoneRef.current = true;
+    if (!initialHasMore) return;
+
+    const prefetchQueryString = buildQueryString(2);
+    void loadWithClientQueryCache({
+      key: `${MARKETPLACE_QUERY_CACHE_PREFIX}${prefetchQueryString}`,
+      ttlMs: 12_000,
+      loader: async () => {
+        const res = await fetch(`/api/marketplace?${prefetchQueryString}`, { cache: "no-store" });
+        if (!res.ok) {
+          return { ok: false };
+        }
+        const payload = (await res.json().catch(() => null)) as null | {
+          items?: MarketplaceTemplate[];
+          hasMore?: boolean;
+        };
+        return {
+          ok: true,
+          items: payload?.items || [],
+          hasMore: Boolean(payload?.hasMore),
+        };
+      },
+      shouldCacheValue: (value) => value.ok,
+    });
+  }, [buildQueryString, initialHasMore]);
 
   useEffect(() => {
     if (hasRestoredScrollRef.current) return;
@@ -655,7 +690,11 @@ export function MarketplaceBrowser({
       </div>
 
       <div className="marketplace-browser__grid grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {items.length ? renderedMarketplaceCards : (
+        {isLoading && !items.length ? (
+          Array.from({ length: 12 }).map((_, idx) => (
+            <BrowseCardSkeleton key={`marketplace-skel-${idx}`} />
+          ))
+        ) : items.length ? renderedMarketplaceCards : (
           <div className="marketplace-browser__empty rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
             No marketplace templates yet. Upload a single HTML file to get started.
           </div>

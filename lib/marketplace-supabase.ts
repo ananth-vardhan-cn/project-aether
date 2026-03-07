@@ -25,6 +25,7 @@ import {
 } from "@/lib/template-detail";
 import { coerceTemplateFilePath } from "@/lib/storage-path-guards";
 import { encodeCardThumbWebp } from "@/lib/image-derivatives";
+import { summarizeBuildSummary } from "@/lib/build-summary";
 
 const MARKETPLACE_BUCKET = "marketplace";
 const AETHER_ASSETS_BUCKET = "aether-assets";
@@ -246,6 +247,7 @@ function isMissingCategoryColumnError(error: unknown) {
   if (
     message.includes('column "category" does not exist') ||
     message.includes("column category does not exist") ||
+    message.includes("column marketplace_templates.category does not exist") ||
     message.includes('could not find column "category"') ||
     message.includes("could not find the 'category' column")
   ) {
@@ -259,7 +261,7 @@ function extractLatestBuildSummary(messages: unknown) {
   if (!Array.isArray(messages)) return "";
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const row = (messages[index] || {}) as Record<string, unknown>;
-    const summary = asString(row.buildSummary || "").trim();
+    const summary = summarizeBuildSummary(asString(row.buildSummary || ""));
     if (summary) return summary;
   }
   return "";
@@ -615,28 +617,24 @@ export async function listMarketplaceTemplates(args?: {
         msg.includes("downloads_count")
       ) {
         // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
-        let fallbackQuery: any;
-        if (missingCategoryColumn) {
-          fallbackQuery = admin
+        const fallbackBaseQuery = missingCategoryColumn
+          ? admin
             .from("marketplace_templates")
             .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE)
             .eq("is_public", true)
             .order("updated_at", { ascending: false })
-            .range(rangeFrom, rangeTo);
-        } else {
-          fallbackQuery = admin
+            .range(rangeFrom, rangeTo)
+          : admin
             .from("marketplace_templates")
             .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE)
             .eq("is_public", true)
             .order("updated_at", { ascending: false })
             .range(rangeFrom, rangeTo);
-        }
-        if (category && !missingCategoryColumn) {
-          fallbackQuery = fallbackQuery.eq("category", category);
-        }
-        if (timeCutoffIso) {
-          fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
-        }
+        const fallbackCategoryQuery =
+          category && !missingCategoryColumn ? fallbackBaseQuery.eq("category", category) : fallbackBaseQuery;
+        const fallbackQuery = timeCutoffIso
+          ? fallbackCategoryQuery.gte("created_at", timeCutoffIso)
+          : fallbackCategoryQuery;
 
         const { data: fallback, error: fallbackError } = await fallbackQuery;
         if (fallbackError) {
@@ -648,28 +646,27 @@ export async function listMarketplaceTemplates(args?: {
             fallbackMissingCategoryColumn
           ) {
             // Drop the profile join if the relationship doesn't exist.
-            let noProfileFallback: any;
-            if (fallbackMissingCategoryColumn || missingCategoryColumn) {
-              noProfileFallback = admin
+            const noProfileBaseQuery =
+              fallbackMissingCategoryColumn || missingCategoryColumn
+                ? admin
                 .from("marketplace_templates")
                 .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY)
                 .eq("is_public", true)
                 .order("updated_at", { ascending: false })
-                .range(rangeFrom, rangeTo);
-            } else {
-              noProfileFallback = admin
+                .range(rangeFrom, rangeTo)
+                : admin
                 .from("marketplace_templates")
                 .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY)
                 .eq("is_public", true)
                 .order("updated_at", { ascending: false })
                 .range(rangeFrom, rangeTo);
-            }
-            if (category && !fallbackMissingCategoryColumn && !missingCategoryColumn) {
-              noProfileFallback = noProfileFallback.eq("category", category);
-            }
-            if (timeCutoffIso) {
-              noProfileFallback = noProfileFallback.gte("created_at", timeCutoffIso);
-            }
+            const noProfileCategoryQuery =
+              category && !fallbackMissingCategoryColumn && !missingCategoryColumn
+                ? noProfileBaseQuery.eq("category", category)
+                : noProfileBaseQuery;
+            const noProfileFallback = timeCutoffIso
+              ? noProfileCategoryQuery.gte("created_at", timeCutoffIso)
+              : noProfileCategoryQuery;
             const { data: fallback2, error: fallback2Error } = await noProfileFallback;
             if (fallback2Error) throw fallback2Error;
             data = fallback2;

@@ -27,6 +27,7 @@ type ProfileEntitlements = {
   monthlyLimit: number;
   monthlyUsed: number;
   monthlyRemaining: number;
+  usageResetAt: string | null;
 };
 
 function asNumber(value: unknown, fallback = 0) {
@@ -42,9 +43,12 @@ function formatPlanTierLabel(value: string) {
   return tier.toUpperCase();
 }
 
-function getNextMonthlyResetLabel() {
-  const now = new Date();
-  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+function getUsageResetLabel(value?: string | null) {
+  const parsed = value ? new Date(value) : null;
+  const fallback = new Date();
+  fallback.setMonth(fallback.getMonth() + 1, 1);
+  fallback.setHours(0, 0, 0, 0);
+  const next = parsed && !Number.isNaN(parsed.getTime()) ? parsed : fallback;
   return new Intl.DateTimeFormat("en-US", {
     month: "numeric",
     day: "numeric",
@@ -118,6 +122,7 @@ export function SiteHeader() {
     monthlyLimit: 2,
     monthlyUsed: 0,
     monthlyRemaining: 2,
+    usageResetAt: null,
   };
   const monthlyUsagePercent =
     effectiveEntitlements.monthlyLimit > 0
@@ -129,7 +134,7 @@ export function SiteHeader() {
           )
         )
       : 0;
-  const nextMonthlyResetLabel = getNextMonthlyResetLabel();
+  const nextUsageResetLabel = getUsageResetLabel(effectiveEntitlements.usageResetAt);
   const planBadgeLabel =
     isLoadingEntitlements && !entitlements
       ? null
@@ -406,6 +411,10 @@ export function SiteHeader() {
           monthlyLimit: Math.max(0, asNumber(row.monthlyLimit, 2)),
           monthlyUsed: Math.max(0, asNumber(row.monthlyUsed, 0)),
           monthlyRemaining: Math.max(0, asNumber(row.monthlyRemaining, 0)),
+          usageResetAt:
+            typeof row.usageResetAt === "string" && row.usageResetAt.trim().length > 0
+              ? row.usageResetAt
+              : null,
         });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "";
@@ -758,8 +767,8 @@ export function SiteHeader() {
                           Usage reset
                         </div>
                         <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Next monthly reset</span>
-                          <span>{nextMonthlyResetLabel}</span>
+                          <span>Next reset</span>
+                          <span>{nextUsageResetLabel}</span>
                         </div>
                       </div>
                     </div>

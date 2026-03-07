@@ -174,6 +174,10 @@ function shouldFallbackFromGeminiPro(err: unknown, provider: string, modelId: st
         || message.includes('gateway timeout')
         || message.includes('upstream')
         || message.includes('no files were generated')
+        || message.includes('incomplete_generation')
+        || message.includes('generation_no_html_output')
+        || message.includes('generation ended before closing the project')
+        || message.includes('generation ended before all files were fully written')
         || message.includes('failed to send a request to the edge function')
         || message.includes('no response')
         || message.includes('timeout')
@@ -231,6 +235,39 @@ function buildBoundedCurrentFiles(files: File[]) {
     }
 
     return output;
+}
+
+function normalizeGeneratedResponse(typedData: GenerateAppResponse | null): GeneratedProject {
+    const files: File[] = (typedData?.files || []).map((f) => ({
+        name: f.name,
+        content: f.content,
+        type: f.type as File['type'],
+    }));
+
+    const previewCode = typedData?.previewCode || '';
+    const safeFiles = (() => {
+        if (files.length > 0) return files;
+        if (!previewCode.trim()) return files;
+        return [{
+            name: 'index.html',
+            content: previewCode,
+            type: 'html' as const,
+        }];
+    })();
+
+    if (safeFiles.length === 0 && !previewCode.trim()) {
+        throw new Error('No files were returned from generation. Please retry with a shorter prompt.');
+    }
+
+    return {
+        files: safeFiles,
+        previewCode,
+        buildPlan: typedData?.buildPlan || typedData?.build_plan || '',
+        buildSummary: typedData?.buildSummary || typedData?.build_summary || '',
+        tokenCount: typedData?.tokenCount || typedData?.token_count || 0,
+        cacheHit: Boolean(typedData?.cacheHit),
+        deduped: Boolean(typedData?.deduped),
+    };
 }
 
 type GenerationJobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -665,8 +702,9 @@ export const generateAppCodeStream = async (
                         onStepChange(newData.steps);
                     }
                     // Stream build plan as soon as it's available
-                    if (newData.build_plan && onBuildPlanChange) {
-                        onBuildPlanChange(newData.build_plan);
+                    const streamedBuildPlan = String(newData.build_plan || newData.buildPlan || '').trim();
+                    if (streamedBuildPlan && onBuildPlanChange) {
+                        onBuildPlanChange(streamedBuildPlan);
                     }
                 }
             )
@@ -684,37 +722,7 @@ export const generateAppCodeStream = async (
                     currentFiles: buildBoundedCurrentFiles(currentFiles),
                     attachments: attachments?.length ? attachments : undefined,
                 });
-
-                // Parse files
-                const files: File[] = (typedData?.files || []).map((f) => ({
-                    name: f.name,
-                    content: f.content,
-                    type: f.type as File['type'],
-                }));
-
-                const previewCode = typedData?.previewCode || '';
-                const safeFiles = (() => {
-                    if (files.length > 0) return files;
-                    if (!previewCode.trim()) return files;
-                    return [{
-                        name: 'index.html',
-                        content: previewCode,
-                        type: 'html' as const,
-                    }];
-                })();
-                if (safeFiles.length === 0 && !previewCode.trim()) {
-                    throw new Error('No files were returned from generation. Please retry with a shorter prompt.');
-                }
-
-                return {
-                    files: safeFiles,
-                    previewCode,
-                    buildPlan: typedData?.buildPlan || typedData?.build_plan || '',
-                    buildSummary: typedData?.buildSummary || typedData?.build_summary || '',
-                    tokenCount: typedData?.tokenCount || typedData?.token_count || 0,
-                    cacheHit: Boolean(typedData?.cacheHit),
-                    deduped: Boolean(typedData?.deduped),
-                };
+                return normalizeGeneratedResponse(typedData);
             } catch (err: unknown) {
                 lastError = err;
                 const shouldReauth = attempt < DEFAULT_MAX_ATTEMPTS && isAuthRequiredError(err);
@@ -846,25 +854,8 @@ async function generateWithoutRealtime(
 
     steps[0].status = 'completed';
     onStepChange([...steps]);
-
-    const files: File[] = (data.files || []).map((f) => ({
-        name: f.name,
-        content: f.content,
-        type: f.type as File['type'],
-    }));
-    const previewCode = data.previewCode || '';
-    const safeFiles = (() => {
-        if (files.length > 0) return files;
-        if (!previewCode.trim()) return files;
-        return [{
-            name: 'index.html',
-            content: previewCode,
-            type: 'html' as const,
-        }];
-    })();
-    if (safeFiles.length === 0 && !previewCode.trim()) {
-        throw new Error('No files were returned from generation. Please retry with a shorter prompt.');
-    }
+    const normalized = normalizeGeneratedResponse(data);
+    const safeFiles = normalized.files;
 
     // Show files after completion
     for (const file of safeFiles) {
@@ -880,12 +871,6 @@ async function generateWithoutRealtime(
     }
 
     return {
-        files: safeFiles,
-        previewCode,
-        buildPlan: data.buildPlan || data.build_plan || '',
-        buildSummary: data.buildSummary || data.build_summary || '',
-        tokenCount: data.tokenCount || data.token_count || 0,
-        cacheHit: Boolean(data.cacheHit),
-        deduped: Boolean(data.deduped),
+        ...normalized,
     };
 }

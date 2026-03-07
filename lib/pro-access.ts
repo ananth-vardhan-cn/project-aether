@@ -25,6 +25,7 @@ export type UserEntitlements = {
   monthlyLimit: number;
   monthlyUsed: number;
   monthlyRemaining: number;
+  usageResetAt: string | null;
 };
 
 function asString(value: unknown) {
@@ -44,9 +45,95 @@ function resolveAllowedModelIds(planTier: string) {
   return getAllowedModelIdsForPlan(planTier);
 }
 
+function startOfUtcMonth(date: Date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+}
+
+function addUtcMonthsKeepingAnchor(anchor: Date, months: number) {
+  const targetMonthStart = new Date(
+    Date.UTC(
+      anchor.getUTCFullYear(),
+      anchor.getUTCMonth() + months,
+      1,
+      anchor.getUTCHours(),
+      anchor.getUTCMinutes(),
+      anchor.getUTCSeconds(),
+      anchor.getUTCMilliseconds()
+    )
+  );
+  const daysInTargetMonth = new Date(
+    Date.UTC(targetMonthStart.getUTCFullYear(), targetMonthStart.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+
+  return new Date(
+    Date.UTC(
+      targetMonthStart.getUTCFullYear(),
+      targetMonthStart.getUTCMonth(),
+      Math.min(anchor.getUTCDate(), daysInTargetMonth),
+      anchor.getUTCHours(),
+      anchor.getUTCMinutes(),
+      anchor.getUTCSeconds(),
+      anchor.getUTCMilliseconds()
+    )
+  );
+}
+
+function parseIsoDateTime(value: unknown) {
+  const normalized = asString(value).trim();
+  if (!normalized) return null;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function deriveApproximateAnchorDate(periodEnd: Date, now: Date) {
+  const monthsBack = periodEnd.getTime() - now.getTime() > 45 * 24 * 60 * 60 * 1000 ? -12 : -1;
+  return addUtcMonthsKeepingAnchor(periodEnd, monthsBack);
+}
+
+function resolveUsageWindow(
+  subscriptionTier: string,
+  subscriptionStatus: string,
+  billingCurrentPeriodStart: unknown,
+  billingCurrentPeriodEnd: unknown,
+  now = new Date()
+) {
+  const planTier = resolvePlanTier(subscriptionTier, subscriptionStatus);
+  if (planTier === "free") {
+    const periodStart = startOfUtcMonth(now);
+    return {
+      periodStart,
+      usageResetAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+    };
+  }
+
+  const periodEnd = parseIsoDateTime(billingCurrentPeriodEnd);
+  const anchor =
+    parseIsoDateTime(billingCurrentPeriodStart) ||
+    (periodEnd ? deriveApproximateAnchorDate(periodEnd, now) : null);
+
+  if (!anchor) {
+    const periodStart = startOfUtcMonth(now);
+    return {
+      periodStart,
+      usageResetAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+    };
+  }
+
+  let periodStart = anchor;
+  let usageResetAt = addUtcMonthsKeepingAnchor(anchor, 1);
+  while (usageResetAt.getTime() <= now.getTime()) {
+    periodStart = usageResetAt;
+    usageResetAt = addUtcMonthsKeepingAnchor(usageResetAt, 1);
+  }
+
+  return { periodStart, usageResetAt };
+}
+
 function buildFallbackEntitlements(subscriptionTier: string, subscriptionStatus: string): UserEntitlements {
   const planTier = resolvePlanTier(subscriptionTier, subscriptionStatus);
   const monthlyLimit = MONTHLY_LIMITS[planTier] ?? MONTHLY_LIMITS.free;
+  const now = new Date();
+  const { usageResetAt } = resolveUsageWindow(subscriptionTier, subscriptionStatus, null, null, now);
   return {
     subscriptionTier,
     subscriptionStatus,
@@ -56,6 +143,7 @@ function buildFallbackEntitlements(subscriptionTier: string, subscriptionStatus:
     monthlyLimit,
     monthlyUsed: 0,
     monthlyRemaining: monthlyLimit,
+    usageResetAt: usageResetAt?.toISOString() ?? null,
   };
 }
 
@@ -64,7 +152,7 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
   try {
     const { data, error } = await admin
       .from("profiles")
-      .select("subscription_tier,subscription_status")
+      .select("subscription_tier,subscription_status,billing_current_period_start,billing_current_period_end")
       .eq("id", userId)
       .maybeSingle();
     if (error) {
@@ -81,18 +169,21 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
     const subscriptionStatus =
       asString((data as Record<string, unknown> | null)?.["subscription_status"]).toLowerCase() || "inactive";
     const fallback = buildFallbackEntitlements(subscriptionTier, subscriptionStatus);
-
-    const now = new Date();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-      .toISOString()
-      .slice(0, 10);
+    const row = (data as Record<string, unknown> | null) ?? null;
+    const { periodStart, usageResetAt } = resolveUsageWindow(
+      subscriptionTier,
+      subscriptionStatus,
+      row?.["billing_current_period_start"],
+      row?.["billing_current_period_end"]
+    );
+    const periodStartKey = periodStart.toISOString().slice(0, 10);
 
     const monthlyUsageQuery = admin
       .from("generation_usage")
       .select("usage_count")
       .eq("user_id", userId)
       .eq("period_type", "month")
-      .eq("period_start", monthStart)
+      .eq("period_start", periodStartKey)
       .maybeSingle();
     const monthlyUsage = await monthlyUsageQuery;
 
@@ -113,6 +204,7 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
       ...fallback,
       monthlyUsed,
       monthlyRemaining,
+      usageResetAt: usageResetAt?.toISOString() ?? null,
     };
   } catch {
     return buildFallbackEntitlements("free", "inactive");

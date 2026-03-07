@@ -36,6 +36,7 @@ type StripeSubscription = {
   id?: string;
   customer?: unknown;
   status?: string;
+  current_period_start?: number;
   current_period_end?: number;
   metadata?: Record<string, unknown>;
   items?: {
@@ -64,6 +65,7 @@ type RazorpaySubscription = {
   status?: string;
   plan_id?: string;
   customer_id?: string;
+  current_start?: number;
   current_end?: number;
   notes?: Record<string, unknown>;
 };
@@ -249,6 +251,7 @@ async function updateProfileForStripeSubscription(subscription: StripeSubscripti
 
   const stripeState = normalizeStripeSubscriptionState(subscription.status);
   const currentPriceId = asString(subscription.items?.data?.[0]?.price?.id) || asString(subscription.items?.data?.[0]?.plan?.id);
+  const currentPeriodStart = toIsoDateTimeFromUnixSeconds(subscription.current_period_start);
   const currentPeriodEnd = toIsoDateTimeFromUnixSeconds(subscription.current_period_end);
 
   const admin = getSupabaseAdminClient();
@@ -274,6 +277,7 @@ async function updateProfileForStripeSubscription(subscription: StripeSubscripti
       billing_customer_id: customerId,
       billing_subscription_id: resetPlan ? null : asString(subscription.id) || null,
       billing_price_id: resetPlan ? null : currentPriceId || null,
+      billing_current_period_start: resetPlan ? null : currentPeriodStart,
       billing_current_period_end: resetPlan ? null : currentPeriodEnd,
       subscription_tier: effectiveTier,
       subscription_status: effectiveStatus,
@@ -284,6 +288,7 @@ async function updateProfileForStripeSubscription(subscription: StripeSubscripti
     const schemaMissing =
       isMissingColumnOrTableError(updateResult.error, "billing_customer_id")
       || isMissingColumnOrTableError(updateResult.error, "billing_price_id")
+      || isMissingColumnOrTableError(updateResult.error, "billing_current_period_start")
       || isMissingColumnOrTableError(updateResult.error, "subscription_tier")
       || isMissingColumnOrTableError(updateResult.error, "subscription_status");
     if (schemaMissing) return userId;
@@ -301,6 +306,7 @@ async function updateProfileForRazorpaySubscription(subscription: RazorpaySubscr
 
   const razorpayState = normalizeRazorpaySubscriptionState(subscription.status);
   const currentPlanId = asString(subscription.plan_id);
+  const currentPeriodStart = toIsoDateTimeFromUnixSeconds(subscription.current_start);
   const currentPeriodEnd = toIsoDateTimeFromUnixSeconds(subscription.current_end);
 
   const admin = getSupabaseAdminClient();
@@ -326,6 +332,7 @@ async function updateProfileForRazorpaySubscription(subscription: RazorpaySubscr
       billing_customer_id: customerId || null,
       billing_subscription_id: resetPlan ? null : asString(subscription.id) || null,
       billing_price_id: resetPlan ? null : currentPlanId || null,
+      billing_current_period_start: resetPlan ? null : currentPeriodStart,
       billing_current_period_end: resetPlan ? null : currentPeriodEnd,
       subscription_tier: effectiveTier,
       subscription_status: effectiveStatus,
@@ -336,6 +343,7 @@ async function updateProfileForRazorpaySubscription(subscription: RazorpaySubscr
     const schemaMissing =
       isMissingColumnOrTableError(updateResult.error, "billing_customer_id")
       || isMissingColumnOrTableError(updateResult.error, "billing_price_id")
+      || isMissingColumnOrTableError(updateResult.error, "billing_current_period_start")
       || isMissingColumnOrTableError(updateResult.error, "subscription_tier")
       || isMissingColumnOrTableError(updateResult.error, "subscription_status");
     if (schemaMissing) return userId;

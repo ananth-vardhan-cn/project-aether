@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ImageWithSkeleton } from "@/components/ui/image-with-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ISOLATED_PREVIEW_IFRAME_SANDBOX } from "@/lib/isolated-preview";
 
 type ComponentsBrowserProps = {
   initialItems: ComponentSummary[];
@@ -90,6 +91,8 @@ export function ComponentsBrowser({
   const publishGeneratedPreviewKeyRef = useRef<string | null>(null);
   const fetchRequestIdRef = useRef(0);
   const mediaReadyCache = useMemo(() => new Set<string>(), []);
+  const skipInitialFetchRef = useRef(true);
+  const initialPrefetchDoneRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -229,11 +232,43 @@ export function ComponentsBrowser({
   }, [buildQueryString, query, sort, time]);
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     const handle = setTimeout(() => {
       fetchPage(1, false).catch(() => {});
     }, 250);
     return () => clearTimeout(handle);
   }, [fetchPage]);
+
+  useEffect(() => {
+    if (initialPrefetchDoneRef.current) return;
+    initialPrefetchDoneRef.current = true;
+    if (!initialHasMore) return;
+
+    const prefetchQueryString = buildQueryString(2);
+    void loadWithClientQueryCache({
+      key: `${COMPONENTS_QUERY_CACHE_PREFIX}${prefetchQueryString}`,
+      ttlMs: 12_000,
+      loader: async () => {
+        const res = await fetch(`/api/components?${prefetchQueryString}`, { cache: "no-store" });
+        if (!res.ok) {
+          return { ok: false };
+        }
+        const payload = (await res.json().catch(() => null)) as null | {
+          items?: ComponentSummary[];
+          hasMore?: boolean;
+        };
+        return {
+          ok: true,
+          items: payload?.items || [],
+          hasMore: Boolean(payload?.hasMore),
+        };
+      },
+      shouldCacheValue: (value) => value.ok,
+    });
+  }, [buildQueryString, initialHasMore]);
 
   useEffect(() => {
     if (hasRestoredScrollRef.current) return;
@@ -1080,7 +1115,7 @@ const PreviewCanvas = memo(function PreviewCanvas({
             <iframe
               title="Component preview"
               srcDoc={doc}
-              sandbox="allow-scripts allow-forms allow-modals"
+              sandbox={ISOLATED_PREVIEW_IFRAME_SANDBOX}
               className="h-full w-full bg-white"
             />
           </div>

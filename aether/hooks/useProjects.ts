@@ -181,10 +181,27 @@ export function useProjects(userId: string | undefined, userEmail?: string | nul
 
         if (updateError) throw updateError;
 
+        const resolvedThumbnailUrl = (() => {
+            if (updates.thumbnailUrl !== undefined) return updates.thumbnailUrl;
+            if (updates.thumbnailPath === undefined) return undefined;
+            if (!updates.thumbnailPath) return null;
+            try {
+                const { data } = supabase.storage.from('aether-assets').getPublicUrl(updates.thumbnailPath);
+                return data?.publicUrl ?? null;
+            } catch {
+                return null;
+            }
+        })();
+
         setProjects(prev =>
             prev.map(p =>
                 p.id === id
-                    ? { ...p, ...updates, lastModified: Date.now() }
+                    ? {
+                        ...p,
+                        ...updates,
+                        ...(resolvedThumbnailUrl !== undefined ? { thumbnailUrl: resolvedThumbnailUrl } : {}),
+                        lastModified: Date.now(),
+                    }
                     : p
             )
         );

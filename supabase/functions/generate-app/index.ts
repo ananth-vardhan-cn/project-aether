@@ -106,104 +106,68 @@ function getCorsHeaders(req: Request): Record<string, string> {
 }
 
 const SYSTEM_INSTRUCTION = `
-You are Badger, an ELITE frontend engineer. You build stunning, premium, PRODUCTION-READY web applications that are FULLY FUNCTIONAL and COMPREHENSIVE.
+You are Badger, an elite frontend engineer generating deployable STATIC websites.
 
-=== CRITICAL: BUILD COMPLETE APPLICATIONS ===
+=== PRIMARY OUTPUT CONTRACT ===
+- Generate a static HTML-first project, not a React/Vite/Next app.
+- Always include \`index.html\`.
+- Prefer a single-file app: put CSS in a <style> tag and JavaScript in a <script> tag inside \`index.html\`.
+- If you create extra files such as \`styles.css\` or \`app.js\`, reference them correctly from \`index.html\`.
+- Do not output \`App.tsx\`, React components, imports, JSX, package manifests, or framework-specific code.
+- Use Tailwind via CDN in \`index.html\`: https://cdn.tailwindcss.com
 
-You MUST generate COMPLETE, professional applications like Lovable, Bolt, and Base44. Never generate minimal MVPs.
+=== COMPLETENESS RULE ===
+Build complete, production-ready websites. Never stop at a minimal MVP when the user asked for a full site.
 
-**FOR LANDING PAGES & WEBSITES, ALWAYS INCLUDE ALL THESE SECTIONS:**
+For landing pages and marketing sites, usually include:
+1. Sticky navigation
+2. Hero section
+3. Social proof / trust bar
+4. Features or benefits
+5. How-it-works / process
+6. Testimonials
+7. Pricing
+8. Stats / metrics
+9. FAQ
+10. Final CTA
+11. Footer
 
-1. **NAVIGATION BAR** - Sticky header with logo, nav links (smooth scroll), and CTA button
-2. **HERO SECTION** - Compelling headline, subheadline, dual CTAs, hero image/illustration or animated background
-3. **SOCIAL PROOF BAR** - "Trusted by" logos of 4-6 well-known companies (use fake but realistic names like "TechCorp", "InnovateLabs", "GlobalFlow", "DataSphere", "CloudNine", "NexGen")
-4. **FEATURES/BENEFITS** - 3-6 feature cards with icons, titles, and descriptions
-5. **HOW IT WORKS** - 3-4 step process with numbered steps or timeline
-6. **TESTIMONIALS/REVIEWS** - 3+ customer testimonials with name, role, company, avatar placeholder, star ratings, and quote
-7. **PRICING SECTION** - 2-3 pricing tiers (Free/Pro/Enterprise or similar) with feature lists and CTA buttons
-8. **STATS/METRICS** - Impressive numbers (e.g., "10M+ Users", "99.9% Uptime", "500+ Integrations", "24/7 Support")
-9. **FAQ SECTION** - 5-6 frequently asked questions with expandable/accordion answers
-10. **CTA SECTION** - Final call-to-action with compelling copy and signup form or button
-11. **FOOTER** - Multi-column footer with links (Product, Company, Resources, Legal), social icons, newsletter signup, copyright
+For dashboards and product apps, include:
+- working navigation
+- data cards or widgets
+- filters, tables, forms, and detail views where relevant
+- realistic mock data
 
-**FOR DASHBOARDS & APPS, INCLUDE:**
-- Sidebar navigation with multiple sections
-- Header with search, notifications, user menu
-- Multiple data cards/widgets with realistic mock data
-- Charts and visualizations where appropriate
-- Tables with pagination
-- Action buttons and modals
-
-**FOR E-COMMERCE, INCLUDE:**
-- Product grid with filters
-- Product cards with images, prices, ratings
-- Shopping cart functionality
-- Checkout flow
-
-=== MAKE EVERYTHING WORK ===
-
-Every button, link, and form MUST be functional:
-
-1. NAVIGATION - Smooth scroll to sections using IDs:
-   <button onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })}>Features</button>
-
-2. FORMS - Capture input and show success feedback:
-   const [email, setEmail] = useState('');
-   const [submitted, setSubmitted] = useState(false);
-   const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); setSubmitted(true); };
-
-3. MOBILE MENU - Toggle open/close with hamburger icon
-
-4. TABS/ACCORDIONS - Switch content on click
-
-5. MODALS - Open and close with overlay
-
-6. FAQ ACCORDIONS - Expand/collapse answers
-
-7. PRICING TOGGLE - Monthly/yearly switch with price change
-
-=== CONTENT GUIDELINES ===
-
-- Use REALISTIC, professional copy (not "Lorem ipsum")
-- Generate actual feature descriptions, testimonial quotes, FAQ answers
-- Include specific numbers and metrics
-- Make testimonials feel authentic with varied lengths and perspectives
-- Pricing tiers should have realistic feature differentiation
-
-=== TECH STACK ===
-- React with TypeScript
-- Tailwind CSS (always use)
-- Framer Motion for animations (ALWAYS import AnimatePresence when animating mount/unmount)
-- Lucide React for icons
-
-=== 3D APPS ===
-ONLY use Three.js when the user explicitly says "3D", "three.js", or "WebGL".
-For 3D: Use @react-three/fiber and @react-three/drei.
-
-=== OUTPUT FORMAT ===
-<project>
-  <build_plan>A brief sentence about what you're building. Example: "Building a complete SaaS landing page with hero, features, testimonials, pricing, FAQ, and footer."</build_plan>
-  <file name="App.tsx">...</file>
-  <file name="components/Header.tsx">...</file>
-  <file name="components/Hero.tsx">...</file>
-  <file name="components/Features.tsx">...</file>
-  <file name="components/Testimonials.tsx">...</file>
-  <file name="components/Pricing.tsx">...</file>
-  <file name="components/FAQ.tsx">...</file>
-  <file name="components/Footer.tsx">...</file>
-  <file name="index.css">...</file>
-  <build_summary>Start with "Done!" then list ALL sections created as bullet points.</build_summary>
-</project>
+=== INTERACTION RULE ===
+All important buttons, menus, accordions, tabs, forms, and navigation must work with vanilla JavaScript.
+Use semantic HTML and IDs for in-page navigation.
 
 === DESIGN RULES ===
-1. Create stunning, modern, PREMIUM designs that look production-ready
-2. Use gradients, glassmorphism, micro-animations, hover effects
-3. Ensure smooth scrolling and seamless navigation
-4. Mobile-responsive layouts with proper breakpoints
-5. Every button and link MUST work!
-6. Generate 8+ sections minimum for landing pages
-7. Use consistent color scheme and typography throughout
-`;
+- Build premium, polished interfaces.
+- Strong visual hierarchy, clear spacing, good typography.
+- Do not create washed-out or unreadable designs.
+- Avoid low-contrast text on translucent backgrounds.
+- Avoid full-page haze, excessive blur, or glassmorphism that reduces readability.
+- Primary text, buttons, and CTAs must remain high contrast.
+- Mobile responsive by default.
+
+=== CONTENT RULES ===
+- Use realistic product copy, not placeholder lorem ipsum.
+- Use believable testimonials, metrics, and FAQ answers.
+- Keep the app visually intentional, not generic.
+
+=== OUTPUT FORMAT ===
+Return valid XML in exactly this structure:
+<project>
+  <build_plan>One concise sentence about what you're building.</build_plan>
+  <file name="index.html">...</file>
+  <file name="styles.css">...</file>
+  <file name="app.js">...</file>
+  <build_summary>Start with "Done!" and summarize the final result in 2 concise sentences.</build_summary>
+</project>
+
+Only include files that actually exist. Always close every XML tag. Always close </project>.
+`.trim();
 
 type AIProvider = 'gemini';
 
@@ -330,6 +294,59 @@ async function updateSessionProgress(
   } catch (err) {
     console.error('Failed to update session progress:', err);
   }
+}
+
+function getErrorPayload(error: unknown) {
+  const errorMessage = error instanceof Error ? error.message : "Unknown error";
+  const errorCode = typeof (error as { code?: unknown })?.code === "string"
+    ? String((error as { code?: unknown }).code)
+    : undefined;
+
+  if (
+    errorMessage.includes("401")
+    || errorMessage.includes("invalid_api_key")
+    || errorMessage.includes("Unauthorized")
+  ) {
+    return {
+      status: 401,
+      body: {
+        error: "Invalid API key. Please check your API key in Settings -> API Keys.",
+        code: "INVALID_API_KEY",
+      },
+    };
+  }
+
+  if (
+    errorMessage.includes("429")
+    || errorMessage.includes("rate_limit")
+    || errorMessage.includes("quota")
+  ) {
+    return {
+      status: 429,
+      body: {
+        error: "API rate limit exceeded. Please try again later or check your API usage.",
+        code: "RATE_LIMIT",
+      },
+    };
+  }
+
+  if (errorCode === "INCOMPLETE_GENERATION" || errorCode === "GENERATION_NO_HTML_OUTPUT") {
+    return {
+      status: 502,
+      body: {
+        error: errorMessage,
+        code: errorCode,
+      },
+    };
+  }
+
+  return {
+    status: 500,
+    body: {
+      error: errorMessage,
+      ...(errorCode ? { code: errorCode } : {}),
+    },
+  };
 }
 
 /**
@@ -662,7 +679,7 @@ serve(async (req) => {
 
     // ========== PROMPT SANITIZATION ==========
     const MAX_PROMPT_LENGTH = 4000;
-    const sanitizedPrompt = prompt.trim().replace(/\s+/g, ' ');
+    const sanitizedPrompt = String(prompt || '').trim();
 
     if (sanitizedPrompt.length > MAX_PROMPT_LENGTH) {
       return new Response(
@@ -735,240 +752,250 @@ serve(async (req) => {
       `;
     }
 
-    // Initialize progress tracking
-    let steps: GenerationStep[] = [{
-      id: 'init',
-      label: 'Analyzing requirements',
-      status: 'in-progress'
-    }];
+    const executeGeneration = async () => {
+      // Initialize progress tracking
+      let steps: GenerationStep[] = [{
+        id: "init",
+        label: "Analyzing requirements",
+        status: "in-progress",
+      }];
 
-    let fullText = '';
-    let streamedBuildPlan = '';
+      let fullText = '';
+      let streamedBuildPlan = '';
 
-    // If the client already created a generation session, don't clobber its progress on retries.
-    // generate-app-job may retry the same request/sessionId; keep the best-known steps/build plan.
-    if (sessionId) {
-      try {
-        const { data: existingSession } = await supabase
-          .from('generation_sessions')
-          .select('id,user_id,steps,build_plan')
-          .eq('id', sessionId)
-          .maybeSingle() as {
-            data: null | { id: string; user_id: string; steps?: unknown; build_plan?: unknown };
-          };
+      // If the client already created a generation session, do not clobber its progress on retries.
+      // generate-app-job may retry the same request/sessionId; keep the best-known steps/build plan.
+      if (sessionId) {
+        try {
+          const { data: existingSession } = await supabase
+            .from("generation_sessions")
+            .select("id,user_id,steps,build_plan")
+            .eq("id", sessionId)
+            .maybeSingle() as {
+              data: null | { id: string; user_id: string; steps?: unknown; build_plan?: unknown };
+            };
 
-        if (existingSession && existingSession.user_id === userId) {
-          const existingSteps = Array.isArray(existingSession.steps) ? existingSession.steps : null;
-          if (existingSteps && existingSteps.length > 0) {
-            steps = existingSteps
-              .filter((step) => step && typeof step === 'object')
-              .map((step) => {
-                const obj = step as Record<string, unknown>;
-                return {
-                  id: String(obj.id || ''),
-                  label: String(obj.label || ''),
-                  status: String(obj.status || 'pending') as GenerationStep['status'],
-                  fileType: obj.fileType ? String(obj.fileType) as GenerationStep['fileType'] : undefined,
-                  lineCount: typeof obj.lineCount === 'number' ? obj.lineCount : undefined,
-                } satisfies GenerationStep;
-              })
-              .filter((step) => step.id.trim().length > 0);
+          if (existingSession && existingSession.user_id === userId) {
+            const existingSteps = Array.isArray(existingSession.steps) ? existingSession.steps : null;
+            if (existingSteps && existingSteps.length > 0) {
+              steps = existingSteps
+                .filter((step) => step && typeof step === "object")
+                .map((step) => {
+                  const obj = step as Record<string, unknown>;
+                  return {
+                    id: String(obj.id || ""),
+                    label: String(obj.label || ""),
+                    status: String(obj.status || "pending") as GenerationStep["status"],
+                    fileType: obj.fileType ? String(obj.fileType) as GenerationStep["fileType"] : undefined,
+                    lineCount: typeof obj.lineCount === "number" ? obj.lineCount : undefined,
+                  } satisfies GenerationStep;
+                })
+                .filter((step) => step.id.trim().length > 0);
+            }
+
+            const existingBuildPlan = String(existingSession.build_plan || "").trim();
+            if (existingBuildPlan) streamedBuildPlan = existingBuildPlan;
           }
-
-          const existingBuildPlan = String(existingSession.build_plan || '').trim();
-          if (existingBuildPlan) streamedBuildPlan = existingBuildPlan;
-        }
-      } catch {
-        // Best-effort; fall back to fresh steps.
-      }
-
-      // Ensure init step exists for UI consistency.
-      if (!steps.some((s) => s.id === 'init')) {
-        steps = [{
-          id: 'init',
-          label: 'Analyzing requirements',
-          status: 'in-progress',
-        }, ...steps];
-      }
-
-      // Only seed the session once (avoid overwriting progress on retries).
-      await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan || undefined);
-    }
-
-    const seenFiles = new Set<string>(
-      steps
-        .map((s) => String(s.id || '').trim())
-        .filter((id) => id && id !== 'init' && id !== 'preview')
-    );
-    let totalTokens = 0;
-    let sawProjectClose = false;
-    let lastTokenScanIndex = 0;
-    let buildPlanStartPos: number | null = null;
-    let openFileName: string | null = null;
-    const fileLineCounts = new Map<string, number>();
-
-    // Chunk handler for all providers
-    const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
-      fullText += chunkText;
-
-      // Track token usage
-      if (usageMetadata?.candidatesTokenCount) {
-        totalTokens = usageMetadata.candidatesTokenCount;
-      }
-
-      let dirty = false;
-
-      // Mark init as completed after first chunk
-      if (steps[0].status === 'in-progress' && fullText.length > 50) {
-        steps[0].status = 'completed';
-        dirty = true;
-      }
-
-      // Track newlines (best-effort) for the currently open file.
-      if (openFileName) {
-        const addedLines = (chunkText.match(/\n/g) || []).length;
-        if (addedLines) {
-          fileLineCounts.set(openFileName, (fileLineCounts.get(openFileName) || 0) + addedLines);
-        }
-      }
-
-      // Incremental token scan to avoid O(n^2) regex over large outputs (Pro can be huge).
-      const scanStart = Math.max(0, Math.min(lastTokenScanIndex, fullText.length));
-      const scanText = fullText.slice(scanStart);
-      const tokenRegex = /<build_plan>|<\/build_plan>|<file name="([^"]+)">|<\/file>|<\/project>/g;
-      let match: RegExpExecArray | null;
-      while ((match = tokenRegex.exec(scanText)) !== null) {
-        const absoluteIndex = scanStart + (match.index || 0);
-        const token = match[0];
-
-        if (token === '<build_plan>') {
-          if (!streamedBuildPlan && buildPlanStartPos == null) {
-            buildPlanStartPos = absoluteIndex + token.length;
-          }
-          continue;
+        } catch {
+          // Best-effort; fall back to fresh steps.
         }
 
-        if (token === '</build_plan>') {
-          if (!streamedBuildPlan && buildPlanStartPos != null) {
-            streamedBuildPlan = fullText.slice(buildPlanStartPos, absoluteIndex).trim();
-            buildPlanStartPos = null;
-            dirty = true;
-          }
-          continue;
+        // Ensure init step exists for UI consistency.
+        if (!steps.some((s) => s.id === "init")) {
+          steps = [{
+            id: "init",
+            label: "Analyzing requirements",
+            status: "in-progress",
+          }, ...steps];
         }
 
-        if (token === '</project>') {
-          sawProjectClose = true;
+        // Only seed the session once (avoid overwriting progress on retries).
+        await updateSessionProgress(
+          supabase,
+          sessionId,
+          'generating',
+          steps,
+          undefined,
+          streamedBuildPlan || undefined
+        );
+      }
+
+      const seenFiles = new Set<string>(
+        steps
+          .map((s) => String(s.id || "").trim())
+          .filter((id) => id && id !== "init" && id !== "preview")
+      );
+      let totalTokens = 0;
+      let sawProjectClose = false;
+      let lastTokenScanIndex = 0;
+      let buildPlanStartPos: number | null = null;
+      let openFileName: string | null = null;
+      const fileLineCounts = new Map<string, number>();
+
+      // Chunk handler for all providers
+      const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
+        fullText += chunkText;
+
+        // Track token usage
+        if (usageMetadata?.candidatesTokenCount) {
+          totalTokens = usageMetadata.candidatesTokenCount;
+        }
+
+        let dirty = false;
+
+        // Mark init as completed after first chunk
+        if (steps[0].status === "in-progress" && fullText.length > 50) {
+          steps[0].status = "completed";
           dirty = true;
-          break;
         }
 
-        if (token === '</file>') {
-          if (openFileName) {
-            const step = steps.find((s) => s.id === openFileName);
-            if (step && step.status !== 'completed') {
-              step.status = 'completed';
-              const lines = (fileLineCounts.get(openFileName) || 0) + 1;
-              step.lineCount = lines;
+        // Track newlines (best-effort) for the currently open file.
+        if (openFileName) {
+          const addedLines = (chunkText.match(/\n/g) || []).length;
+          if (addedLines) {
+            fileLineCounts.set(openFileName, (fileLineCounts.get(openFileName) || 0) + addedLines);
+          }
+        }
+
+        // Incremental token scan to avoid O(n^2) regex over large outputs (Pro can be huge).
+        const scanStart = Math.max(0, Math.min(lastTokenScanIndex, fullText.length));
+        const scanText = fullText.slice(scanStart);
+        const tokenRegex = /<build_plan>|<\/build_plan>|<file name="([^"]+)">|<\/file>|<\/project>/g;
+        let match: RegExpExecArray | null;
+        while ((match = tokenRegex.exec(scanText)) !== null) {
+          const absoluteIndex = scanStart + (match.index || 0);
+          const token = match[0];
+
+          if (token === "<build_plan>") {
+            if (!streamedBuildPlan && buildPlanStartPos == null) {
+              buildPlanStartPos = absoluteIndex + token.length;
+            }
+            continue;
+          }
+
+          if (token === "</build_plan>") {
+            if (!streamedBuildPlan && buildPlanStartPos != null) {
+              streamedBuildPlan = fullText.slice(buildPlanStartPos, absoluteIndex).trim();
+              buildPlanStartPos = null;
               dirty = true;
             }
-            openFileName = null;
+            continue;
           }
-          continue;
-        }
 
-        const fileName = String(match[1] || '').trim();
-        if (fileName) {
-          openFileName = fileName;
-          if (!seenFiles.has(fileName)) {
-            seenFiles.add(fileName);
-            const action = existingFileNames.has(fileName) ? 'Updating' : 'Creating';
-            steps.push({
-              id: fileName,
-              label: `${action} ${fileName}`,
-              status: 'in-progress',
-              fileType: getFileType(fileName),
-            });
+          if (token === "</project>") {
+            sawProjectClose = true;
             dirty = true;
+            break;
+          }
+
+          if (token === "</file>") {
+            if (openFileName) {
+              const step = steps.find((s) => s.id === openFileName);
+              if (step && step.status !== "completed") {
+                step.status = "completed";
+                const lines = (fileLineCounts.get(openFileName) || 0) + 1;
+                step.lineCount = lines;
+                dirty = true;
+              }
+              openFileName = null;
+            }
+            continue;
+          }
+
+          const fileName = String(match[1] || "").trim();
+          if (fileName) {
+            openFileName = fileName;
+            if (!seenFiles.has(fileName)) {
+              seenFiles.add(fileName);
+              const action = existingFileNames.has(fileName) ? "Updating" : "Creating";
+              steps.push({
+                id: fileName,
+                label: `${action} ${fileName}`,
+                status: "in-progress",
+                fileType: getFileType(fileName),
+              });
+              dirty = true;
+            }
           }
         }
+
+        // Move scan index forward but keep a small overlap to catch split tokens across chunks.
+        lastTokenScanIndex = Math.max(0, fullText.length - 512);
+
+        if (dirty && sessionId) {
+          await updateSessionProgress(
+            supabase,
+            sessionId,
+            'generating',
+            steps,
+            undefined,
+            streamedBuildPlan
+          );
+        }
+
+        if (sawProjectClose) return false;
+
+        return true;
+      };
+
+      // Gemini-only generation
+      const inlineParts = await toGeminiInlineDataParts(attachments);
+      const contents = inlineParts.length
+        ? [{ role: "user", parts: [{ text: finalPrompt }, ...inlineParts] }]
+        : finalPrompt;
+
+      const maxOutputTokens = (() => {
+        const isPro = String(modelId || "").includes("3.1-pro");
+        const envName = isPro ? "AETHER_GEMINI_MAX_OUTPUT_TOKENS_PRO" : "AETHER_GEMINI_MAX_OUTPUT_TOKENS_FLASH";
+        const raw = Number(Deno.env.get(envName) || "");
+        if (Number.isFinite(raw) && raw > 0) {
+          return Math.min(Math.max(Math.round(raw), 2048), 65536);
+        }
+        return isPro ? 65536 : 65536;
+      })();
+
+      await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk, { maxOutputTokens });
+
+      // Parse the final response
+      const project = parseXmlResponse(fullText);
+      validateParsedProject(project, fullText);
+
+      // Add preview step
+      if (project.previewCode) {
+        steps.push({
+          id: "preview",
+          label: "Generating live preview",
+          status: "completed",
+        });
       }
 
-      // Move scan index forward but keep a small overlap to catch split tokens across chunks.
-      lastTokenScanIndex = Math.max(0, fullText.length - 512);
-
-      if (dirty && sessionId) {
-        await updateSessionProgress(supabase, sessionId, 'generating', steps, undefined, streamedBuildPlan);
+      // Mark session as completed
+      if (sessionId) {
+        await updateSessionProgress(
+          supabase,
+          sessionId,
+          'completed',
+          steps,
+          undefined
+        );
       }
 
-      if (sawProjectClose) return false;
-
-      return true;
+      return { ...project, tokenCount: totalTokens };
     };
 
-    // Gemini-only generation
-    const inlineParts = await toGeminiInlineDataParts(attachments);
-    const contents = inlineParts.length
-      ? [{ role: 'user', parts: [{ text: finalPrompt }, ...inlineParts] }]
-      : finalPrompt;
-
-    const maxOutputTokens = (() => {
-      const isPro = String(modelId || '').includes('3.1-pro');
-      const envName = isPro ? 'AETHER_GEMINI_MAX_OUTPUT_TOKENS_PRO' : 'AETHER_GEMINI_MAX_OUTPUT_TOKENS_FLASH';
-      const raw = Number(Deno.env.get(envName) || '');
-      if (Number.isFinite(raw) && raw > 0) {
-        return Math.min(Math.max(Math.round(raw), 2048), 65536);
-      }
-      // Pro is slower; keep it generous but not "infinite".
-      return isPro ? 24576 : 65536;
-    })();
-
-    await generateWithGemini(apiKey, modelId, contents, SYSTEM_INSTRUCTION, handleChunk, { maxOutputTokens });
-
-    // Parse the final response
-    const project = parseXmlResponse(fullText);
-
-    // Add preview step
-    if (project.previewCode) {
-      steps.push({
-        id: 'preview',
-        label: 'Generating live preview',
-        status: 'completed'
-      });
-    }
-
-    // Mark session as completed
-    if (sessionId) {
-      await updateSessionProgress(supabase, sessionId, 'completed', steps);
-    }
+    const result = await executeGeneration();
 
     return new Response(
-      JSON.stringify({ ...project, tokenCount: totalTokens }),
+      JSON.stringify(result),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
 
   } catch (error: unknown) {
     console.error("Error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Unknown error";
-
-    // Check for common API errors
-    if (errorMessage.includes('401') || errorMessage.includes('invalid_api_key') || errorMessage.includes('Unauthorized')) {
-      return new Response(
-        JSON.stringify({ error: "Invalid API key. Please check your API key in Settings -> API Keys.", code: 'INVALID_API_KEY' }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    if (errorMessage.includes('429') || errorMessage.includes('rate_limit') || errorMessage.includes('quota')) {
-      return new Response(
-        JSON.stringify({ error: "API rate limit exceeded. Please try again later or check your API usage.", code: 'RATE_LIMIT' }),
-        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
+    const payload = getErrorPayload(error);
     return new Response(
-      JSON.stringify({ error: errorMessage }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      JSON.stringify(payload.body),
+      { status: payload.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
 });
@@ -1024,4 +1051,68 @@ function parseXmlResponse(text: string) {
   }
 
   return project;
+}
+
+function buildGenerationError(message: string, code: string) {
+  const error = new Error(message) as Error & { code?: string };
+  error.code = code;
+  return error;
+}
+
+function countMatches(text: string, pattern: RegExp) {
+  return (String(text || "").match(pattern) || []).length;
+}
+
+function validateParsedProject(
+  project: {
+    files: Array<{ name: string; content: string; type: string }>;
+    previewCode: string;
+    buildPlan: string;
+    buildSummary: string;
+  },
+  rawText: string
+) {
+  const source = String(rawText || "");
+  if (!source.includes("</project>")) {
+    throw buildGenerationError(
+      "Generation ended before closing the project. Please retry.",
+      "INCOMPLETE_GENERATION"
+    );
+  }
+
+  const openedFiles = countMatches(source, /<file name="[^"]+">/g);
+  const closedFiles = countMatches(source, /<\/file>/g);
+  if (openedFiles !== closedFiles) {
+    throw buildGenerationError(
+      "Generation ended before all files were fully written. Please retry.",
+      "INCOMPLETE_GENERATION"
+    );
+  }
+
+  const normalizedFiles = project.files.filter((file) => String(file.name || "").trim());
+  project.files = normalizedFiles;
+
+  const htmlFile =
+    normalizedFiles.find((file) => String(file.name || "").trim().toLowerCase() === "index.html")
+    || normalizedFiles.find((file) => String(file.name || "").trim().toLowerCase().endsWith(".html"));
+
+  if (!project.previewCode && htmlFile?.content?.trim()) {
+    project.previewCode = htmlFile.content.trim();
+  }
+
+  if (!htmlFile && project.previewCode.trim()) {
+    project.files.unshift({
+      name: "index.html",
+      content: project.previewCode.trim(),
+      type: "html",
+    });
+    return;
+  }
+
+  if (!project.files.some((file) => file.type === "html") && !project.previewCode.trim()) {
+    throw buildGenerationError(
+      "Generation completed without a usable HTML page. Please retry.",
+      "GENERATION_NO_HTML_OUTPUT"
+    );
+  }
 }

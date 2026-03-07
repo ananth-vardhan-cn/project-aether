@@ -31,6 +31,7 @@ type StripeSubscription = {
   id?: string;
   customer?: unknown;
   status?: string;
+  current_period_start?: number;
   current_period_end?: number;
   metadata?: Record<string, unknown>;
   items?: {
@@ -146,6 +147,7 @@ export async function POST(request: Request) {
     const currentPriceId =
       asString(subscription.items?.data?.[0]?.price?.id) ||
       asString(subscription.items?.data?.[0]?.plan?.id);
+    const currentPeriodStart = toIsoDateTimeFromUnixSeconds(subscription.current_period_start);
     const currentPeriodEnd = toIsoDateTimeFromUnixSeconds(subscription.current_period_end);
 
     const existingTier =
@@ -163,6 +165,7 @@ export async function POST(request: Request) {
         billing_customer_id: customerId || null,
         billing_subscription_id: resetPlan ? null : asString(subscription.id) || null,
         billing_price_id: resetPlan ? null : currentPriceId || null,
+        billing_current_period_start: resetPlan ? null : currentPeriodStart,
         billing_current_period_end: resetPlan ? null : currentPeriodEnd,
         subscription_tier: effectiveTier,
         subscription_status: effectiveStatus,
@@ -174,6 +177,7 @@ export async function POST(request: Request) {
       const schemaMissing =
         message.includes("billing_customer_id") ||
         message.includes("billing_price_id") ||
+        message.includes("billing_current_period_start") ||
         message.includes("subscription_tier") ||
         message.includes("subscription_status");
       if (!schemaMissing) {

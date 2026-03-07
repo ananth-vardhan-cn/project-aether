@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
+import { AccessError, enforceGate, getComponentGate } from "@/lib/access-gating";
 import { withIsolatedHtmlPreviewHeaders } from "@/lib/html-preview-security";
 import { coerceComponentCodeObjectPath, normalizeComponentStorageSlug } from "@/lib/storage-path-guards";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -23,6 +24,12 @@ export async function GET(request: Request, { params }: RouteProps) {
   const stage = stageParam === "light" ? "light" : "dark";
 
   try {
+    const gate = await getComponentGate(slug);
+    if (!gate) {
+      return NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+    await enforceGate(request, gate);
+
     const admin = getSupabaseAdminClient();
     const { data, error } = await admin
       .from("components_library")
@@ -62,7 +69,10 @@ export async function GET(request: Request, { params }: RouteProps) {
     return new NextResponse(html, {
       headers: withIsolatedHtmlPreviewHeaders(),
     });
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof AccessError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 }

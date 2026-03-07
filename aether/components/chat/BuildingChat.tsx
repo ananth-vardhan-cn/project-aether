@@ -4,7 +4,8 @@ import { MessageRole, ViewState, AI_MODELS, type ChatAttachment } from '../../ty
 import { Icons } from '../ui/Icons';
 import { sanitizePrompt, getPromptLimits } from '../../lib/sanitize';
 import { getPreviewHtml } from '../../lib/siteFiles';
-import { BuildSummaryCard, PersistedActionsCard } from '../BuildCard';
+import { summarizeBuildPlan } from '@/lib/build-summary';
+import { BuildSummaryCard, LiveBuildProgressCard, PersistedActionsCard } from '../BuildCard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AssistantMessageActions } from './AssistantMessageActions';
 import { SystemErrorCard } from './SystemErrorCard';
@@ -121,7 +122,9 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
     const [showAllTrendingTemplates, setShowAllTrendingTemplates] = useState(false);
     const [showAllFreeTemplates, setShowAllFreeTemplates] = useState(false);
     const [showAllProTemplates, setShowAllProTemplates] = useState(false);
+    const [liveGenerationSeconds, setLiveGenerationSeconds] = useState(0);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const generationStartedAtRef = useRef<number | null>(null);
     const landingProjects = useMemo(() => {
         return [...projects]
             .filter((project) => project.files.length > 0 || project.previewCode)
@@ -163,6 +166,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
     const emptyStateMessage = hasProjectContext
         ? 'What do you want to change on this page? I can update layout, copy, sections, and styling.'
         : 'What do you want to create? I can generate a live preview of your app.';
+    const formattedBuildPlan = useMemo(() => summarizeBuildPlan(buildPlan), [buildPlan]);
 
     useEffect(() => {
         if (landingProjects.length <= 3) setShowAllLandingProjects(false);
@@ -246,6 +250,25 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
     }, [messages, generationSteps, isLoading, viewState]);
+
+    useEffect(() => {
+        if (!isLoading) {
+            generationStartedAtRef.current = null;
+            setLiveGenerationSeconds(0);
+            return;
+        }
+
+        const startAt = generationStartedAtRef.current ?? Date.now();
+        generationStartedAtRef.current = startAt;
+
+        const updateElapsed = () => {
+            setLiveGenerationSeconds(Math.max(1, Math.round((Date.now() - startAt) / 1000)));
+        };
+
+        updateElapsed();
+        const interval = window.setInterval(updateElapsed, 1000);
+        return () => window.clearInterval(interval);
+    }, [isLoading]);
 
     // Rotate placeholder prompts
     useEffect(() => {
@@ -399,7 +422,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                 </div>
 
 	                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-	                                    {visibleLandingProjects.map((project) => (
+	                                    {visibleLandingProjects.map((project, index) => (
                                             <div
                                                 key={project.id}
                                                 role="button"
@@ -890,80 +913,12 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
 
                     {/* Live Generation - Plan and steps show during streaming */}
                     {isLoading && ( 
-                        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300"> 
-                            {/* Badger label - hidden during auto-fix */} 
-                                {!isAutoFixing && ( 
-                                    <div className="flex items-center gap-2 mb-3"> 
-                                    <span className="text-base font-semibold tracking-tight text-foreground">Badger</span> 
-                                    </div> 
-                                )} 
- 
-                            {/* Thinking state - shows before build plan or file steps appear, hidden during auto-fix */} 
-                            {!isAutoFixing && !buildPlan && (generationSteps.length === 0 || (generationSteps.length === 1 && generationSteps[0].id === 'init')) && ( 
-                                <div className="flex items-center gap-3 mb-4"> 
-                                    <div className="w-5 h-5 rounded-full border-2 border-primary border-t-transparent animate-spin" /> 
-                                    <span className="text-sm text-muted-foreground animate-pulse">Thinking...</span> 
-                                </div> 
-                            )} 
- 
-                            {/* Build plan - shows as soon as streamed */} 
-                            {!isAutoFixing && buildPlan && ( 
-                                <div className="text-sm text-foreground leading-relaxed mb-4"> 
-                                    {buildPlan} 
-                                </div> 
-                            )} 
-
-                            {/* Live file creation steps - only show when there are actual file steps */}
-                            {generationSteps.length > 0 && !(generationSteps.length === 1 && generationSteps[0].id === 'init') && (
-                                <div className="mt-3"> 
-                                    {/* Header */} 
-                                    <div className="flex items-center gap-3 mb-3"> 
-                                        <div className="relative flex items-center justify-center w-5 h-5"> 
-                                            <div className="absolute w-2.5 h-2.5 bg-primary rounded-full animate-ping opacity-40" /> 
-                                            <div className="w-2 h-2 bg-primary rounded-full" /> 
-                                        </div> 
-                                        <span className="font-mono text-xs uppercase tracking-wider text-primary font-bold"> 
-                                            Building Project 
-                                        </span> 
-                                        <span className="text-muted-foreground text-xs font-mono"> 
-                                            {generationSteps.filter(s => s.status === 'completed').length}/{generationSteps.length} files 
-                                        </span> 
-                                    </div> 
- 
-                                    {/* Steps List */} 
-                                    <div className="space-y-1.5 max-h-[350px] overflow-y-auto custom-scrollbar"> 
-                                        {generationSteps.map((step) => ( 
-                                            <div key={step.id} className="flex items-center gap-3 py-2 text-xs font-mono"> 
-                                                <div className="w-5 h-5 flex items-center justify-center shrink-0"> 
-                                                    {step.status === 'completed' ? ( 
-                                                        <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400"> 
-                                                            <Icons.Check size={12} strokeWidth={3} /> 
-                                                        </div> 
-                                                    ) : step.status === 'in-progress' ? ( 
-                                                        <div className="w-5 h-5 rounded-full border-2 border-primary border-t-transparent animate-spin" /> 
-                                                    ) : ( 
-                                                        <div className="w-5 h-5 rounded-full border border-border bg-card" /> 
-                                                    )} 
-                                                </div> 
-                                                <span className={`flex-1 truncate ${step.status === 'completed' ? 'text-muted-foreground' : step.status === 'in-progress' ? 'text-foreground' : 'text-muted-foreground'}`}> 
-                                                    {step.label} 
-                                                </span> 
-                                                {step.lineCount && step.lineCount > 0 && ( 
-                                                    <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full"> 
-                                                        {step.lineCount} lines 
-                                                    </span> 
-                                                )} 
-                                                {step.status === 'in-progress' && ( 
-                                                    <span className="text-[10px] text-primary animate-pulse"> 
-                                                        writing... 
-                                                    </span> 
-                                                )} 
-                                            </div> 
-                                        ))} 
-                                    </div>
-                                </div>
-                            )}
-                        </div>
+                        <LiveBuildProgressCard
+                            buildPlan={formattedBuildPlan}
+                            steps={generationSteps}
+                            elapsedSeconds={liveGenerationSeconds}
+                            isAutoFixing={isAutoFixing}
+                        />
                     )}
                 </div>
             )}

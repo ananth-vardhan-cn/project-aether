@@ -1,17 +1,21 @@
 import { NextResponse } from "next/server";
 
+import { AccessError, enforceGate, getMarketplaceTemplateGate } from "@/lib/access-gating";
 import { downloadMarketplaceTextFile, getMarketplaceTemplateManifest } from "@/lib/marketplace-supabase";
 import { withIsolatedHtmlPreviewHeaders } from "@/lib/html-preview-security";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ slug: string }> }
-) {
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   try {
+    const gate = await getMarketplaceTemplateGate(slug);
+    if (!gate) {
+      return NextResponse.json({ error: "Preview not available." }, { status: 404 });
+    }
+    await enforceGate(request, gate);
+
     const manifest = await getMarketplaceTemplateManifest(slug);
     if (!manifest?.entryPath) {
       return NextResponse.json({ error: "Preview entry not found." }, { status: 404 });
@@ -30,7 +34,10 @@ export async function GET(
     return new NextResponse(withBase, {
       headers: withIsolatedHtmlPreviewHeaders(),
     });
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof AccessError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     return NextResponse.json({ error: "Preview not available." }, { status: 404 });
   }
 }

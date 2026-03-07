@@ -3,7 +3,7 @@ import "server-only";
 import { isIP } from "node:net";
 
 import sharp from "sharp";
-import { chromium } from "playwright";
+import { chromium, type Frame, type Page } from "playwright";
 
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
@@ -13,8 +13,7 @@ const CAPTURE_HEIGHT = 1000;
 const CAPTURE_TIMEOUT_MS = 25_000;
 const CARD_VIEWPORT_WIDTH = 1440;
 const CARD_VIEWPORT_HEIGHT = 900;
-const MIN_CONTENT_SCALE = 0.88;
-const MAX_CAPTURE_CONTENT_HEIGHT = Math.round(CARD_VIEWPORT_HEIGHT / MIN_CONTENT_SCALE);
+const HERO_CAPTURE_SETTLE_MS = 1_200;
 const MAX_AUTOMATIC_RETRIES = 2;
 const STALE_RUNNING_JOB_MS = 2 * 60_000;
 const RETRY_DELAYS_MS = [1_500, 4_000] as const;
@@ -350,114 +349,82 @@ async function runRemoteProjectCoverCapture(args: {
   };
 }
 
-function buildInlineCaptureDocument(args: {
-  title: string;
-  pageSlug: string;
-}) {
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${args.title || `${args.pageSlug} cover preview`}</title>
-      <style>
-        :root {
-          color-scheme: dark;
-          --frame-width: ${CAPTURE_WIDTH}px;
-          --frame-height: ${CAPTURE_HEIGHT}px;
-        --frame-padding: 48px;
-        --frame-radius: 36px;
-        --frame-background:
-          radial-gradient(circle at top, rgba(255, 255, 255, 0.08), transparent 48%),
-          linear-gradient(180deg, #151515 0%, #090909 100%);
-        --canvas-shadow: 0 30px 80px rgba(0, 0, 0, 0.42);
-        --canvas-radius: 28px;
+async function waitForHeroViewportCapture(target: Page | Frame, title: string) {
+  await target.waitForLoadState("domcontentloaded", { timeout: CAPTURE_TIMEOUT_MS }).catch(() => undefined);
+  await target.waitForLoadState("load", { timeout: CAPTURE_TIMEOUT_MS }).catch(() => undefined);
+  if ("waitForLoadState" in target) {
+    await target.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
+  }
+
+  await target.evaluate(async ({
+    title,
+    settleMs,
+  }: {
+    title: string;
+    settleMs: number;
+  }) => {
+    document.title = String(title || "");
+
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body?.scrollTo?.(0, 0);
+    } catch {
+      // ignore scroll failures
+    }
+
+    const images = Array.from(document.images || []);
+    await Promise.all(images.map((image) => {
+      try {
+        image.loading = "eager";
+        image.decoding = "sync";
+      } catch {
+        // ignore image hint failures
       }
-      * { box-sizing: border-box; }
-      html, body {
-        margin: 0;
-        min-height: 100%;
-        background: #050505;
-        color: #fff;
-        font-family: Arial, sans-serif;
+
+      if (image.complete) {
+        return Promise.resolve();
       }
-      body {
-        display: grid;
-        place-items: center;
-        padding: 24px;
+
+      return new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+
+        image.addEventListener("load", finish, { once: true });
+        image.addEventListener("error", finish, { once: true });
+        setTimeout(finish, settleMs);
+      });
+    }));
+
+    if (document.fonts && document.fonts.status !== "loaded") {
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => setTimeout(resolve, settleMs)),
+        ]);
+      } catch {
+        // ignore font loading timeout
       }
-      #capture-frame {
-        position: relative;
-        width: var(--frame-width);
-        height: var(--frame-height);
-        overflow: hidden;
-        border-radius: var(--frame-radius);
-        background: var(--frame-background);
-      }
-      #capture-canvas {
-        position: absolute;
-        inset: var(--frame-padding);
-        overflow: hidden;
-        border-radius: var(--canvas-radius);
-        background: rgba(255, 255, 255, 0.02);
-        box-shadow: var(--canvas-shadow);
-      }
-      #capture-shell {
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        transform-origin: top left;
-        opacity: 0;
-      }
-      #page-frame {
-        display: block;
-        border: 0;
-        background: #fff;
-      }
-      #status-pill {
-        position: absolute;
-        left: 28px;
-        top: 24px;
-        z-index: 10;
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 16px;
-        border-radius: 999px;
-        background: rgba(0, 0, 0, 0.35);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        backdrop-filter: blur(16px);
-        font-size: 14px;
-        letter-spacing: 0.02em;
-      }
-      #status-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 999px;
-        background: #3ddc97;
-        box-shadow: 0 0 16px rgba(61, 220, 151, 0.7);
-      }
-      body[data-ready="true"] #capture-shell { opacity: 1; }
-      body[data-ready="error"] #status-dot {
-        background: #ff6b6b;
-        box-shadow: 0 0 16px rgba(255, 107, 107, 0.7);
-      }
-    </style>
-  </head>
-  <body data-ready="false">
-    <div id="capture-frame">
-      <div id="status-pill">
-        <span id="status-dot"></span>
-        <span id="status-label">Preparing cover</span>
-      </div>
-      <div id="capture-canvas">
-        <div id="capture-shell">
-          <iframe id="page-frame" title="Inline preview" loading="eager"></iframe>
-        </div>
-      </div>
-    </div>
-  </body>
-</html>`;
+    }
+
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body?.scrollTo?.(0, 0);
+    } catch {
+      // ignore scroll failures
+    }
+  }, {
+    title,
+    settleMs: HERO_CAPTURE_SETTLE_MS,
+  });
 }
 
 async function runLocalProjectCoverCapture(args: {
@@ -469,11 +436,11 @@ async function runLocalProjectCoverCapture(args: {
   const inlineHtml = asString(requestPayload?.inlineHtml || "");
   const captureTitle = asString(requestPayload?.title || "").trim() || `${asString(args.job.page_slug || "home")} cover preview`;
   const useInlineHtml = inlineHtml.trim().length > 0;
-  const frameUrl = new URL(
-    `/api/projects/${encodeURIComponent(args.job.project_id)}/cover/frame`,
+  const pageUrl = new URL(
+    `/api/projects/${encodeURIComponent(args.job.project_id)}/cover/page`,
     args.requestOrigin,
   );
-  frameUrl.searchParams.set("page", asString(args.job.page_slug || "home") || "home");
+  pageUrl.searchParams.set("page", asString(args.job.page_slug || "home") || "home");
 
   const extraHTTPHeaders: Record<string, string> = {};
   const internalToken = getInternalPreviewToken();
@@ -493,139 +460,36 @@ async function runLocalProjectCoverCapture(args: {
     });
     const context = await browser.newContext({
       viewport: {
-        width: CAPTURE_WIDTH + 48,
-        height: CAPTURE_HEIGHT + 48,
+        width: CARD_VIEWPORT_WIDTH,
+        height: CARD_VIEWPORT_HEIGHT,
       },
       deviceScaleFactor: 1,
       extraHTTPHeaders,
     });
     const page = await context.newPage();
     if (useInlineHtml) {
-      await page.setContent(buildInlineCaptureDocument({
-        title: captureTitle,
-        pageSlug: asString(args.job.page_slug || "home") || "home",
-      }), {
+      await page.setContent(String(inlineHtml || ""), {
         waitUntil: "domcontentloaded",
         timeout: CAPTURE_TIMEOUT_MS,
       });
-      await page.locator("#page-frame").evaluate((node, html) => {
-        (node as HTMLIFrameElement).srcdoc = String(html || "");
-      }, inlineHtml);
-
-      const iframeHandle = await page.waitForSelector("#page-frame", { timeout: CAPTURE_TIMEOUT_MS });
-      const frame = await iframeHandle.contentFrame();
-      if (!frame) {
-        throw new Error("Cover preview frame did not initialize.");
-      }
-
-      await frame.waitForLoadState("domcontentloaded", { timeout: CAPTURE_TIMEOUT_MS }).catch(() => undefined);
-      await frame.waitForFunction(() => {
-        const images = Array.from(document.images || []);
-        return document.readyState === "complete" && images.every((image) => image.complete);
-      }, undefined, { timeout: CAPTURE_TIMEOUT_MS }).catch(() => undefined);
-      await frame.evaluate(async (title) => {
-        document.title = String(title || "");
-        if (document.fonts && document.fonts.status !== "loaded") {
-          try {
-            await Promise.race([
-              document.fonts.ready,
-              new Promise((resolve) => setTimeout(resolve, 800)),
-            ]);
-          } catch {
-            // ignore font loading timeout
-          }
-        }
-      }, captureTitle);
-
-      const desiredViewportHeight = await frame.evaluate(({
-        maxHeight,
-        minHeight,
-      }: {
-        maxHeight: number;
-        minHeight: number;
-      }) => {
-        const root = document.documentElement;
-        const body = document.body;
-        const measuredHeight = Math.max(
-          root ? root.scrollHeight : 0,
-          root ? root.offsetHeight : 0,
-          body ? body.scrollHeight : 0,
-          body ? body.offsetHeight : 0,
-          minHeight,
-        );
-        return Math.max(minHeight, Math.min(measuredHeight, maxHeight));
-      }, {
-        maxHeight: MAX_CAPTURE_CONTENT_HEIGHT,
-        minHeight: CARD_VIEWPORT_HEIGHT,
-      });
-
-      await page.evaluate(async ({
-        width,
-        height,
-      }: {
-        width: number;
-        height: number;
-      }) => {
-        const body = document.body;
-        const shell = document.getElementById("capture-shell") as HTMLDivElement | null;
-        const canvas = document.getElementById("capture-canvas") as HTMLDivElement | null;
-        const iframe = document.getElementById("page-frame") as HTMLIFrameElement | null;
-        const statusLabel = document.getElementById("status-label");
-        if (!body || !shell || !canvas || !iframe) {
-          throw new Error("Capture frame layout failed.");
-        }
-
-        const safePadding = 12;
-        const bounds = canvas.getBoundingClientRect();
-        const availableWidth = Math.max(bounds.width - safePadding * 2, 1);
-        const availableHeight = Math.max(bounds.height - safePadding * 2, 1);
-        const scale = Math.min(
-          availableWidth / width,
-          availableHeight / height,
-          1,
-        );
-        const scaledWidth = width * scale;
-        const scaledHeight = height * scale;
-        const left = Math.max((bounds.width - scaledWidth) / 2, safePadding);
-        const top = Math.max((bounds.height - scaledHeight) / 2, safePadding);
-
-        iframe.style.width = `${width}px`;
-        iframe.style.height = `${height}px`;
-        shell.style.width = `${width}px`;
-        shell.style.height = `${height}px`;
-        shell.style.left = `${left}px`;
-        shell.style.top = `${top}px`;
-        shell.style.transform = `scale(${scale})`;
-
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        body.dataset.ready = "true";
-        if (statusLabel) statusLabel.textContent = "Cover ready";
-      }, {
-        width: CARD_VIEWPORT_WIDTH,
-        height: desiredViewportHeight,
-      });
+      await waitForHeroViewportCapture(page, captureTitle);
     } else {
-      await page.goto(frameUrl.toString(), {
+      await page.goto(pageUrl.toString(), {
         waitUntil: "domcontentloaded",
         timeout: CAPTURE_TIMEOUT_MS,
       });
-      await page.waitForFunction(
-        () => document.body?.dataset.ready === "true" || document.body?.dataset.ready === "error",
-        undefined,
-        { timeout: CAPTURE_TIMEOUT_MS },
-      );
+      await waitForHeroViewportCapture(page, captureTitle);
     }
 
-    const readyState = await page.evaluate(() => document.body?.dataset.ready || "false");
-    if (readyState !== "true") {
-      const statusText = await page.locator("#status-label").textContent().catch(() => null);
-      throw new Error(statusText || "Cover preview did not become ready.");
-    }
-
-    const screenshotTarget = useInlineHtml ? "#page-frame" : "#capture-canvas";
-    const pngBytes = await page.locator(screenshotTarget).screenshot({
+    const pngBytes = await page.screenshot({
       type: "png",
       timeout: CAPTURE_TIMEOUT_MS,
+      clip: {
+        x: 0,
+        y: 0,
+        width: CARD_VIEWPORT_WIDTH,
+        height: CARD_VIEWPORT_HEIGHT,
+      },
     });
     const webpBytes = await sharp(pngBytes)
       .resize(CAPTURE_WIDTH, CAPTURE_HEIGHT, { fit: "cover" })

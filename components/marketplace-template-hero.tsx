@@ -28,6 +28,7 @@ type MarketplaceTemplateHeroProps = {
   authorInitial: string;
   authorAvatarUrl?: string;
   premium?: boolean;
+  previewRestricted?: boolean;
   remixable?: boolean;
   viewsCount?: number;
   remixesCount?: number;
@@ -42,6 +43,7 @@ export function MarketplaceTemplateHero({
   authorInitial,
   authorAvatarUrl,
   premium,
+  previewRestricted = false,
   remixable = true,
   viewsCount,
   remixesCount,
@@ -410,6 +412,7 @@ export function MarketplaceTemplateHero({
           slug={slug}
           entryPath={entryPath}
           activeTab={activeTab}
+          previewRestricted={previewRestricted}
         />
       </div>
     </>
