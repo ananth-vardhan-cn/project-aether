@@ -29,7 +29,7 @@ const GeminiOrbLogo = ({ size = 16 }: { size?: number }) => {
 export const ProviderLogo = ({
     provider,
     size = 16,
-    geminiVariant = 'image',
+    geminiVariant = 'orb',
 }: {
     provider: AIProvider;
     size?: number;

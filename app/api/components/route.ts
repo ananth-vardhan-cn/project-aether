@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
+import { normalizeComponentCategory } from "@/lib/components-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { startApiPerf } from "@/lib/server-perf";
 import { loadWithServerQueryCache } from "@/lib/server-query-cache";
@@ -15,6 +16,8 @@ export async function GET(request: Request) {
   const done = (response: NextResponse) => perf.finalize(response);
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
+  const categoryParam = String(url.searchParams.get("category") || "").trim();
+  const category = categoryParam ? normalizeComponentCategory(categoryParam) : undefined;
   const sort = parseListingSort(url.searchParams.get("sort"));
   const time = parseListingTimeframe(url.searchParams.get("time"));
   const page = parsePositiveInt(url.searchParams.get("page"), 1);
@@ -24,6 +27,7 @@ export async function GET(request: Request) {
   const cacheKey = [
     "components:list:v1",
     `q=${encodeURIComponent(q.trim().toLowerCase())}`,
+    `category=${category || "all"}`,
     `sort=${sort}`,
     `time=${time}`,
     `page=${page}`,
@@ -36,6 +40,7 @@ export async function GET(request: Request) {
       loader: () =>
         listComponentsSupabase({
           q,
+          category,
           page,
           limit: normalizedLimit,
           sort,
@@ -81,6 +86,7 @@ export async function POST(request: Request) {
     const form = await perf.measure("read_form_data", () => request.formData());
     const title = String(form.get("title") || "").trim();
     const description = String(form.get("description") || "").trim();
+    const category = normalizeComponentCategory(form.get("category"));
     const code = String(form.get("code") || "");
     const background = String(form.get("background") || "").trim() || undefined;
     const premium = String(form.get("premium") || "") === "true";
@@ -113,6 +119,7 @@ export async function POST(request: Request) {
         title,
         description,
         tags,
+        category,
         code,
         premium,
         background,

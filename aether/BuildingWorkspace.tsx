@@ -736,6 +736,25 @@ export function BuildingWorkspace({
         if (!currentProject) return '';
         return computeFilesSignature(removeFile(currentProject.files || [], 'snippets.json'));
     }, [currentProject]);
+    const publishBuildSummary = useMemo(() => {
+        if (currentBuildSummary.trim()) return currentBuildSummary.trim();
+        const messages = currentProject?.messages || [];
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+            const summary = String(messages[index]?.buildSummary || '').trim();
+            if (summary) return summary;
+        }
+        return '';
+    }, [currentBuildSummary, currentProject?.messages]);
+    const latestPublishPrompt = useMemo(() => {
+        const messages = currentProject?.messages || [];
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+            const message = messages[index];
+            if (String(message?.role || '').toLowerCase() !== 'user') continue;
+            const content = String(message?.content || '').trim();
+            if (content) return content;
+        }
+        return '';
+    }, [currentProject?.messages]);
     const currentProjectMessages = useMemo(() => currentProject?.messages || [], [currentProject?.messages]);
     const currentProjectFiles = useMemo(() => currentProject?.files || [], [currentProject?.files]);
 
@@ -1630,6 +1649,8 @@ export function BuildingWorkspace({
                     defaultName={currentProject.name}
                     defaultAuthor={user?.email?.split('@')[0] || 'You'}
                     defaultPageSlug={selectedPageSlug || 'home'}
+                    buildSummary={publishBuildSummary || undefined}
+                    latestPrompt={latestPublishPrompt || undefined}
                     projectPages={projectPages.map((page) => ({ pageSlug: page.pageSlug, name: page.name }))}
                     files={previewingVersion?.files || currentProject.files || []}
                     canPublish={Boolean(user?.id)}

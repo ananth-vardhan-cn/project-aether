@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, Files, Repeat2 } from "lucide-react";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { ModelSelector } from "@/aether/components/ModelSelector";
@@ -16,11 +16,13 @@ type Entitlements = {
   isPro: boolean;
 };
 
+const MARKETPLACE_RETURN_CONTEXT_KEY = "marketplace:return-context";
+const MARKETPLACE_RESTORE_SCROLL_KEY = "marketplace:restore-scroll";
+
 type MarketplaceTemplateHeroProps = {
   slug: string;
   entryPath?: string;
   title: string;
-  category: string;
   authorName: string;
   authorInitial: string;
   authorAvatarUrl?: string;
@@ -35,7 +37,6 @@ export function MarketplaceTemplateHero({
   slug,
   entryPath,
   title,
-  category,
   authorName,
   authorInitial,
   authorAvatarUrl,
@@ -45,6 +46,7 @@ export function MarketplaceTemplateHero({
   remixesCount,
   pagesCount,
 }: MarketplaceTemplateHeroProps) {
+  const router = useRouter();
   const { session } = useAuth();
   const defaultRemixModel =
     AI_MODELS.find((model) => model.id === "gemini-3.1-pro-preview") || AI_MODELS[0];
@@ -59,6 +61,11 @@ export function MarketplaceTemplateHero({
   const remixPanelRef = useRef<HTMLDivElement | null>(null);
   const isProTemplate = Boolean(premium);
   const canRemixTemplate = Boolean(remixable);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [slug]);
 
   useEffect(() => {
     let active = true;
@@ -193,14 +200,38 @@ export function MarketplaceTemplateHero({
     void startRemix({ autoAdapt: true });
   };
 
+  const handleReturnToMarketplace = () => {
+    if (typeof window === "undefined") {
+      router.push("/marketplace");
+      return;
+    }
+    try {
+      const raw = window.sessionStorage.getItem(MARKETPLACE_RETURN_CONTEXT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { href?: string };
+        const href =
+          typeof parsed.href === "string" && parsed.href.trim()
+            ? parsed.href
+            : "/marketplace";
+        window.sessionStorage.setItem(MARKETPLACE_RESTORE_SCROLL_KEY, "1");
+        router.push(href, { scroll: false });
+        return;
+      }
+    } catch {}
+    router.push("/marketplace");
+  };
+
   return (
     <>
       <section className="marketplace-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
         <p className="marketplace-detail-hero__crumb text-xs font-medium text-muted-foreground">
-          <Link href="/marketplace" className="marketplace-detail-hero__crumb-link hover:text-foreground">
+          <button
+            type="button"
+            onClick={handleReturnToMarketplace}
+            className="marketplace-detail-hero__crumb-link hover:text-foreground"
+          >
             Templates
-          </Link>
-          <span className="mx-1 opacity-60">&gt;</span> {category}
+          </button>
         </p>
         <div className="mt-3">
           <h1 className="marketplace-detail-hero__title max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">

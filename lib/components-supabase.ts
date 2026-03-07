@@ -99,6 +99,7 @@ export async function listComponentsSupabase(args?: {
   page?: number;
   limit?: number;
   q?: string;
+  category?: ComponentCategory;
   sort?: ListingSort;
   time?: ListingTimeframe;
 }): Promise<{ items: ComponentSummary[]; hasMore: boolean }> {
@@ -109,6 +110,7 @@ export async function listComponentsSupabase(args?: {
   const to = from + limit; // fetch 1 extra for hasMore
 
   const q = String(args?.q || "").trim();
+  const category = args?.category;
   const sort = args?.sort ?? "latest";
   const time = args?.time ?? "all";
   const timeCutoffIso = getTimeCutoffIso(time);
@@ -137,6 +139,10 @@ export async function listComponentsSupabase(args?: {
       const pattern = `%${safeQ}%`;
       query = query.or(`title.ilike.${pattern},description.ilike.${pattern}`);
     }
+  }
+
+  if (category) {
+    query = query.eq("category", category);
   }
 
   let data: unknown = null;

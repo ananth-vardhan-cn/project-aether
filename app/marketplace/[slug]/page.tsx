@@ -5,7 +5,10 @@ import type { ReactNode } from "react";
 import { MarketplaceTemplateHero } from "@/components/marketplace-template-hero";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { CoverMedia } from "@/components/ui/cover-media";
-import type { MarketplaceTemplate } from "@/lib/marketplace-types";
+import {
+  inferTemplateCategory,
+  type MarketplaceTemplate,
+} from "@/lib/marketplace-types";
 import {
   getMarketplaceTemplateBySlug,
   listMoreTemplatesByCreatorSupabase,
@@ -37,7 +40,12 @@ export default async function MarketplaceDetailPage({
   const authorInitial = authorName.slice(0, 1).toUpperCase();
   const tags = detail.tags;
   const pages = detail.pages;
-  const category = inferTemplateCategory(detail.summary, detail.keyFeatures, tags);
+  const category = template.category || inferTemplateCategory({
+    title: template.name,
+    summary: detail.summary,
+    keyFeatures: detail.keyFeatures,
+    tags,
+  });
   const moreFromCreator = template.createdBy
     ? await listMoreTemplatesByCreatorSupabase({
         creatorId: template.createdBy,
@@ -59,7 +67,6 @@ export default async function MarketplaceDetailPage({
         slug={template.slug}
         entryPath={template.entryPath}
         title={template.name}
-        category={category}
         authorName={authorName}
         authorInitial={authorInitial}
         authorAvatarUrl={template.authorAvatarUrl}
@@ -93,10 +100,6 @@ export default async function MarketplaceDetailPage({
               <InfoStat
                 label="Created"
                 value={formatCreatedDate(template.createdAt)}
-              />
-              <InfoStat
-                label="Category"
-                value={category}
               />
               {hasPositiveMetric(template.viewsCount) ? (
                 <InfoStat
@@ -234,7 +237,7 @@ export default async function MarketplaceDetailPage({
               href={`/marketplace?q=${encodeURIComponent(category)}`}
               className="marketplace-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
-              Browse all {category.toLowerCase()} templates →
+              Browse matching templates →
             </a>
           </div>
           <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -374,18 +377,3 @@ function isTemplateRemixable(template: MarketplaceTemplate) {
   return !Boolean(template.isPrivate) && template.shareSourceCode !== false;
 }
 
-function inferTemplateCategory(summary: string, keyFeatures: string[], tags: string[]) {
-  const context = `${summary} ${keyFeatures.join(" ")} ${tags.join(" ")}`.toLowerCase();
-  const has = (pattern: RegExp) => pattern.test(context);
-
-  if (has(/ecommerce|shop|store|checkout|product catalog|cart/)) return "Ecommerce";
-  if (has(/dashboard|analytics|admin panel|metrics|reporting/)) return "Dashboard";
-  if (has(/agency|marketing|social media|brand|campaign/)) return "Agency";
-  if (has(/portfolio|creative|designer|studio|showcase/)) return "Portfolio";
-  if (has(/saas|subscription|onboarding|pricing|product-led/)) return "SaaS";
-  if (has(/finance|fintech|payments|banking|revenue/)) return "Finance";
-  if (has(/devtools|developer|api|infrastructure|ci\/cd|technology/)) return "Technology";
-  if (has(/blog|documentation|knowledge base|content/)) return "Content";
-
-  return "Web";
-}

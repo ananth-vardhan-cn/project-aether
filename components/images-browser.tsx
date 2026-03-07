@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ImageRatio, ImageSet, ImageVariant } from "@/lib/images-data";
 import { imageSets } from "@/lib/images-data";
@@ -74,6 +75,11 @@ type ImagesBrowseState = {
   mineOnly: boolean;
 };
 
+type UploadsCachePayload = {
+  savedAt: number;
+  uploads: ImageSet[];
+};
+
 const timeOptions: DropdownOption<TimeFilter>[] = [
   { value: "all", label: "All Time" },
   { value: "trending", label: "Trending" },
@@ -88,6 +94,8 @@ const ratioOptions: DropdownOption<"all" | ImageRatio>[] = [
   { value: "landscape", label: "Landscape" },
   { value: "square", label: "Square" },
 ];
+
+const UPLOADS_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const genresFromSets = (sets: ImageSet[]) => {
   const set = new Set<string>();
@@ -176,6 +184,46 @@ const parseBrowseState = (paramsString: string): ImagesBrowseState => {
   return { query, sort, timeFilter, ratioFilter, genreFilter, mineOnly };
 };
 
+const getUploadsCacheKey = (userId?: string | null) =>
+  `images.uploads:${userId ?? "anonymous"}`;
+
+const readUploadsCache = (userId?: string | null) => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(getUploadsCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UploadsCachePayload;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.savedAt !== "number" ||
+      !Array.isArray(parsed.uploads)
+    ) {
+      return null;
+    }
+    return {
+      uploads: parsed.uploads,
+      isFresh: now() - parsed.savedAt < UPLOADS_CACHE_TTL_MS,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeUploadsCache = (userId: string | null | undefined, uploads: ImageSet[]) => {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: UploadsCachePayload = {
+      savedAt: now(),
+      uploads,
+    };
+    window.sessionStorage.setItem(
+      getUploadsCacheKey(userId),
+      JSON.stringify(payload)
+    );
+  } catch {}
+};
+
 type ImagesBrowserProps = {
   initialAssetId?: string | null;
 };
@@ -208,6 +256,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
   const [isDownloading4k, setIsDownloading4k] = useState(false);
   const [detailActionMessage, setDetailActionMessage] = useState<string | null>(null);
   const [isSavingUploads, setIsSavingUploads] = useState(false);
+  const [hasLoadedUploads, setHasLoadedUploads] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -217,6 +266,19 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
 
   useEffect(() => {
     let active = true;
+    setHasLoadedUploads(false);
+    const cachedUploads = readUploadsCache(user?.id);
+    if (cachedUploads?.uploads) {
+      setUploads(cachedUploads.uploads);
+      if (cachedUploads.isFresh) {
+        setHasLoadedUploads(true);
+        return () => {
+          active = false;
+        };
+      }
+    } else {
+      setUploads([]);
+    }
     const run = async () => {
       try {
         const headers: Record<string, string> = {};
@@ -261,9 +323,14 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
           .filter(Boolean) as ImageSet[];
 
         setUploads(sets);
+        writeUploadsCache(user?.id, sets);
       } catch {
         if (!active) return;
         setDetailActionMessage("Unable to load image library.");
+      } finally {
+        if (active) {
+          setHasLoadedUploads(true);
+        }
       }
     };
 
@@ -271,7 +338,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
     return () => {
       active = false;
     };
-  }, [session?.access_token]);
+  }, [session?.access_token, user?.id]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -357,9 +424,15 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
 
   const routeTarget = useMemo(() => {
     if (!initialAssetId) return null;
-    const directSet = allSets.find((set) => set.id === initialAssetId);
+    const directSet = allSets.find(
+      (set) =>
+        set.id === initialAssetId ||
+        set.variants.some((variant) => variant.id === initialAssetId)
+    );
     if (directSet) {
-      const variant = getDefaultVariant(directSet);
+      const variant =
+        directSet.variants.find((entry) => entry.id === initialAssetId) ??
+        getDefaultVariant(directSet);
       if (!variant) return null;
       return { set: directSet, variant };
     }
@@ -460,26 +533,32 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
   useEffect(() => {
     if (!initialAssetId) return;
     if (routeTarget) {
-      setActiveImage(routeTarget);
-      setViewsBySetId((prev) => {
-        const nextViews = {
-          ...prev,
-          [routeTarget.set.id]: (prev[routeTarget.set.id] ?? 0) + 1,
-        };
-        try {
-          window.sessionStorage.setItem(
-            "images.viewsBySetId",
-            JSON.stringify(nextViews)
-          );
-        } catch {}
-        return nextViews;
-      });
+      const isSameImage =
+        activeImage?.set.id === routeTarget.set.id &&
+        activeImage.variant.id === routeTarget.variant.id;
+      if (!isSameImage) {
+        setActiveImage(routeTarget);
+        setViewsBySetId((prev) => {
+          const nextViews = {
+            ...prev,
+            [routeTarget.set.id]: (prev[routeTarget.set.id] ?? 0) + 1,
+          };
+          try {
+            window.sessionStorage.setItem(
+              "images.viewsBySetId",
+              JSON.stringify(nextViews)
+            );
+          } catch {}
+          return nextViews;
+        });
+      }
       return;
     }
+    if (!hasLoadedUploads) return;
     setActiveImage(null);
     const listQuery = searchParamsString ? `?${searchParamsString}` : "";
     router.replace(`/images${listQuery}`, { scroll: false });
-  }, [initialAssetId, routeTarget, router, searchParamsString]);
+  }, [activeImage, hasLoadedUploads, initialAssetId, routeTarget, router, searchParamsString]);
 
   const handleUpload = async (file: File) => {
     if (!canUploadImages) return;
@@ -527,6 +606,14 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
 
   const setActiveImageWithRoute = useCallback(
     (next: ActiveImage, mode: "push" | "replace" = "push") => {
+      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+      const target = `${getImageDetailHref(next.variant.id)}${listQuery}`;
+      const current = `${pathname}${listQuery}`;
+      if (current === target) return;
+      if (!initialAssetId && mode === "push" && pathname === "/images") {
+        router.push(target, { scroll: false });
+        return;
+      }
       setActiveImage(next);
       setViewsBySetId((prev) => {
         const nextViews = {
@@ -541,17 +628,13 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
         } catch {}
         return nextViews;
       });
-      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
-      const target = `${getImageDetailHref(next.variant.id)}${listQuery}`;
-      const current = `${pathname}${listQuery}`;
-      if (current === target) return;
       if (mode === "replace") {
         router.replace(target, { scroll: false });
         return;
       }
       router.push(target, { scroll: false });
     },
-    [pathname, router, searchParamsString]
+    [initialAssetId, pathname, router, searchParamsString]
   );
 
   const openImage = useCallback(
@@ -758,6 +841,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
         setUploads((prev) => {
           const seen = new Set(prev.map((s) => s.id));
           const next = [...created.filter((s) => !seen.has(s.id)), ...prev];
+          writeUploadsCache(user?.id, next);
           return next;
         });
         setMineOnly(true);
@@ -781,6 +865,120 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
       setIsSavingUploads(false);
     }
   };
+
+  const activeImageModal =
+    activeImage && typeof document !== "undefined"
+      ? createPortal(
+          <div className="images-browser__modal fixed inset-0 z-[220] bg-black/75 p-4 backdrop-blur-[1px]">
+            <button
+              type="button"
+              className="absolute inset-0"
+              onClick={closePreview}
+              aria-label="Close image preview"
+            />
+            <div className="images-browser__modal-frame relative z-[221] mx-auto flex h-[min(92vh,920px)] w-[min(97vw,1520px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_120px_rgba(0,0,0,0.75)] lg:flex-row">
+              <div className="images-browser__modal-media relative min-h-[320px] flex-1 bg-[#06080d]">
+                <img
+                  src={activeImage.variant.src}
+                  alt={activeImage.set.title}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <aside className="images-browser__detail flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <h2 className="images-browser__detail-title text-xl font-semibold leading-tight text-white">
+                    {activeImage.set.title}
+                  </h2>
+                  <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
+                    {getSetDescription(activeImage.set)}
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {activeImage.set.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="images-browser__detail-tag rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="mt-6 space-y-2.5">
+                    <DetailAction
+                      label={isDownloading4k ? "Downloading..." : "Download 4K"}
+                      description="Commercial use available for Pro users."
+                      onClick={() => void handleDownload4k()}
+                      disabled={isDownloading4k || isCheckingEntitlements}
+                    />
+                    <DetailAction
+                      label="Remix Image"
+                      description="Coming soon."
+                      onClick={handleRemixImage}
+                      disabled
+                      badgeLabel="Soon"
+                    />
+                    <DetailAction
+                      label="Remove BG"
+                      description="Coming soon."
+                      onClick={handleRemoveBackground}
+                      disabled
+                      badgeLabel="Soon"
+                    />
+                  </div>
+                  {isCheckingEntitlements ? (
+                    <p className="mt-3 text-[11px] text-white/50">Checking your plan...</p>
+                  ) : null}
+                  {!user ? (
+                    <p className="mt-3 text-[11px] text-white/50">
+                      Sign in to use Pro image actions.
+                    </p>
+                  ) : null}
+                  {detailActionMessage ? (
+                    <p className="images-browser__detail-message mt-3 text-[11px] text-white/60">
+                      {detailActionMessage}
+                    </p>
+                  ) : null}
+
+                  <div className="images-browser__detail-meta mt-auto border-t border-white/10 pt-4">
+                    <a
+                      href="#"
+                      onClick={(event) => event.preventDefault()}
+                      className="images-browser__detail-author text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
+                    >
+                      by {activeImage.set.owner === "me" ? "You" : "Badger"}
+                    </a>
+                    <div className="images-browser__detail-stats mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
+                      <span className="inline-flex items-center gap-1.5">
+                        <EyeIcon className="size-3.5" />
+                        {getSetViews(activeImage.set) + (viewsBySetId[activeImage.set.id] ?? 0)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock3Icon className="size-3.5" />
+                        {ratioLabel[activeImage.variant.ratio]} (
+                        {getAspectLabel(activeImage.variant)})
+                      </span>
+                      <span>
+                        {activeImage.variant.width && activeImage.variant.height
+                          ? `${activeImage.variant.width} x ${activeImage.variant.height}`
+                          : "Unknown size"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+              <button
+                type="button"
+                onClick={closePreview}
+                className="images-browser__modal-close absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
+                aria-label="Close"
+              >
+                <XIcon className="size-4" />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <div className="images-browser space-y-6">
@@ -985,115 +1183,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
         )}
       </div>
 
-      {activeImage ? (
-        <div className="images-browser__modal fixed inset-0 z-[220] bg-black/75 p-4 backdrop-blur-[1px]">
-          <button
-            type="button"
-            className="absolute inset-0"
-            onClick={closePreview}
-            aria-label="Close image preview"
-          />
-          <div className="images-browser__modal-frame relative z-[221] mx-auto flex h-[min(92vh,920px)] w-[min(97vw,1520px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_120px_rgba(0,0,0,0.75)] lg:flex-row">
-            <div className="images-browser__modal-media relative min-h-[320px] flex-1 bg-[#06080d]">
-              <img
-                src={activeImage.variant.src}
-                alt={activeImage.set.title}
-                className="h-full w-full object-contain"
-              />
-            </div>
-            <aside className="images-browser__detail flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
-              <div className="flex min-h-0 flex-1 flex-col">
-                <h2 className="images-browser__detail-title text-xl font-semibold leading-tight text-white">
-                  {activeImage.set.title}
-                </h2>
-                <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
-                  {getSetDescription(activeImage.set)}
-                </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {activeImage.set.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="images-browser__detail-tag rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="mt-6 space-y-2.5">
-                  <DetailAction
-                    label={isDownloading4k ? "Downloading..." : "Download 4K"}
-                    description="Commercial use available for Pro users."
-                    onClick={() => void handleDownload4k()}
-                    disabled={isDownloading4k || isCheckingEntitlements}
-                  />
-                  <DetailAction
-                    label="Remix Image"
-                    description="Coming soon."
-                    onClick={handleRemixImage}
-                    disabled
-                    badgeLabel="Soon"
-                  />
-                  <DetailAction
-                    label="Remove BG"
-                    description="Coming soon."
-                    onClick={handleRemoveBackground}
-                    disabled
-                    badgeLabel="Soon"
-                  />
-                </div>
-                {isCheckingEntitlements ? (
-                  <p className="mt-3 text-[11px] text-white/50">Checking your plan...</p>
-                ) : null}
-                {!user ? (
-                  <p className="mt-3 text-[11px] text-white/50">
-                    Sign in to use Pro image actions.
-                  </p>
-                ) : null}
-                {detailActionMessage ? (
-                  <p className="images-browser__detail-message mt-3 text-[11px] text-white/60">
-                    {detailActionMessage}
-                  </p>
-                ) : null}
-
-                <div className="images-browser__detail-meta mt-auto border-t border-white/10 pt-4">
-                  <a
-                    href="#"
-                    onClick={(event) => event.preventDefault()}
-                    className="images-browser__detail-author text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
-                  >
-                    by {activeImage.set.owner === "me" ? "You" : "Badger"}
-                  </a>
-                  <div className="images-browser__detail-stats mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
-                    <span className="inline-flex items-center gap-1.5">
-                      <EyeIcon className="size-3.5" />
-                      {getSetViews(activeImage.set) + (viewsBySetId[activeImage.set.id] ?? 0)}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Clock3Icon className="size-3.5" />
-                      {ratioLabel[activeImage.variant.ratio]} (
-                      {getAspectLabel(activeImage.variant)})
-                    </span>
-                    <span>
-                      {activeImage.variant.width && activeImage.variant.height
-                        ? `${activeImage.variant.width} x ${activeImage.variant.height}`
-                        : "Unknown size"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </aside>
-            <button
-              type="button"
-              onClick={closePreview}
-              className="images-browser__modal-close absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
-              aria-label="Close"
-            >
-              <XIcon className="size-4" />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {activeImageModal}
     </div>
   );
 }

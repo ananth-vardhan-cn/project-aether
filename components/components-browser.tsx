@@ -3,9 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { Loader2, Monitor, Smartphone, Sparkles, Tablet, Upload, X } from "lucide-react";
-import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
+import {
+  COMPONENT_CATEGORY_OPTIONS,
+  normalizeComponentCategory,
+  type ComponentCategory,
+  type ComponentDetail,
+  type ComponentSummary,
+} from "@/lib/components-types";
 import { buildComponentSrcDoc } from "@/lib/componentPreview";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
@@ -28,6 +35,11 @@ type ComponentsBrowserProps = {
 
 const PAGE_SIZE = 30;
 const COMPONENTS_QUERY_CACHE_PREFIX = "components:list:";
+const COMPONENTS_RETURN_CONTEXT_KEY = "components:return-context";
+const COMPONENTS_RESTORE_SCROLL_KEY = "components:restore-scroll";
+const COMPONENT_BROWSE_CATEGORY_OPTIONS = COMPONENT_CATEGORY_OPTIONS.filter(
+  (option) => option.value !== "other"
+);
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 const COMPONENTS_GRID_GAP_PX = 12; // gap-3
@@ -40,6 +52,7 @@ export function ComponentsBrowser({
   const { user, session } = useAuth();
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState(initialQuery);
+  const [selectedCategory, setSelectedCategory] = useState<ComponentCategory | null>(null);
   const [sort, setSort] = useState<SortKey>("latest");
   const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
@@ -52,10 +65,12 @@ export function ComponentsBrowser({
   const autoLoadSentinelRef = useRef<HTMLDivElement | null>(null);
   const hasUserScrolledRef = useRef(false);
   const autoLoadRequestedPageRef = useRef<number | null>(null);
+  const hasRestoredScrollRef = useRef(false);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
+  const [publishCategory, setPublishCategory] = useState<ComponentCategory>("other");
   const [publishTagInput, setPublishTagInput] = useState("");
   const [publishTagList, setPublishTagList] = useState<string[]>([]);
   const [publishCode, setPublishCode] = useState("");
@@ -64,10 +79,15 @@ export function ComponentsBrowser({
   const [publishRemixName, setPublishRemixName] = useState("");
   const [publishRemixUrl, setPublishRemixUrl] = useState("");
   const [publishThumbnail, setPublishThumbnail] = useState<File | null>(null);
+  const [publishThumbnailSource, setPublishThumbnailSource] = useState<"auto" | "manual" | null>(null);
+  const [isGeneratingThumbnail, setIsGeneratingThumbnail] = useState(false);
+  const [publishThumbnailError, setPublishThumbnailError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const publishThumbnailRef = useRef<HTMLInputElement | null>(null);
+  const publishCaptureRequestIdRef = useRef(0);
+  const publishGeneratedPreviewKeyRef = useRef<string | null>(null);
   const fetchRequestIdRef = useRef(0);
   const mediaReadyCache = useMemo(() => new Set<string>(), []);
 
@@ -121,8 +141,9 @@ export function ComponentsBrowser({
     params.set("sort", sort);
     params.set("time", time);
     if (query.trim()) params.set("q", query.trim());
+    if (selectedCategory) params.set("category", selectedCategory);
     return params.toString();
-  }, [query, sort, time]);
+  }, [query, selectedCategory, sort, time]);
 
   const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
     const requestId = fetchRequestIdRef.current + 1;
@@ -214,12 +235,46 @@ export function ComponentsBrowser({
     return () => clearTimeout(handle);
   }, [fetchPage]);
 
+  useEffect(() => {
+    if (hasRestoredScrollRef.current) return;
+    if (typeof window === "undefined") return;
+    const shouldRestore = window.sessionStorage.getItem(
+      COMPONENTS_RESTORE_SCROLL_KEY
+    );
+    if (!shouldRestore) return;
+    const raw = window.sessionStorage.getItem(COMPONENTS_RETURN_CONTEXT_KEY);
+    if (!raw) {
+      window.sessionStorage.removeItem(COMPONENTS_RESTORE_SCROLL_KEY);
+      hasRestoredScrollRef.current = true;
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as {
+        href?: string;
+        scrollY?: number;
+      };
+      const scrollY =
+        typeof parsed.scrollY === "number" && Number.isFinite(parsed.scrollY)
+          ? parsed.scrollY
+          : 0;
+      hasRestoredScrollRef.current = true;
+      window.sessionStorage.removeItem(COMPONENTS_RESTORE_SCROLL_KEY);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: Math.max(0, scrollY), left: 0, behavior: "auto" });
+      });
+    } catch {
+      window.sessionStorage.removeItem(COMPONENTS_RESTORE_SCROLL_KEY);
+      hasRestoredScrollRef.current = true;
+    }
+  }, [items.length]);
+
   const openPublish = () => {
     if (!user) {
       setPublishError("Sign in to publish components.");
       return;
     }
     setPublishError(null);
+    setPublishThumbnailError(null);
     setPublishOpen(true);
   };
 
@@ -266,6 +321,7 @@ export function ComponentsBrowser({
         title?: string;
         description?: string;
         tags?: string[];
+        category?: string;
         error?: string;
       };
 
@@ -273,6 +329,7 @@ export function ComponentsBrowser({
 
       setPublishTitle(String(body?.title || "").trim());
       setPublishDescription(String(body?.description || "").trim());
+      setPublishCategory(normalizeComponentCategory(body?.category));
       setPublishTagList(
         Array.isArray(body?.tags)
           ? body.tags
@@ -313,6 +370,7 @@ export function ComponentsBrowser({
       const form = new FormData();
       form.set("title", publishTitle.trim());
       form.set("description", publishDescription.trim());
+      form.set("category", publishCategory);
       form.set("tags", publishTagList.join(","));
       form.set("code", publishCode);
       form.set("thumbnail", publishThumbnail);
@@ -331,6 +389,7 @@ export function ComponentsBrowser({
       setPublishOpen(false);
       setPublishTitle("");
       setPublishDescription("");
+      setPublishCategory("other");
       setPublishTagInput("");
       setPublishTagList([]);
       setPublishCode("");
@@ -339,6 +398,9 @@ export function ComponentsBrowser({
       setPublishRemixName("");
       setPublishRemixUrl("");
       setPublishThumbnail(null);
+      setPublishThumbnailSource(null);
+      setPublishThumbnailError(null);
+      publishGeneratedPreviewKeyRef.current = null;
       setPublishing(false);
       invalidateClientQueryCacheByPrefix(COMPONENTS_QUERY_CACHE_PREFIX);
       await fetchPage(1, false);
@@ -356,6 +418,114 @@ export function ComponentsBrowser({
       }),
     [publishCode, publishPreviewTheme]
   );
+  const publishThumbnailPreviewUrl = useMemo(
+    () => (publishThumbnail ? URL.createObjectURL(publishThumbnail) : null),
+    [publishThumbnail]
+  );
+  const publishPreviewCaptureKey = useMemo(
+    () =>
+      JSON.stringify({
+        doc: publishPreviewDoc,
+        viewport: publishPreviewViewport,
+        theme: publishPreviewTheme,
+      }),
+    [publishPreviewDoc, publishPreviewTheme, publishPreviewViewport]
+  );
+  const isAutoThumbnailCurrent =
+    publishThumbnailSource !== "auto" ||
+    publishGeneratedPreviewKeyRef.current === publishPreviewCaptureKey;
+
+  const captureComponentPreview = useCallback(async (options?: { force?: boolean }) => {
+    if (!publishOpen || !publishCode.trim()) return;
+    if (!session?.access_token) {
+      setPublishError("Sign in to generate a component preview.");
+      return;
+    }
+    if (publishThumbnailSource === "manual" && !options?.force) return;
+
+    const requestId = publishCaptureRequestIdRef.current + 1;
+    publishCaptureRequestIdRef.current = requestId;
+    setIsGeneratingThumbnail(true);
+    setPublishThumbnailError(null);
+
+    try {
+      const viewport =
+        publishPreviewViewport === "mobile"
+          ? { width: 430, height: 900 }
+          : publishPreviewViewport === "tablet"
+          ? { width: 960, height: 900 }
+          : { width: 1440, height: 900 };
+
+      const response = await fetch("/api/preview-capture", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          html: publishPreviewDoc,
+          title: publishTitle.trim() || "Component preview",
+          viewportWidth: viewport.width,
+          viewportHeight: viewport.height,
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as null | { error?: string };
+        throw new Error(payload?.error || "Failed to generate preview image.");
+      }
+
+      const blob = await response.blob();
+      if (publishCaptureRequestIdRef.current !== requestId) return;
+      const nextFile = new File([blob], "component-preview.webp", { type: "image/webp" });
+      setPublishThumbnail(nextFile);
+      setPublishThumbnailSource("auto");
+      publishGeneratedPreviewKeyRef.current = publishPreviewCaptureKey;
+    } catch (err: unknown) {
+      if (publishCaptureRequestIdRef.current !== requestId) return;
+      setPublishThumbnailError(err instanceof Error ? err.message : "Failed to generate preview image.");
+    } finally {
+      if (publishCaptureRequestIdRef.current === requestId) {
+        setIsGeneratingThumbnail(false);
+      }
+    }
+  }, [publishCode, publishOpen, publishPreviewCaptureKey, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource, publishTitle, session?.access_token]);
+
+  useEffect(() => {
+    if (!publishOpen) return;
+    if (publishThumbnailSource !== "auto") return;
+    if (publishGeneratedPreviewKeyRef.current === publishPreviewCaptureKey) return;
+    setPublishThumbnail(null);
+    setPublishThumbnailError(null);
+  }, [publishOpen, publishPreviewCaptureKey, publishThumbnailSource]);
+
+  useEffect(() => {
+    if (!publishOpen || !publishCode.trim()) return;
+    if (publishThumbnailSource === "manual") return;
+
+    const handle = window.setTimeout(() => {
+      void captureComponentPreview();
+    }, 700);
+
+    return () => window.clearTimeout(handle);
+  }, [captureComponentPreview, publishCode, publishOpen, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource]);
+
+  useEffect(() => {
+    if (publishCode.trim()) return;
+    if (publishThumbnailSource !== "auto") return;
+    setPublishThumbnail(null);
+    setPublishThumbnailSource(null);
+    setPublishThumbnailError(null);
+    publishGeneratedPreviewKeyRef.current = null;
+  }, [publishCode, publishThumbnailSource]);
+
+  useEffect(() => {
+    return () => {
+      if (publishThumbnailPreviewUrl) {
+        URL.revokeObjectURL(publishThumbnailPreviewUrl);
+      }
+    };
+  }, [publishThumbnailPreviewUrl]);
   const renderedComponentCards = useMemo(
     () =>
       items.map((entry, index) => (
@@ -447,6 +617,25 @@ export function ComponentsBrowser({
               </Button>
             ) : null}
           </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {COMPONENT_BROWSE_CATEGORY_OPTIONS.map((option) => {
+              const active = selectedCategory === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setSelectedCategory(active ? null : option.value)}
+                  className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                    active
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -529,14 +718,16 @@ export function ComponentsBrowser({
         </div>
       ) : null}
 
-      {publishOpen ? (
-        <div className="fixed inset-0 z-[220]">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => (publishing ? null : setPublishOpen(false))}
-          />
-          <div className="absolute left-1/2 top-1/2 h-[min(92vh,900px)] w-[min(96vw,1540px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-3xl border border-border/80 bg-popover/95 text-foreground shadow-[0_28px_80px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+      {publishOpen && mounted
+        ? createPortal(
+            <div className="fixed inset-0 z-[220]">
+              <button
+                type="button"
+                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                onClick={() => (publishing ? null : setPublishOpen(false))}
+              />
+              <div className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
+                <div className="h-[min(92dvh,900px)] w-[min(96vw,1540px)] overflow-hidden rounded-3xl border border-border/80 bg-popover/95 text-foreground shadow-[0_28px_80px_rgba(0,0,0,0.55)] backdrop-blur-xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-5 py-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
@@ -597,7 +788,13 @@ export function ComponentsBrowser({
                   ref={publishThumbnailRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(event) => setPublishThumbnail(event.target.files?.[0] || null)}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] || null;
+                    setPublishThumbnail(file);
+                    setPublishThumbnailSource(file ? "manual" : null);
+                    setPublishThumbnailError(null);
+                    publishGeneratedPreviewKeyRef.current = null;
+                  }}
                   className="hidden"
                 />
                 <Button
@@ -609,12 +806,40 @@ export function ComponentsBrowser({
                   <Upload size={12} />
                   {publishThumbnail ? "Change Preview" : "Upload Preview"}
                 </Button>
+                {publishThumbnailPreviewUrl ? (
+                  <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background/70 px-2 py-1">
+                    <div className="h-8 w-12 overflow-hidden rounded-md border border-border/70 bg-muted">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={publishThumbnailPreviewUrl}
+                        alt="Captured component preview"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      {publishThumbnailSource === "auto" ? "Captured" : "Manual"}
+                    </span>
+                  </div>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void captureComponentPreview({ force: true })}
+                  disabled={publishing || isGeneratingThumbnail || !publishCode.trim()}
+                  className="h-8 rounded-full px-3 text-xs"
+                >
+                  {isGeneratingThumbnail ? "Generating..." : "Regenerate Preview"}
+                </Button>
 
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => (publishing ? null : setPublishOpen(false))}
+                  onClick={() => {
+                    if (publishing) return;
+                    setPublishThumbnailError(null);
+                    setPublishOpen(false);
+                  }}
                   className="size-8 rounded-full"
                 >
                   <X size={14} />
@@ -650,6 +875,11 @@ export function ComponentsBrowser({
                 {publishError ? (
                   <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
                     {publishError}
+                  </div>
+                ) : null}
+                {publishThumbnailError ? (
+                  <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    {publishThumbnailError}
                   </div>
                 ) : null}
 
@@ -700,6 +930,19 @@ export function ComponentsBrowser({
                   </div>
 
                   <div className="grid gap-4 xl:grid-cols-2">
+                    <label className="space-y-1.5">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Category
+                      </div>
+                      <DropdownSelect
+                        value={publishCategory}
+                        onChange={(value) => setPublishCategory(value)}
+                        options={COMPONENT_CATEGORY_OPTIONS}
+                        menuLabel="Component category"
+                        align="start"
+                        triggerClassName="h-9 w-full justify-between rounded-xl bg-background px-3 text-sm shadow-none"
+                      />
+                    </label>
                     <label className="space-y-1.5">
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</div>
                       <div className="flex gap-2">
@@ -770,9 +1013,13 @@ export function ComponentsBrowser({
                   <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3">
                     <div className="text-xs text-muted-foreground">
                       {publishThumbnail ? (
-                        <span>Preview image: {publishThumbnail.name}</span>
+                        <span>
+                          Preview image: {publishThumbnailSource === "auto" ? "Generated automatically" : publishThumbnail.name}
+                        </span>
                       ) : (
-                        <span className="text-amber-300">Upload a preview image before publishing.</span>
+                        <span className="text-amber-300">
+                          {isGeneratingThumbnail ? "Generating a preview image automatically..." : "Preview image will be generated automatically."}
+                        </span>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
@@ -788,19 +1035,22 @@ export function ComponentsBrowser({
                       <Button
                         type="button"
                         onClick={handlePublish}
-                        disabled={publishing}
+                        disabled={publishing || isGeneratingThumbnail || !publishThumbnail || !isAutoThumbnailCurrent}
                         className="h-9 rounded-full px-3.5 text-xs"
                       >
-                        {publishing ? "Creating..." : "Create Component"}
+                        {publishing ? "Creating..." : isGeneratingThumbnail ? "Generating preview..." : "Create Component"}
                       </Button>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      ) : null}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }
@@ -919,10 +1169,23 @@ const ComponentCard = memo(function ComponentCard({
     window.clearTimeout(prefetchCreatorTimerRef.current);
     prefetchCreatorTimerRef.current = null;
   };
+  const rememberComponentsPosition = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        COMPONENTS_RETURN_CONTEXT_KEY,
+        JSON.stringify({
+          href: `${window.location.pathname}${window.location.search}`,
+          scrollY: window.scrollY,
+        })
+      );
+    } catch {}
+  };
 
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
+      onClick={rememberComponentsPosition}
       onMouseEnter={schedulePrefetchComponentRoute}
       onMouseLeave={cancelPrefetchComponentRoute}
       onFocus={prefetchComponentRoute}

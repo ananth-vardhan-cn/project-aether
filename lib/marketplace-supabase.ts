@@ -5,9 +5,14 @@ import path from "path";
 
 import type {
   MarketplaceTemplate,
+  TemplateCategory,
   TemplatePageMeta,
   TemplateFileEntry,
   TemplateManifest,
+} from "@/lib/marketplace-types";
+import {
+  inferTemplateCategory,
+  normalizeTemplateCategory,
 } from "@/lib/marketplace-types";
 import type { ListingSort, ListingTimeframe } from "@/lib/listing-params";
 import { getTimeCutoffIso } from "@/lib/listing-params";
@@ -25,6 +30,22 @@ const MARKETPLACE_BUCKET = "marketplace";
 const AETHER_ASSETS_BUCKET = "aether-assets";
 const TEMPLATE_PREFIX = "templates";
 const MAX_STUDIO_HTML_BYTES = 10 * 1024 * 1024;
+const MARKETPLACE_LIST_SELECT_WITH_CATEGORY =
+  "id,created_by,slug,name,category,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+const MARKETPLACE_LIST_SELECT_NO_CATEGORY =
+  "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+const MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE =
+  `${MARKETPLACE_LIST_SELECT_WITH_CATEGORY},profiles:created_by(full_name,avatar_url)`;
+const MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE =
+  `${MARKETPLACE_LIST_SELECT_NO_CATEGORY},profiles:created_by(full_name,avatar_url)`;
+const MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY =
+  "id,created_by,slug,name,category,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+const MARKETPLACE_COMPAT_SELECT_NO_CATEGORY =
+  "id,created_by,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
+const MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE =
+  `${MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY},profiles:created_by(full_name,avatar_url)`;
+const MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE =
+  `${MARKETPLACE_COMPAT_SELECT_NO_CATEGORY},profiles:created_by(full_name,avatar_url)`;
 
 export type StudioPublishSeoEntry = {
   title?: string;
@@ -38,6 +59,7 @@ export type StudioPublishPreviewImageSource = "listing" | "project_thumbnail";
 export type StudioPublishState = {
   publishSlug: string;
   title: string;
+  category: TemplateCategory;
   pageSlug: string;
   seoByPage: Record<string, StudioPublishSeoEntry>;
   richDescription: string;
@@ -213,6 +235,15 @@ function asStringArray(value: unknown) {
   return Array.isArray(value) ? value.map((v) => asString(v)).filter(Boolean) : [];
 }
 
+function getErrorMessage(error: unknown) {
+  return String((error as { message?: unknown })?.message || "").toLowerCase();
+}
+
+function isMissingCategoryColumnError(error: unknown) {
+  const message = getErrorMessage(error);
+  return message.includes("category");
+}
+
 function extractLatestBuildSummary(messages: unknown) {
   if (!Array.isArray(messages)) return "";
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -241,6 +272,17 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
     createdBy: asNullableString(row["created_by"]) ?? undefined,
     slug: asString(row["slug"]),
     name: asString(row["name"]),
+    category: (() => {
+      const rawCategory = asNullableString(row["category"]);
+      if (rawCategory) return normalizeTemplateCategory(rawCategory);
+      const detailSnapshot = coerceTemplateDetailSnapshot(row["detail_snapshot"] || undefined);
+      return inferTemplateCategory({
+        title: asString(row["name"]),
+        summary: detailSnapshot?.summary || asString(row["description"]),
+        keyFeatures: detailSnapshot?.keyFeatures,
+        tags: detailSnapshot?.tags,
+      });
+    })(),
     description: asString(row["description"]) || undefined,
     richDescription: asString(row["rich_description"]) || undefined,
     author: author || undefined,
@@ -454,6 +496,17 @@ export async function getStudioPublishState(args: {
     "my-project";
 
   const title = asString(general.title || "").trim() || projectName || args.defaultTitle;
+  const category = (() => {
+    const stored = asNullableString(sellTemplate.category) || asNullableString(listing?.category);
+    if (stored) return normalizeTemplateCategory(stored);
+    const detailSnapshot = coerceTemplateDetailSnapshot(listing?.detail_snapshot || undefined);
+    return inferTemplateCategory({
+      title,
+      summary: detailSnapshot?.summary,
+      keyFeatures: detailSnapshot?.keyFeatures,
+      tags: detailSnapshot?.tags,
+    });
+  })();
   const pageSlug = normalizePublishSlug(asString(general.pageSlug || "").trim() || args.defaultPageSlug || "home") || "home";
   const seoByPage = parseStudioSeoMap(settingsRaw.seoByPage || {});
 
@@ -463,6 +516,7 @@ export async function getStudioPublishState(args: {
   return {
     publishSlug,
     title,
+    category,
     pageSlug,
     seoByPage,
     richDescription: asString(sellTemplate.richDescription || listing?.rich_description || "").trim(),
@@ -485,6 +539,7 @@ export async function listMarketplaceTemplates(args?: {
   page?: number;
   limit?: number;
   q?: string;
+  category?: TemplateCategory;
   sort?: ListingSort;
   time?: ListingTimeframe;
 }): Promise<{ items: MarketplaceTemplate[]; hasMore: boolean }> {
@@ -494,13 +549,13 @@ export async function listMarketplaceTemplates(args?: {
   const from = (page - 1) * limit;
   const to = from + limit; // fetch 1 extra for hasMore
   const q = String(args?.q || "").trim();
+  const category = args?.category;
   const sort = args?.sort ?? "latest";
   const time = args?.time ?? "all";
   const timeCutoffIso = getTimeCutoffIso(time);
+  let categoryFilteredInMemory = false;
 
-  const baseSelect =
-    "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths";
-  const baseSelectWithProfile = `${baseSelect},profiles:created_by(full_name,avatar_url)`;
+  const baseSelectWithProfile = MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE;
 
   let query = admin
     .from("marketplace_templates")
@@ -523,6 +578,9 @@ export async function listMarketplaceTemplates(args?: {
       query = query.or(`name.ilike.${pattern},description.ilike.${pattern},author.ilike.${pattern}`);
     }
   }
+  if (category) {
+    query = query.eq("category", category);
+  }
   if (timeCutoffIso) {
     query = query.gte("created_at", timeCutoffIso);
   }
@@ -532,8 +590,9 @@ export async function listMarketplaceTemplates(args?: {
 
   ({ data, error } = await query);
   if (error) {
-    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    const msg = getErrorMessage(error);
     if (
+      msg.includes("category") ||
       msg.includes("profiles") ||
       msg.includes("created_by") ||
       msg.includes("premium") ||
@@ -549,28 +608,42 @@ export async function listMarketplaceTemplates(args?: {
       let fallbackQuery = admin
         .from("marketplace_templates")
         .select(
-          "id,created_by,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
+          msg.includes("category")
+            ? MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE
+            : MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE
         )
         .eq("is_public", true)
         .order("updated_at", { ascending: false })
         .range(from, to);
+      if (category && !msg.includes("category")) {
+        fallbackQuery = fallbackQuery.eq("category", category);
+      }
       if (timeCutoffIso) {
         fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
       }
 
       const { data: fallback, error: fallbackError } = await fallbackQuery;
       if (fallbackError) {
-        const fallbackMsg = String((fallbackError as { message?: unknown }).message || "").toLowerCase();
-        if (fallbackMsg.includes("profiles") || fallbackMsg.includes("created_by")) {
+        const fallbackMsg = getErrorMessage(fallbackError);
+        if (
+          fallbackMsg.includes("profiles") ||
+          fallbackMsg.includes("created_by") ||
+          fallbackMsg.includes("category")
+        ) {
           // Drop the profile join if the relationship doesn't exist.
           let noProfileFallback = admin
             .from("marketplace_templates")
             .select(
-              "id,created_by,slug,name,description,author,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths"
+              fallbackMsg.includes("category") || msg.includes("category")
+                ? MARKETPLACE_COMPAT_SELECT_NO_CATEGORY
+                : MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY
             )
             .eq("is_public", true)
             .order("updated_at", { ascending: false })
             .range(from, to);
+          if (category && !fallbackMsg.includes("category") && !msg.includes("category")) {
+            noProfileFallback = noProfileFallback.eq("category", category);
+          }
           if (timeCutoffIso) {
             noProfileFallback = noProfileFallback.gte("created_at", timeCutoffIso);
           }
@@ -583,13 +656,19 @@ export async function listMarketplaceTemplates(args?: {
       } else {
         data = fallback;
       }
+      if (category && msg.includes("category")) {
+        categoryFilteredInMemory = true;
+      }
     } else {
       throw error;
     }
   }
   const rows = (data || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit).map(toTemplateResponse);
+  const mappedItems = rows.slice(0, limit).map(toTemplateResponse);
+  const items = categoryFilteredInMemory
+    ? mappedItems.filter((item) => item.category === category)
+    : mappedItems;
   return { items, hasMore };
 }
 
@@ -640,14 +719,20 @@ export async function listMoreTemplatesByCreatorSupabase(args: {
   if (!creatorId || !excludeSlug) return [];
 
   const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
-  const { data, error } = await admin
-    .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
-    .eq("is_public", true)
-    .eq("created_by", creatorId)
-    .neq("slug", excludeSlug)
-    .order("updated_at", { ascending: false })
-    .limit(limit);
+  const runQuery = (select: string) =>
+    admin
+      .from("marketplace_templates")
+      .select(select)
+      .eq("is_public", true)
+      .eq("created_by", creatorId)
+      .neq("slug", excludeSlug)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+
+  let { data, error } = await runQuery(MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE);
+  if (error && isMissingCategoryColumnError(error)) {
+    ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
+  }
   if (error) return [];
   return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
@@ -661,13 +746,19 @@ export async function listTemplatesByCreatorSupabase(args: {
   if (!creatorId) return [];
 
   const limit = Math.min(Math.max(Number(args.limit || 24), 1), 100);
-  const { data, error } = await admin
-    .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
-    .eq("is_public", true)
-    .eq("created_by", creatorId)
-    .order("updated_at", { ascending: false })
-    .limit(limit);
+  const runQuery = (select: string) =>
+    admin
+      .from("marketplace_templates")
+      .select(select)
+      .eq("is_public", true)
+      .eq("created_by", creatorId)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+
+  let { data, error } = await runQuery(MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE);
+  if (error && isMissingCategoryColumnError(error)) {
+    ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
+  }
   if (error) return [];
   return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
@@ -681,15 +772,19 @@ export async function listPrivateTemplatesByCreatorSupabase(args: {
   if (!creatorId) return [];
 
   const limit = Math.min(Math.max(Number(args.limit || 60), 1), 100);
-  const { data, error } = await admin
-    .from("marketplace_templates")
-    .select(
-      "id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)"
-    )
-    .eq("created_by", creatorId)
-    .eq("is_private", true)
-    .order("updated_at", { ascending: false })
-    .limit(limit);
+  const runQuery = (select: string) =>
+    admin
+      .from("marketplace_templates")
+      .select(select)
+      .eq("created_by", creatorId)
+      .eq("is_private", true)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+
+  let { data, error } = await runQuery(MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE);
+  if (error && isMissingCategoryColumnError(error)) {
+    ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
+  }
   if (error) return [];
   return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
@@ -705,30 +800,37 @@ export async function listRelatedTemplatesSupabase(args: {
   if (!excludeSlug) return [];
   const limit = Math.min(Math.max(Number(args.limit || 5), 1), 12);
 
-  let query = admin
-    .from("marketplace_templates")
-    .select("id,created_by,slug,name,description,author,premium,price_cents,purchase_url,is_private,share_source_code,views_count,remixes_count,downloads_count,created_at,updated_at,file_count,size_bytes,entry_path,cover_path,screenshot_paths,profiles:created_by(full_name,avatar_url)")
-    .eq("is_public", true)
-    .neq("slug", excludeSlug)
-    .order("views_count", { ascending: false })
-    .order("updated_at", { ascending: false })
-    .limit(limit);
-
   const excludeCreatorId = String(args.excludeCreatorId || "").trim();
-  if (excludeCreatorId) {
-    query = query.neq("created_by", excludeCreatorId);
-  }
-
   const keyword = String(args.keyword || "").trim();
-  if (keyword) {
-    const safeKeyword = keyword.replace(/[^a-z0-9\s_-]/gi, " ").trim();
-    if (safeKeyword) {
-      const pattern = `%${safeKeyword}%`;
-      query = query.or(`name.ilike.${pattern},description.ilike.${pattern}`);
-    }
-  }
+  const runQuery = (select: string) => {
+    let query = admin
+      .from("marketplace_templates")
+      .select(select)
+      .eq("is_public", true)
+      .neq("slug", excludeSlug)
+      .order("views_count", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(limit);
 
-  const { data, error } = await query;
+    if (excludeCreatorId) {
+      query = query.neq("created_by", excludeCreatorId);
+    }
+
+    if (keyword) {
+      const safeKeyword = keyword.replace(/[^a-z0-9\s_-]/gi, " ").trim();
+      if (safeKeyword) {
+        const pattern = `%${safeKeyword}%`;
+        query = query.or(`name.ilike.${pattern},description.ilike.${pattern}`);
+      }
+    }
+
+    return query;
+  };
+
+  let { data, error } = await runQuery(MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE);
+  if (error && isMissingCategoryColumnError(error)) {
+    ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
+  }
   if (error) return [];
   return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
 }
@@ -774,6 +876,7 @@ export async function publishStudioTemplateFromProject(args: {
   cover?: File | null;
   coverSource?: "project_thumbnail" | null;
   title: string;
+  category?: TemplateCategory;
   author: string;
   publishSlug: string;
   pageSlug: string;
@@ -914,6 +1017,7 @@ export async function publishStudioTemplateFromProject(args: {
   }
 
   const normalizedPageSlug = normalizePublishSlug(args.pageSlug) || "home";
+  const normalizedCategory = normalizeTemplateCategory(args.category);
   const selectedSeo = nextSeoByPage[normalizedPageSlug] || {};
   const canUsePrivate = Boolean(args.canUsePrivate);
   const isPrivate = canUsePrivate ? Boolean(args.isPrivate) : false;
@@ -959,6 +1063,7 @@ export async function publishStudioTemplateFromProject(args: {
     },
     seoByPage: nextSeoByPage,
     sellTemplate: {
+      category: normalizedCategory,
       richDescription: args.richDescription.trim(),
       price: "",
       purchaseUrl: "",
@@ -983,6 +1088,7 @@ export async function publishStudioTemplateFromProject(args: {
   const upsertPayload = {
     slug: templateSlug,
     name: args.title.trim() || "Untitled",
+    category: normalizedCategory,
     description: asString(selectedSeo.description || "").trim() || detailSnapshot.summary,
     rich_description: args.richDescription.trim() || null,
     author: args.author.trim() || null,
@@ -1028,10 +1134,11 @@ export async function publishStudioTemplateFromProject(args: {
   let row: Record<string, unknown> | null = null;
   let { data, error } = await upsertListing(upsertPayload);
   if (error) {
-    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
-    if (msg.includes("cover_original_path")) {
+    const msg = getErrorMessage(error);
+    if (msg.includes("cover_original_path") || msg.includes("category")) {
       const fallbackPayload = { ...upsertPayload } as Record<string, unknown>;
-      delete fallbackPayload.cover_original_path;
+      if (msg.includes("cover_original_path")) delete fallbackPayload.cover_original_path;
+      if (msg.includes("category")) delete fallbackPayload.category;
       ({ data, error } = await upsertListing(fallbackPayload));
     }
   }
@@ -1058,6 +1165,7 @@ export async function createMarketplaceTemplateFromUpload(args: {
   cover: File;
   screenshots: File[];
   nameInput: string;
+  category?: TemplateCategory;
   description: string;
   author: string;
 }) {
@@ -1078,6 +1186,7 @@ export async function createMarketplaceTemplateFromUpload(args: {
 
   const baseName =
     args.nameInput.trim() || fileName.replace(/\.(html?|htm)$/i, "").trim();
+  const normalizedCategory = normalizeTemplateCategory(args.category);
   const slug = await createUniqueTemplateSlug(baseName);
   const paths = getMarketplaceStoragePaths(slug);
 
@@ -1163,6 +1272,7 @@ export async function createMarketplaceTemplateFromUpload(args: {
   const insertPayload: Record<string, unknown> = {
     slug,
     name: baseName,
+    category: normalizedCategory,
     description: args.description.trim() || null,
     author: args.author.trim() || null,
     created_by: args.userId,
@@ -1185,11 +1295,16 @@ export async function createMarketplaceTemplateFromUpload(args: {
     .single();
 
   if (error) {
-    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
-    if (msg.includes("cover_original_path") || msg.includes("screenshot_original_paths")) {
+    const msg = getErrorMessage(error);
+    if (
+      msg.includes("cover_original_path") ||
+      msg.includes("screenshot_original_paths") ||
+      msg.includes("category")
+    ) {
       const fallbackPayload = { ...insertPayload };
-      delete fallbackPayload.cover_original_path;
-      delete fallbackPayload.screenshot_original_paths;
+      if (msg.includes("cover_original_path")) delete fallbackPayload.cover_original_path;
+      if (msg.includes("screenshot_original_paths")) delete fallbackPayload.screenshot_original_paths;
+      if (msg.includes("category")) delete fallbackPayload.category;
       ({ data, error } = await admin
         .from("marketplace_templates")
         .insert(fallbackPayload)
