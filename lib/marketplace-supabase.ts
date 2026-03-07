@@ -605,16 +605,22 @@ export async function listMarketplaceTemplates(args?: {
       msg.includes("downloads_count")
     ) {
       // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
-      let fallbackQuery: any = admin
-        .from("marketplace_templates")
-        .select(
-          msg.includes("category")
-            ? MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE
-            : MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE
-        )
-        .eq("is_public", true)
-        .order("updated_at", { ascending: false })
-        .range(from, to);
+      let fallbackQuery: any;
+      if (msg.includes("category")) {
+        fallbackQuery = admin
+          .from("marketplace_templates")
+          .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE)
+          .eq("is_public", true)
+          .order("updated_at", { ascending: false })
+          .range(from, to);
+      } else {
+        fallbackQuery = admin
+          .from("marketplace_templates")
+          .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE)
+          .eq("is_public", true)
+          .order("updated_at", { ascending: false })
+          .range(from, to);
+      }
       if (category && !msg.includes("category")) {
         fallbackQuery = fallbackQuery.eq("category", category);
       }
@@ -631,16 +637,22 @@ export async function listMarketplaceTemplates(args?: {
           fallbackMsg.includes("category")
         ) {
           // Drop the profile join if the relationship doesn't exist.
-          let noProfileFallback: any = admin
-            .from("marketplace_templates")
-            .select(
-              fallbackMsg.includes("category") || msg.includes("category")
-                ? MARKETPLACE_COMPAT_SELECT_NO_CATEGORY
-                : MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY
-            )
-            .eq("is_public", true)
-            .order("updated_at", { ascending: false })
-            .range(from, to);
+          let noProfileFallback: any;
+          if (fallbackMsg.includes("category") || msg.includes("category")) {
+            noProfileFallback = admin
+              .from("marketplace_templates")
+              .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY)
+              .eq("is_public", true)
+              .order("updated_at", { ascending: false })
+              .range(from, to);
+          } else {
+            noProfileFallback = admin
+              .from("marketplace_templates")
+              .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY)
+              .eq("is_public", true)
+              .order("updated_at", { ascending: false })
+              .range(from, to);
+          }
           if (category && !fallbackMsg.includes("category") && !msg.includes("category")) {
             noProfileFallback = noProfileFallback.eq("category", category);
           }
