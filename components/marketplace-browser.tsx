@@ -230,7 +230,7 @@ export function MarketplaceBrowser({
     if (supported.length !== files.length) {
       setError("Only single .html files are supported.");
     }
-    const pending = supported.map((file, index) => ({
+    const pending: PendingUpload[] = supported.map((file, index) => ({
       id: `pending-${Date.now()}-${index}`,
       file,
       name: stripUploadExtension(file.name),
