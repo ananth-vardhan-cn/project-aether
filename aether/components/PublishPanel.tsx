@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from './ui/Icons';
 import type { File as ProjectFile } from '../types';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -23,6 +23,19 @@ type PublishResult = {
 type ProjectPageOption = {
     pageSlug: string;
     name: string;
+};
+
+type CoverCaptureJobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+type PublishPreviewImageSource = 'listing' | 'project_thumbnail' | 'manual';
+
+type CoverCaptureJobResponse = {
+    error?: string;
+    coverUrl?: string | null;
+    job?: {
+        id?: string;
+        status?: CoverCaptureJobStatus;
+        errorMessage?: string | null;
+    };
 };
 
 type PublishPanelProps = {
@@ -130,16 +143,22 @@ export function PublishPanel({
     const [canUsePrivate, setCanUsePrivate] = useState(false);
     const [cover, setCover] = useState<File | null>(null);
     const [existingCoverUrl, setExistingCoverUrl] = useState<string | null>(null);
+    const [existingCoverSource, setExistingCoverSource] = useState<PublishPreviewImageSource | null>(null);
+    const [shouldPublishGeneratedCover, setShouldPublishGeneratedCover] = useState(false);
     const [faviconFile, setFaviconFile] = useState<File | null>(null);
     const [slugCheckState, setSlugCheckState] = useState<'idle' | 'checking' | 'available' | 'taken' | 'error'>('idle');
     const [slugCheckMessage, setSlugCheckMessage] = useState('');
     const [isLoadingSettings, setIsLoadingSettings] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
+    const [isGeneratingCover, setIsGeneratingCover] = useState(false);
+    const [coverGenerationError, setCoverGenerationError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<PublishResult | null>(null);
 
     const panelRef = useRef<HTMLDivElement>(null);
     const wasOpenRef = useRef(false);
+    const coverPollTimeoutRef = useRef<number | null>(null);
+    const coverRequestKeyRef = useRef('');
     const coverObjectUrl = useMemo(() => (cover ? URL.createObjectURL(cover) : null), [cover]);
 
     const pageOptions = useMemo(() => {
@@ -160,9 +179,50 @@ export function PublishPanel({
         return options;
     }, [defaultPageSlug, projectPages]);
 
+    const stopCoverPolling = useCallback(() => {
+        if (coverPollTimeoutRef.current != null) {
+            window.clearTimeout(coverPollTimeoutRef.current);
+            coverPollTimeoutRef.current = null;
+        }
+    }, []);
+
+    const loadPublishSettings = useCallback(async () => {
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken) return null;
+
+        const params = new URLSearchParams({
+            intent: 'studio-settings',
+            projectId,
+            defaultTitle: defaultName,
+            defaultPageSlug: defaultPageSlug || 'home',
+        });
+        const response = await fetch(`/api/marketplace?${params.toString()}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            cache: 'no-store',
+        });
+        const payload = (await response.json().catch(() => null)) as null | {
+            settings?: {
+                publishSlug?: string;
+                title?: string;
+                pageSlug?: string;
+                seoByPage?: Record<string, SeoEntry>;
+                isPrivate?: boolean;
+                includeWatermark?: boolean;
+                shareSourceCode?: boolean;
+                canUsePrivate?: boolean;
+                previewImageUrl?: string;
+                previewImageSource?: Exclude<PublishPreviewImageSource, 'manual'>;
+            };
+        };
+        if (!response.ok || !payload?.settings) return null;
+        return payload.settings;
+    }, [defaultName, defaultPageSlug, projectId]);
+
     useEffect(() => {
         if (!isOpen) {
             wasOpenRef.current = false;
+            coverRequestKeyRef.current = '';
+            stopCoverPolling();
             return;
         }
         if (wasOpenRef.current) return;
@@ -179,15 +239,19 @@ export function PublishPanel({
         setCanUsePrivate(false);
         setCover(null);
         setExistingCoverUrl(null);
+        setExistingCoverSource(null);
+        setShouldPublishGeneratedCover(false);
         setFaviconFile(null);
         setSlugCheckState('idle');
         setSlugCheckMessage('');
         setIsLoadingSettings(false);
         setIsPublishing(false);
+        setIsGeneratingCover(false);
+        setCoverGenerationError(null);
         setError(null);
         setResult(null);
         setTimeout(() => panelRef.current?.focus(), 0);
-    }, [defaultAuthor, defaultName, defaultPageSlug, isOpen, pageOptions]);
+    }, [defaultAuthor, defaultName, defaultPageSlug, isOpen, pageOptions, stopCoverPolling]);
 
     useEffect(() => {
         if (!isOpen || !projectId) return;
@@ -195,33 +259,8 @@ export function PublishPanel({
         const run = async () => {
             setIsLoadingSettings(true);
             try {
-                const accessToken = await getFreshAccessToken();
-                if (!accessToken) return;
-                const params = new URLSearchParams({
-                    intent: 'studio-settings',
-                    projectId,
-                    defaultTitle: defaultName,
-                    defaultPageSlug: defaultPageSlug || 'home',
-                });
-                const response = await fetch(`/api/marketplace?${params.toString()}`, {
-                    headers: { Authorization: `Bearer ${accessToken}` },
-                    cache: 'no-store',
-                });
-                const payload = (await response.json().catch(() => null)) as null | {
-                    settings?: {
-                        publishSlug?: string;
-                        title?: string;
-                        pageSlug?: string;
-                        seoByPage?: Record<string, SeoEntry>;
-                        isPrivate?: boolean;
-                        includeWatermark?: boolean;
-                        shareSourceCode?: boolean;
-                        canUsePrivate?: boolean;
-                        previewImageUrl?: string;
-                    };
-                };
-                if (!response.ok || !payload?.settings || !active) return;
-                const settings = payload.settings;
+                const settings = await loadPublishSettings();
+                if (!settings || !active) return;
                 const normalizedPage = slugify(settings.pageSlug || '') || pageOptions[0]?.pageSlug || 'home';
                 setPublishSlug(slugify(settings.publishSlug || '') || slugify(defaultName) || 'my-project');
                 setTitle(String(settings.title || defaultName));
@@ -235,6 +274,8 @@ export function PublishPanel({
                 setIncludeWatermark(settings.includeWatermark !== false);
                 setShareSourceCode(settings.canUsePrivate ? settings.shareSourceCode !== false : true);
                 setExistingCoverUrl(settings.previewImageUrl || null);
+                setExistingCoverSource(settings.previewImageSource || null);
+                setShouldPublishGeneratedCover(false);
             } finally {
                 if (active) setIsLoadingSettings(false);
             }
@@ -243,7 +284,7 @@ export function PublishPanel({
         return () => {
             active = false;
         };
-    }, [defaultName, defaultPageSlug, isOpen, pageOptions, projectId]);
+    }, [defaultName, isOpen, loadPublishSettings, pageOptions, projectId]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -256,9 +297,130 @@ export function PublishPanel({
 
     useEffect(() => {
         return () => {
+            stopCoverPolling();
+        };
+    }, [stopCoverPolling]);
+
+    useEffect(() => {
+        return () => {
             if (coverObjectUrl) URL.revokeObjectURL(coverObjectUrl);
         };
     }, [coverObjectUrl]);
+
+    const pollCoverJob = useCallback(async (accessToken: string, requestKey: string, jobId: string, pageSlugForJob: string) => {
+        try {
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cover/job?jobId=${encodeURIComponent(jobId)}&page=${encodeURIComponent(pageSlugForJob)}`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                cache: 'no-store',
+            });
+            const payload = (await response.json().catch(() => null)) as CoverCaptureJobResponse | null;
+            if (coverRequestKeyRef.current !== requestKey) return;
+            if (!response.ok) {
+                throw new Error(payload?.error || 'Failed to load preview image.');
+            }
+
+            const status = payload?.job?.status || 'pending';
+            if (status === 'completed') {
+                setIsGeneratingCover(false);
+                setCoverGenerationError(null);
+                if (payload?.coverUrl) {
+                    setExistingCoverUrl(payload.coverUrl);
+                    setExistingCoverSource('project_thumbnail');
+                    setShouldPublishGeneratedCover(true);
+                } else {
+                    const settings = await loadPublishSettings();
+                    if (coverRequestKeyRef.current !== requestKey) return;
+                    setExistingCoverUrl(settings?.previewImageUrl || null);
+                    setExistingCoverSource(settings?.previewImageSource || null);
+                    setShouldPublishGeneratedCover(settings?.previewImageSource === 'project_thumbnail');
+                }
+                return;
+            }
+
+            if (status === 'failed' || status === 'cancelled') {
+                setIsGeneratingCover(false);
+                setCoverGenerationError(payload?.job?.errorMessage || 'Automatic preview generation failed.');
+                return;
+            }
+
+            setIsGeneratingCover(true);
+            setCoverGenerationError(null);
+            stopCoverPolling();
+            coverPollTimeoutRef.current = window.setTimeout(() => {
+                void pollCoverJob(accessToken, requestKey, jobId, pageSlugForJob);
+            }, 1800);
+        } catch (err: unknown) {
+            if (coverRequestKeyRef.current !== requestKey) return;
+            setIsGeneratingCover(false);
+            setCoverGenerationError(err instanceof Error ? err.message : 'Automatic preview generation failed.');
+        }
+    }, [loadPublishSettings, projectId, stopCoverPolling]);
+
+    const requestAutomaticCover = useCallback(async (
+        pageSlugForJob: string,
+        options?: { forceRefresh?: boolean },
+    ) => {
+        if (!isOpen || !projectId || cover) return;
+
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken) return;
+
+        const requestKey = `${projectId}:${pageSlugForJob}:${Date.now()}`;
+        coverRequestKeyRef.current = requestKey;
+        setIsGeneratingCover(true);
+        setCoverGenerationError(null);
+        setShouldPublishGeneratedCover(false);
+        stopCoverPolling();
+
+        try {
+            const { publishHtml } = buildPublishHtmlPayload(files, title || defaultName);
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cover/job`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    pageSlug: pageSlugForJob,
+                    inlineHtml: publishHtml,
+                    title: title || defaultName,
+                    forceRefresh: Boolean(options?.forceRefresh),
+                }),
+            });
+            const payload = (await response.json().catch(() => null)) as CoverCaptureJobResponse | null;
+            if (coverRequestKeyRef.current !== requestKey) return;
+            if (!response.ok) {
+                throw new Error(payload?.error || 'Failed to generate preview image.');
+            }
+
+            if (payload?.coverUrl) {
+                setExistingCoverUrl(payload.coverUrl);
+                setExistingCoverSource('project_thumbnail');
+                setShouldPublishGeneratedCover(true);
+            }
+            const status = payload?.job?.status || 'pending';
+            if (status === 'completed') {
+                setIsGeneratingCover(false);
+                setCoverGenerationError(null);
+                return;
+            }
+
+            const jobId = String(payload?.job?.id || '').trim();
+            if (!jobId) {
+                throw new Error('Preview job started but no job id was returned.');
+            }
+            await pollCoverJob(accessToken, requestKey, jobId, pageSlugForJob);
+        } catch (err: unknown) {
+            if (coverRequestKeyRef.current !== requestKey) return;
+            setIsGeneratingCover(false);
+            setCoverGenerationError(err instanceof Error ? err.message : 'Failed to generate preview image.');
+        }
+    }, [cover, defaultName, files, isOpen, pollCoverJob, projectId, stopCoverPolling, title]);
+
+    useEffect(() => {
+        if (!isOpen || !projectId || !pageSlug) return;
+        void requestAutomaticCover(pageSlug);
+    }, [isOpen, pageSlug, projectId, requestAutomaticCover]);
 
     const currentSeo = seoByPage[pageSlug] || { title: '', keywords: '', description: '' };
     const previewUrl = coverObjectUrl || existingCoverUrl;
@@ -355,6 +517,9 @@ export function PublishPanel({
             formData.append('is_private', String(canUsePrivate ? isPrivate : false));
             formData.append('include_watermark', String(includeWatermark));
             formData.append('share_source_code', String(canUsePrivate ? shareSourceCode : true));
+            if (!cover && shouldPublishGeneratedCover) {
+                formData.append('cover_source', 'project_thumbnail');
+            }
             if (cover) formData.append('cover', cover);
             if (faviconFile) {
                 formData.append('seo_favicon', faviconFile);
@@ -433,8 +598,22 @@ export function PublishPanel({
                                 <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Preview Image (Required)</label>
-                                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { const file = e.target.files?.[0] ?? null; setCover(file); if (file) setExistingCoverUrl(null); e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                    <label className="block text-xs font-semibold text-muted-foreground">Preview Image (Required)</label>
+                                    {!cover ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => void requestAutomaticCover(pageSlug, { forceRefresh: true })}
+                                            disabled={isGeneratingCover || isPublishing}
+                                            className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {isGeneratingCover ? 'Refreshing...' : 'Regenerate preview'}
+                                        </button>
+                                    ) : null}
+                                </div>
+                                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { const file = e.target.files?.[0] ?? null; stopCoverPolling(); coverRequestKeyRef.current = ''; setCover(file); setCoverGenerationError(null); setIsGeneratingCover(false); if (file) { setExistingCoverUrl(null); setExistingCoverSource('manual'); setShouldPublishGeneratedCover(false); } e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
+                                {isGeneratingCover ? <p className="mt-2 text-xs text-emerald-300">Generating a preview image automatically...</p> : null}
+                                {coverGenerationError ? <p className="mt-2 text-xs text-amber-300">{coverGenerationError}</p> : null}
                                 {previewUrl ? <img src={previewUrl} alt="Preview" className="mt-2 w-full rounded-lg border border-border" /> : null}
                             </div>
                         </>

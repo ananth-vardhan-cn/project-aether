@@ -22,6 +22,7 @@ import { coerceTemplateFilePath } from "@/lib/storage-path-guards";
 import { encodeCardThumbWebp } from "@/lib/image-derivatives";
 
 const MARKETPLACE_BUCKET = "marketplace";
+const AETHER_ASSETS_BUCKET = "aether-assets";
 const TEMPLATE_PREFIX = "templates";
 const MAX_STUDIO_HTML_BYTES = 10 * 1024 * 1024;
 
@@ -31,6 +32,8 @@ export type StudioPublishSeoEntry = {
   description?: string;
   faviconPath?: string;
 };
+
+export type StudioPublishPreviewImageSource = "listing" | "project_thumbnail";
 
 export type StudioPublishState = {
   publishSlug: string;
@@ -45,6 +48,7 @@ export type StudioPublishState = {
   shareSourceCode: boolean;
   canUsePrivate: boolean;
   previewImageUrl?: string;
+  previewImageSource?: StudioPublishPreviewImageSource;
 };
 
 function getContentType(filePath: string) {
@@ -92,6 +96,84 @@ function getContentType(filePath: string) {
     default:
       return "application/octet-stream";
   }
+}
+
+function normalizeStorageObjectPath(value: unknown) {
+  const normalized = asString(value).trim().replace(/^\/+/, "");
+  if (!normalized || normalized.includes("..") || normalized.includes("\\")) return "";
+  return normalized;
+}
+
+function getPublicStorageUrl(bucket: string, storagePath: string) {
+  const normalizedPath = normalizeStorageObjectPath(storagePath);
+  if (!normalizedPath) return null;
+  try {
+    const admin = getSupabaseAdminClient();
+    const { data } = admin.storage.from(bucket).getPublicUrl(normalizedPath);
+    const publicUrl = asString(data?.publicUrl || "").trim();
+    return publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeAllowedImageExtension(extension: string) {
+  const normalized = String(extension || "").trim().toLowerCase();
+  if (!isAllowedImageExtension(normalized)) return null;
+  return normalized === ".jpeg" ? ".jpg" : normalized;
+}
+
+function getAllowedImageExtensionFromPath(filePath: string) {
+  return normalizeAllowedImageExtension(path.extname(filePath));
+}
+
+async function buildMarketplaceCoverPaths(args: {
+  uploadBytes: (storagePath: string, bytes: Buffer) => Promise<void>;
+  mediaPrefix: string;
+  imageBytes: Buffer;
+  imageExtension: string;
+}) {
+  const normalizedExtension = normalizeAllowedImageExtension(args.imageExtension);
+  if (!normalizedExtension) {
+    throw new Error("Preview image must be PNG, JPG, WEBP, or GIF.");
+  }
+
+  const coverOriginalPath = `${args.mediaPrefix}/cover-orig${normalizedExtension}`;
+  const coverThumbPath = `${args.mediaPrefix}/cover_600w.webp`;
+
+  await args.uploadBytes(coverOriginalPath, args.imageBytes);
+  let coverPath = coverThumbPath;
+  try {
+    const thumbBytes = await encodeCardThumbWebp(args.imageBytes, { fit: "contain" });
+    await args.uploadBytes(coverThumbPath, thumbBytes);
+  } catch {
+    // If conversion fails, fall back to the original image for the listing cover.
+    coverPath = coverOriginalPath;
+  }
+
+  return {
+    coverPath,
+    coverOriginalPath,
+  };
+}
+
+async function loadProjectThumbnailCoverCandidate(
+  admin: ReturnType<typeof getSupabaseAdminClient>,
+  thumbnailPathInput: unknown,
+) {
+  const thumbnailPath = normalizeStorageObjectPath(thumbnailPathInput);
+  if (!thumbnailPath) return null;
+
+  const extension = getAllowedImageExtensionFromPath(thumbnailPath);
+  if (!extension) return null;
+
+  const { data, error } = await admin.storage.from(AETHER_ASSETS_BUCKET).download(thumbnailPath);
+  if (error || !data) return null;
+
+  return {
+    bytes: Buffer.from(await data.arrayBuffer()),
+    extension,
+  };
 }
 
 function selectEntryPath(files: TemplateFileEntry[]) {
@@ -333,7 +415,7 @@ export async function getStudioPublishState(args: {
 
   const { data: project, error: projectError } = await admin
     .from("projects")
-    .select("id,user_id,name,publish_slug,publish_settings")
+    .select("id,user_id,name,publish_slug,publish_settings,thumbnail_path")
     .eq("id", projectId)
     .maybeSingle();
   if (projectError) throw projectError;
@@ -351,10 +433,18 @@ export async function getStudioPublishState(args: {
   const listing = await getLatestTemplateForProject(projectId, args.userId);
   const listingSlug = asString(listing?.slug || "").trim();
   const coverPath = asString(listing?.cover_path || "").trim();
-  const previewImageUrl =
+  const projectThumbnailUrl =
+    getPublicStorageUrl(
+      AETHER_ASSETS_BUCKET,
+      asString((project as Record<string, unknown>).thumbnail_path || "").trim(),
+    ) || undefined;
+  const listingCoverUrl =
     listingSlug && coverPath
       ? `/api/marketplace/${encodeURIComponent(listingSlug)}/media/${encodeURIComponent(path.posix.basename(coverPath))}`
       : undefined;
+  const previewImageUrl = projectThumbnailUrl || listingCoverUrl;
+  const previewImageSource =
+    projectThumbnailUrl ? "project_thumbnail" : listingCoverUrl ? "listing" : undefined;
 
   const projectName = asString((project as Record<string, unknown>).name || "").trim() || args.defaultTitle;
   const publishSlug =
@@ -387,6 +477,7 @@ export async function getStudioPublishState(args: {
       : true,
     canUsePrivate: Boolean(args.canUsePrivate),
     previewImageUrl,
+    previewImageSource,
   };
 }
 
@@ -681,6 +772,7 @@ export async function publishStudioTemplateFromProject(args: {
   projectId: string;
   file: File;
   cover?: File | null;
+  coverSource?: "project_thumbnail" | null;
   title: string;
   author: string;
   publishSlug: string;
@@ -724,7 +816,7 @@ export async function publishStudioTemplateFromProject(args: {
 
   const { data: project, error: projectError } = await admin
     .from("projects")
-    .select("id,user_id,publish_settings,name,messages")
+    .select("id,user_id,publish_settings,name,messages,thumbnail_path")
     .eq("id", projectId)
     .maybeSingle();
   if (projectError) throw projectError;
@@ -775,22 +867,30 @@ export async function publishStudioTemplateFromProject(args: {
   if (args.cover) {
     const coverExt = getImageExtension(args.cover);
     if (!coverExt) throw new Error("Preview image must be PNG, JPG, WEBP, or GIF.");
-
-    const nextCoverOriginalPath = `${paths.mediaPrefix}/cover-orig${coverExt}`;
-    const nextCoverThumbPath = `${paths.mediaPrefix}/cover_600w.webp`;
     const coverBytes = Buffer.from(await args.cover.arrayBuffer());
-
-    await uploadBytes(nextCoverOriginalPath, coverBytes);
-    try {
-      const thumbBytes = await encodeCardThumbWebp(coverBytes, { fit: "contain" });
-      await uploadBytes(nextCoverThumbPath, thumbBytes);
-    } catch {
-      // If conversion fails, fall back to the original image for the listing cover.
-      coverPath = nextCoverOriginalPath;
+    const storedCover = await buildMarketplaceCoverPaths({
+      uploadBytes,
+      mediaPrefix: paths.mediaPrefix,
+      imageBytes: coverBytes,
+      imageExtension: coverExt,
+    });
+    coverPath = storedCover.coverPath;
+    coverOriginalPath = storedCover.coverOriginalPath;
+  } else if (args.coverSource === "project_thumbnail" || !coverPath) {
+    const projectThumbnail = await loadProjectThumbnailCoverCandidate(
+      admin,
+      (project as Record<string, unknown>).thumbnail_path,
+    );
+    if (projectThumbnail) {
+      const storedCover = await buildMarketplaceCoverPaths({
+        uploadBytes,
+        mediaPrefix: paths.mediaPrefix,
+        imageBytes: projectThumbnail.bytes,
+        imageExtension: projectThumbnail.extension,
+      });
+      coverPath = storedCover.coverPath;
+      coverOriginalPath = storedCover.coverOriginalPath;
     }
-
-    coverOriginalPath = nextCoverOriginalPath;
-    coverPath = coverPath === nextCoverOriginalPath ? nextCoverOriginalPath : nextCoverThumbPath;
   }
 
   if (!coverPath) {
