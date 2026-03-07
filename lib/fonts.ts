@@ -1,4 +1,4 @@
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { DM_Mono, Geist, Geist_Mono, Inter, Playfair_Display, Syne } from "next/font/google";
 import localFont from "next/font/local";
 
 const fontSans = Geist({
@@ -42,10 +42,32 @@ const fontWaldenburgHF = localFont({
   weight: "700",
 });
 
+const fontDisplay = Playfair_Display({
+  subsets: ["latin"],
+  variable: "--font-display",
+  weight: ["700", "900"],
+  style: ["normal", "italic"],
+});
+
+const fontUi = Syne({
+  subsets: ["latin"],
+  variable: "--font-ui",
+  weight: ["400", "500", "600", "700"],
+});
+
+const fontMeta = DM_Mono({
+  subsets: ["latin"],
+  variable: "--font-meta",
+  weight: ["400"],
+});
+
 export const fontVariables = [
   fontSans.variable,
   fontMono.variable,
   fontInter.variable,
   fontWaldenburg.variable,
   fontWaldenburgHF.variable,
+  fontDisplay.variable,
+  fontUi.variable,
+  fontMeta.variable,
 ].join(" ");

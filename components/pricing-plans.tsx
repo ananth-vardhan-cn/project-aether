@@ -282,7 +282,7 @@ export function PricingPlans(props: {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="pricing-plans space-y-8">
       <Dialog open={providerPickerPlan !== null} onOpenChange={(open) => {
         if (!open) setProviderPickerPlan(null);
       }}>
@@ -357,7 +357,7 @@ export function PricingPlans(props: {
         </DialogContent>
       </Dialog>
 
-      <div className="flex flex-col items-center gap-3">
+      <div className="pricing-plans__billing flex flex-col items-center gap-3">
         <SegmentedControl
           value={billing}
           onValueChange={setBilling}
@@ -365,19 +365,19 @@ export function PricingPlans(props: {
             { value: "monthly", label: "Monthly" },
             { value: "annual", label: "Yearly" },
           ]}
-          className="bg-card/60"
-          buttonClassName="px-6 py-2.5"
+          className="pricing-plans__billing-toggle bg-card/60"
+          buttonClassName="pricing-plans__billing-toggle-btn px-6 py-2.5"
         />
       </div>
       {billingError ? (
-        <p className="text-xs text-red-500">{billingError}</p>
+        <p className="pricing-plans__error text-xs text-red-500">{billingError}</p>
       ) : null}
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-muted-foreground">Individual Plans</h2>
+      <div className="pricing-plans__header flex items-center justify-between">
+        <h2 className="pricing-plans__section-title text-sm font-medium text-muted-foreground">Individual Plans</h2>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+      <div className="pricing-plans__grid grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((plan) => {
           const price = isAnnual ? plan.annual : plan.monthly;
           const isCurrent = currentPlanKey != null && plan.key === currentPlanKey;
@@ -387,55 +387,60 @@ export function PricingPlans(props: {
             : plan.highlight
               ? "border-border/80 bg-card/70 shadow-[0_26px_55px_-46px_rgba(0,0,0,0.55)]"
               : "border-border/80 bg-card/60 shadow-[0_26px_55px_-46px_rgba(0,0,0,0.55)]";
+          const planToneClass = isCurrent
+            ? "pricing-plan-card--current"
+            : plan.highlight
+              ? "pricing-plan-card--highlight"
+              : "";
 
           const shouldDisableCurrentCheckout = isCurrent && !plan.cta.href;
           const ctaClassName = showRecommended
             ? "!bg-foreground !text-background hover:!bg-foreground/90 hover:!text-background !border-transparent"
             : "";
-          const ctaBaseClassName = "w-full max-w-[220px] self-center rounded-full px-7";
+          const ctaBaseClassName = "pricing-plan-card__cta w-full max-w-[220px] self-center rounded-full px-7";
 
           return (
             <div
               key={plan.key}
-              className={`relative flex flex-col overflow-hidden rounded-2xl border p-7 micro ${cardTone}`}
+              className={`pricing-plan-card relative flex flex-col overflow-hidden rounded-2xl border p-7 micro ${cardTone} ${planToneClass}`}
               aria-current={isCurrent ? "true" : undefined}
             >
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                <div className="absolute inset-0 bg-gradient-to-b from-white/6 via-white/2 to-transparent opacity-70" />
+              <div aria-hidden="true" className="pricing-plan-card__tone pointer-events-none absolute inset-0">
+                <div className="pricing-plan-card__tone-gradient absolute inset-0 bg-gradient-to-b from-white/6 via-white/2 to-transparent opacity-70" />
               </div>
 
               <div className="relative flex flex-1 flex-col">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="text-2xl font-semibold tracking-tight text-foreground">{plan.name}</p>
+                      <p className="pricing-plan-card__name text-2xl font-semibold tracking-tight text-foreground">{plan.name}</p>
                       {showRecommended ? (
-                        <span className="text-xs font-semibold tracking-wide text-orange-400">
+                        <span className="pricing-plan-card__recommended text-xs font-semibold tracking-wide text-orange-400">
                           Recommended
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground">{price.top}</p>
+                    <p className="pricing-plan-card__price mt-1 text-2xl font-semibold tracking-tight text-foreground">{price.top}</p>
                     {price.bottom ? (
-                      <p className="mt-1 text-sm text-muted-foreground">{price.bottom}</p>
+                      <p className="pricing-plan-card__price-note mt-1 text-sm text-muted-foreground">{price.bottom}</p>
                     ) : (
-                      <p className="mt-1 text-sm text-muted-foreground">&nbsp;</p>
+                      <p className="pricing-plan-card__price-note mt-1 text-sm text-muted-foreground">&nbsp;</p>
                     )}
                   </div>
                 </div>
 
                 <div className="mt-6">
-                  <p className="text-sm font-medium text-muted-foreground">Includes:</p>
-                  <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
+                  <p className="pricing-plan-card__includes text-sm font-medium text-muted-foreground">Includes:</p>
+                  <ul className="pricing-plan-card__features mt-4 space-y-3 text-sm text-muted-foreground">
                     {plan.features.map((item) => {
                       const trimmed = String(item || "").trim();
                       const isHeader = trimmed.endsWith(":");
                       return (
-                        <li key={item} className="flex gap-2">
-                          <span className="mt-0.5 text-foreground/80">
+                        <li key={item} className="pricing-plan-card__feature flex gap-2">
+                          <span className="pricing-plan-card__feature-icon mt-0.5 text-foreground/80">
                             <Check className="h-4 w-4" />
                           </span>
-                          <span className={isHeader ? "font-medium text-foreground/85" : "min-w-0"}>
+                          <span className={isHeader ? "pricing-plan-card__feature-text pricing-plan-card__feature-text--header font-medium text-foreground/85" : "pricing-plan-card__feature-text min-w-0"}>
                             {isHeader ? trimmed : item}
                           </span>
                         </li>

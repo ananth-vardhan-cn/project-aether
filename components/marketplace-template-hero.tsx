@@ -104,8 +104,8 @@ export function MarketplaceTemplateHero({
       ? "Available for free templates."
       : "Remix is disabled by the creator for this template.";
   const actionClassName = isActionDisabled
-    ? "inline-flex h-10 cursor-not-allowed items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background opacity-60"
-    : "inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90";
+    ? "marketplace-detail-hero__action marketplace-detail-hero__action--disabled inline-flex h-10 cursor-not-allowed items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background opacity-60"
+    : "marketplace-detail-hero__action inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90";
   const hasViews = hasPositiveMetric(viewsCount);
   const hasRemixes = hasPositiveMetric(remixesCount);
 
@@ -195,20 +195,20 @@ export function MarketplaceTemplateHero({
 
   return (
     <>
-      <section className="rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
-        <p className="text-xs font-medium text-muted-foreground">
-          <Link href="/marketplace" className="hover:text-foreground">
+      <section className="marketplace-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
+        <p className="marketplace-detail-hero__crumb text-xs font-medium text-muted-foreground">
+          <Link href="/marketplace" className="marketplace-detail-hero__crumb-link hover:text-foreground">
             Templates
           </Link>
           <span className="mx-1 opacity-60">&gt;</span> {category}
         </p>
         <div className="mt-3">
-          <h1 className="max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
+          <h1 className="marketplace-detail-hero__title max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
             {title}
           </h1>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <div className="marketplace-detail-hero__meta mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
+              <div className="marketplace-detail-hero__author-chip inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
                 {authorAvatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -222,7 +222,7 @@ export function MarketplaceTemplateHero({
                     {authorInitial}
                   </span>
                 )}
-                <span className="font-medium text-foreground">{authorName}</span>
+                <span className="marketplace-detail-hero__author-name font-medium text-foreground">{authorName}</span>
               </div>
               {hasViews ? (
                 <>
@@ -250,7 +250,7 @@ export function MarketplaceTemplateHero({
               {premium ? (
                 <>
                   <span className="opacity-50">&middot;</span>
-                  <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  <span className="marketplace-detail-hero__pro rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                     PRO
                   </span>
                 </>
@@ -260,6 +260,8 @@ export function MarketplaceTemplateHero({
             <SegmentedControl
               value={activeTab}
               onValueChange={(value) => setActiveTab(value as ViewerTab)}
+              className="marketplace-detail-hero__segmented"
+              buttonClassName="marketplace-detail-hero__segmented-btn"
               options={[
                 { value: "preview", label: "Preview" },
                 { value: "code", label: "Code" },
@@ -355,7 +357,7 @@ export function MarketplaceTemplateHero({
         </div>
       </section>
 
-      <div id="template-preview">
+      <div id="template-preview" className="marketplace-detail-preview">
         <MarketplaceTemplateViewer
           slug={slug}
           entryPath={entryPath}

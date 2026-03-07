@@ -413,34 +413,35 @@ export function ComponentsBrowser({
   }, [fetchPage, hasMore, isLoading, isLoadingMore, mounted, page]);
 
   return (
-    <div className="space-y-6">
+    <div className="components-browser space-y-6">
       <div className="space-y-3">
-        <div className="bg-card rounded-xl border p-4 shadow-sm">
+        <div className="components-browser__toolbar bg-card rounded-xl border p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
             <SearchInput
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search components..."
-              containerClassName="min-w-[200px] flex-[1_1_320px]"
+              containerClassName="components-browser__search min-w-[200px] flex-[1_1_320px]"
             />
             <DropdownSelect
               value={sort}
               onChange={setSort}
               options={BROWSER_SORT_OPTIONS}
               menuLabel="Sort"
-              triggerClassName="h-10 min-w-[170px]"
+              triggerClassName="components-browser__select h-10 min-w-[170px]"
             />
             <DropdownSelect
               value={time}
               onChange={setTime}
               options={BROWSER_TIME_OPTIONS}
               menuLabel="Timeframe"
-              triggerClassName="h-10 min-w-[170px]"
+              triggerClassName="components-browser__select h-10 min-w-[170px]"
             />
             {user ? (
               <Button
                 type="button"
                 onClick={openPublish}
+                className="components-browser__publish-btn"
               >
                 Publish
               </Button>
@@ -450,7 +451,7 @@ export function ComponentsBrowser({
       </div>
 
       {isLoading && !items.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
+        <div className="components-browser__grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
           {Array.from({ length: 12 }).map((_, idx) => (
             <BrowseCardSkeleton key={`components-skel-${idx}`} dense />
           ))}
@@ -502,14 +503,14 @@ export function ComponentsBrowser({
             <div ref={autoLoadSentinelRef} className="h-px w-full" />
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
+          <div className="components-browser__grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4">
             {renderedComponentCards}
           </div>
         )
       ) : null}
 
       {!items.length ? (
-        <div className="bg-card text-muted-foreground rounded-xl border p-8 text-sm">
+        <div className="components-browser__empty bg-card text-muted-foreground rounded-xl border p-8 text-sm">
           No components found.
         </div>
       ) : null}
@@ -519,7 +520,7 @@ export function ComponentsBrowser({
           <Button
             type="button"
             variant="outline"
-            className="rounded-full"
+            className="components-browser__load-more rounded-full"
             onClick={() => fetchPage(page + 1, true)}
             disabled={isLoading || isLoadingMore}
           >
@@ -925,9 +926,9 @@ const ComponentCard = memo(function ComponentCard({
       onMouseEnter={schedulePrefetchComponentRoute}
       onMouseLeave={cancelPrefetchComponentRoute}
       onFocus={prefetchComponentRoute}
-      className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+      className="components-card group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
-      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+      <div className="components-card__media relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
         {thumbOk ? (
           <ImageWithSkeleton
             src={thumbSrc}
@@ -952,7 +953,7 @@ const ComponentCard = memo(function ComponentCard({
         )}
       </div>
 
-      <div className="space-y-2 px-4">
+      <div className="components-card__body space-y-2 px-4">
         {!cardReady && thumbOk ? (
           <>
             <div className="flex items-start justify-between gap-3">
@@ -970,11 +971,11 @@ const ComponentCard = memo(function ComponentCard({
         ) : (
           <>
             <div className="flex items-start justify-between gap-3">
-              <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+              <h2 className="components-card__title min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
                 {entry.title}
               </h2>
               {entry.premium ? (
-                <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+                <span className="components-card__pro inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
                   PRO
                 </span>
               ) : null}

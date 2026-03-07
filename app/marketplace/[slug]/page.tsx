@@ -54,7 +54,7 @@ export default async function MarketplaceDetailPage({
   });
 
   return (
-    <div className="space-y-8">
+    <div className="marketplace-detail-page space-y-8">
       <MarketplaceTemplateHero
         slug={template.slug}
         entryPath={template.entryPath}
@@ -70,8 +70,8 @@ export default async function MarketplaceDetailPage({
         pagesCount={pages.length}
       />
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_340px]">
-        <article className="rounded-2xl border border-border bg-card p-5">
+      <section className="marketplace-detail-layout grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_340px]">
+        <article className="marketplace-detail-panel rounded-2xl border border-border bg-card p-5">
           <h2 className="text-lg font-semibold text-foreground">About</h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             {detail.summary}
@@ -121,8 +121,8 @@ export default async function MarketplaceDetailPage({
           </div>
         </article>
 
-        <aside className="space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4">
+        <aside className="marketplace-detail-aside space-y-4">
+          <div className="marketplace-detail-panel marketplace-detail-aside-card rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold text-foreground">Creator</h3>
             <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6">
               {template.authorAvatarUrl ? (
@@ -155,7 +155,7 @@ export default async function MarketplaceDetailPage({
           </div>
 
           {tags.length ? (
-            <div className="rounded-2xl border border-border bg-card p-4">
+            <div className="marketplace-detail-panel marketplace-detail-aside-card rounded-2xl border border-border bg-card p-4">
               <h3 className="text-sm font-semibold text-foreground">Tags</h3>
               <div className="mt-3 flex flex-wrap gap-2">
                 {tags.map((tag) => (
@@ -170,7 +170,7 @@ export default async function MarketplaceDetailPage({
             </div>
           ) : null}
 
-          <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="marketplace-detail-panel marketplace-detail-aside-card rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold text-foreground">Pages</h3>
             <div className="mt-3 space-y-2">
               {pages.map((page) => (
@@ -187,11 +187,11 @@ export default async function MarketplaceDetailPage({
         </aside>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
+      <section className="marketplace-detail-panel marketplace-detail-faq rounded-2xl border border-border bg-card p-5">
         <h2 className="text-lg font-semibold text-foreground">FAQs</h2>
-        <div className="mt-4 divide-y divide-border rounded-xl border border-border bg-background">
+        <div className="marketplace-detail-faq-list mt-4 divide-y divide-border rounded-xl border border-border bg-background">
           {TEMPLATE_DETAIL_FAQS.map((faq) => (
-            <details key={faq.question} className="group px-4 py-3">
+            <details key={faq.question} className="marketplace-detail-faq-item group px-4 py-3">
               <summary className="cursor-pointer list-none text-sm font-medium text-foreground">
                 {faq.question}
               </summary>
@@ -204,19 +204,19 @@ export default async function MarketplaceDetailPage({
       </section>
 
       {moreFromCreator.length ? (
-        <section className="space-y-3">
+        <section className="marketplace-detail-related space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            <h2 className="marketplace-detail-section-title text-2xl font-semibold tracking-tight text-foreground">
               More from {authorName}
             </h2>
             <a
               href={`/marketplace?q=${encodeURIComponent(authorName)}`}
-              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              className="marketplace-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               View all from {authorName} →
             </a>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {moreFromCreator.map((entry) => (
               <TemplateRelatedCard key={`more-${entry.slug}`} entry={entry} />
             ))}
@@ -225,19 +225,19 @@ export default async function MarketplaceDetailPage({
       ) : null}
 
       {relatedTemplates.length ? (
-        <section className="space-y-3">
+        <section className="marketplace-detail-related space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            <h2 className="marketplace-detail-section-title text-2xl font-semibold tracking-tight text-foreground">
               Related Templates
             </h2>
             <a
               href={`/marketplace?q=${encodeURIComponent(category)}`}
-              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              className="marketplace-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               Browse all {category.toLowerCase()} templates →
             </a>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {relatedTemplates.map((entry) => (
               <TemplateRelatedCard key={`related-${entry.slug}`} entry={entry} />
             ))}
@@ -265,13 +265,13 @@ function TemplateRelatedCard({
     : null;
 
   return (
-    <article className="group relative block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md">
+    <article className="marketplace-detail-related-card group relative block overflow-hidden rounded-2xl border border-border bg-card transition hover:-translate-y-0.5 hover:shadow-md">
       <Link
         href={`/marketplace/${encodeURIComponent(entry.slug)}`}
         className="absolute inset-0 z-0"
         aria-label={`Open ${entry.name}`}
       />
-      <div className="relative z-10 aspect-[16/10] bg-muted pointer-events-none">
+      <div className="marketplace-detail-related-card__media relative z-10 aspect-[16/10] bg-muted pointer-events-none">
         {imageSrc ? (
           <CoverMedia
             src={imageSrc}
@@ -280,7 +280,7 @@ function TemplateRelatedCard({
           />
         ) : null}
       </div>
-      <div className="relative z-10 space-y-1 px-3 py-2 pointer-events-none">
+      <div className="marketplace-detail-related-card__body relative z-10 space-y-1 px-3 py-2 pointer-events-none">
         <div className="line-clamp-1 text-xs font-semibold text-foreground">{entry.name}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -341,7 +341,7 @@ function TemplateRelatedCard({
 
 function InfoStat({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-background px-3 py-2">
+    <div className="marketplace-detail-stat rounded-xl border border-border bg-background px-3 py-2">
       <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {icon}
         {label}

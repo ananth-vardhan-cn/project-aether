@@ -20,6 +20,7 @@ interface AuthModalProps {
     onSignIn: (email: string, password: string) => Promise<void>;
     onSignUp: (email: string, password: string) => Promise<void>;
     onGoogleSignIn: () => Promise<void>;
+    context?: 'site' | 'studio';
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -28,6 +29,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onSignIn,
     onSignUp,
     onGoogleSignIn,
+    context = 'studio',
 }) => {
     const [isSignUp, setIsSignUp] = useState(false);
     const [email, setEmail] = useState('');
@@ -74,33 +76,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 if (!open) onClose();
             }}
         >
-            <DialogContent className="sm:max-w-md" showCloseButton={false}>
-                <DialogHeader className="gap-1">
+            <DialogContent className={`${context === 'site' ? 'auth-modal ' : ''}sm:max-w-md`} showCloseButton={false}>
+                <DialogHeader className="auth-modal__header gap-1">
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <DialogTitle>
+                            <DialogTitle className="auth-modal__title">
                                 {isSignUp ? 'Create Account' : 'Welcome Back'}
                             </DialogTitle>
-                            <DialogDescription>
+                            <DialogDescription className="auth-modal__description">
                                 {isSignUp
                                     ? 'Sign up to save your projects to the cloud'
                                     : 'Sign in to access your projects'}
                             </DialogDescription>
                         </div>
-                        <Button type="button" variant="ghost" size="icon" onClick={onClose}>
+                        <Button type="button" variant="ghost" size="icon" onClick={onClose} className="auth-modal__close">
                             <Icons.X size={18} />
                             <span className="sr-only">Close</span>
                         </Button>
                     </div>
                 </DialogHeader>
 
-                <div className="grid gap-4">
+                <div className="auth-modal__body grid gap-4">
                     <Button
                         type="button"
                         variant="outline"
                         disabled={loading}
                         onClick={handleGoogleSignIn}
-                        className="w-full justify-center gap-3"
+                        className="auth-modal__google w-full justify-center gap-3"
                     >
                         <svg className="h-5 w-5" viewBox="0 0 24 24">
                             <path
@@ -125,25 +127,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                     <div className="relative py-1">
                         <Separator />
-                        <span className="text-muted-foreground bg-background absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3 text-xs">
+                        <span className="auth-modal__divider text-muted-foreground bg-background absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3 text-xs">
                             or
                         </span>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="grid gap-4">
+                    <form onSubmit={handleSubmit} className="auth-modal__form grid gap-4">
                         <div className="grid gap-2">
-                            <Label>Email</Label>
+                            <Label className="auth-modal__label">Email</Label>
                             <Input
                                 type="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 required
                                 placeholder="you@example.com"
+                                className="auth-modal__input"
                             />
                         </div>
 
                         <div className="grid gap-2">
-                            <Label>Password</Label>
+                            <Label className="auth-modal__label">Password</Label>
                             <Input
                                 type="password"
                                 value={password}
@@ -151,26 +154,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 required
                                 minLength={6}
                                 placeholder="••••••••"
+                                className="auth-modal__input"
                             />
                         </div>
 
                         {error ? (
-                            <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
+                            <div className="auth-modal__error border-destructive/30 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
                                 {error}
                             </div>
                         ) : null}
 
-                        <Button type="submit" disabled={loading} className="w-full">
+                        <Button type="submit" disabled={loading} className="auth-modal__submit w-full">
                             {loading ? 'Loading…' : isSignUp ? 'Create Account' : 'Sign In'}
                         </Button>
                     </form>
 
-                    <p className="text-muted-foreground text-center text-sm">
+                    <p className="auth-modal__switch text-muted-foreground text-center text-sm">
                         {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
                         <Button
                             type="button"
                             variant="link"
-                            className="h-auto px-1"
+                            className="auth-modal__switch-link h-auto px-1"
                             onClick={() => setIsSignUp(!isSignUp)}
                         >
                             {isSignUp ? 'Sign In' : 'Sign Up'}

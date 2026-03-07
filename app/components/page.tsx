@@ -20,10 +20,22 @@ export default async function ComponentsPage({ searchParams }: ComponentsPagePro
   });
 
   return (
-    <ComponentsBrowser
-      initialItems={items}
-      initialHasMore={hasMore}
-      initialQuery={initialQuery}
-    />
+    <section className="components-page relative isolate">
+      <div
+        aria-hidden="true"
+        className="components-page__ambient pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="components-page__orb components-page__orb--1" />
+        <div className="components-page__orb components-page__orb--2" />
+      </div>
+
+      <div className="components-page__content">
+        <ComponentsBrowser
+          initialItems={items}
+          initialHasMore={hasMore}
+          initialQuery={initialQuery}
+        />
+      </div>
+    </section>
   );
 }

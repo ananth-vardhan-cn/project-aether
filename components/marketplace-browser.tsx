@@ -273,33 +273,34 @@ export function MarketplaceBrowser({
   );
 
   return (
-    <div className="space-y-6">
-      <div className="bg-card rounded-xl border p-4 shadow-sm">
+    <div className="marketplace-browser space-y-6">
+      <div className="marketplace-browser__toolbar bg-card rounded-xl border p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
           <SearchInput
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search templates..."
-            containerClassName="min-w-[200px] flex-[1_1_320px]"
+            containerClassName="marketplace-browser__search min-w-[200px] flex-[1_1_320px]"
           />
           <DropdownSelect
             value={sort}
             onChange={setSort}
             options={BROWSER_SORT_OPTIONS}
             menuLabel="Sort"
-            triggerClassName="h-10 min-w-[170px]"
+            triggerClassName="marketplace-browser__select h-10 min-w-[170px]"
           />
           <DropdownSelect
             value={time}
             onChange={setTime}
             options={BROWSER_TIME_OPTIONS}
             menuLabel="Timeframe"
-            triggerClassName="h-10 min-w-[170px]"
+            triggerClassName="marketplace-browser__select h-10 min-w-[170px]"
           />
           {user && canAdminUploadTemplates ? (
             <Button
               type="button"
               onClick={() => inputRef.current?.click()}
+              className="marketplace-browser__upload-btn"
             >
               Upload HTML
             </Button>
@@ -461,9 +462,9 @@ export function MarketplaceBrowser({
         ) : null}
       </div>
 
-      <div className="grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <div className="marketplace-browser__grid grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {items.length ? renderedMarketplaceCards : (
-          <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
+          <div className="marketplace-browser__empty rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
             No marketplace templates yet. Upload a single HTML file to get started.
           </div>
         )}
@@ -474,7 +475,7 @@ export function MarketplaceBrowser({
           <Button
             type="button"
             variant="outline"
-            className="rounded-full"
+            className="marketplace-browser__load-more rounded-full"
             onClick={() => fetchPage(page + 1, true)}
             disabled={isLoading || isLoadingMore || isUploading}
           >
@@ -525,9 +526,9 @@ const MarketplaceCard = memo(function MarketplaceCard({
       href={`/marketplace/${item.slug}`}
       onMouseEnter={prefetchTemplateRoute}
       onFocus={prefetchTemplateRoute}
-      className="group block space-y-3"
+      className="marketplace-card group block space-y-3"
     >
-      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+      <div className="marketplace-card__media relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
         {coverImage ? (
           <CoverMedia
             src={coverImage}
@@ -541,13 +542,13 @@ const MarketplaceCard = memo(function MarketplaceCard({
         )}
       </div>
 
-      <div className="space-y-2 px-4">
+      <div className="marketplace-card__body space-y-2 px-4">
         <div className="flex items-start justify-between gap-3">
-          <h2 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
+          <h2 className="marketplace-card__title min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
             {item.name}
           </h2>
           {item.premium ? (
-            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+            <span className="marketplace-card__pro inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
               PRO
             </span>
           ) : null}

@@ -174,10 +174,6 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
     const canExpandTrendingTemplates = trendingTemplates.length > 3;
     const canExpandFreeTemplates = freeTemplates.length > 3;
     const canExpandProTemplates = proTemplates.length > 3;
-    const hasProjectContext = currentFiles.length > 0;
-    const emptyStateMessage = hasProjectContext
-        ? 'What do you want to change on this page? I can update layout, copy, sections, and styling.'
-        : 'What do you want to create? I can generate a live preview of your app.';
 
     useEffect(() => {
         if (landingProjects.length <= 3) setShowAllLandingProjects(false);
@@ -284,35 +280,24 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
     // ----------------------------------------------------------------------
     if (viewState === ViewState.LANDING) {
         return (
-            <div className="flex-1 flex flex-col h-full w-full overflow-y-scroll custom-scrollbar bg-transparent relative selection:bg-primary selection:text-primary-foreground">
-
-                {/* Subtle glassy spotlight */}
-                <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
-                    <div
-                        className="absolute -top-24 left-1/2 -translate-x-1/2 h-[440px] w-[760px] rounded-[999px] opacity-45 blur-3xl"
-                        style={{
-                            background: 'radial-gradient(circle at 30% 30%, var(--bg-spot-1), transparent 60%), radial-gradient(circle at 70% 10%, var(--bg-spot-2), transparent 60%)',
-                        }}
-                    />
-                </div>
+            <div className="build-landing flex-1 flex flex-col h-full w-full overflow-y-scroll custom-scrollbar bg-transparent relative selection:bg-primary selection:text-primary-foreground">
+                <div className="build-landing__grid absolute inset-0 pointer-events-none select-none" />
+                <div className="build-landing__ambient absolute inset-0 pointer-events-none select-none" />
 
 	                {/* HERO SECTION - Leave a small peek for projects below */}
-	                <div className="min-h-[calc(100vh-140px)] flex flex-col items-center justify-center p-6 relative z-10">
+	                <div className="build-landing__hero min-h-[calc(100vh-140px)] flex flex-col items-center justify-center p-6 relative z-10">
 
-                    <div className="w-full max-w-3xl flex flex-col items-center gap-6 -mt-12">
-
-
-                        {/* Hero Text */}
+                    <div className="build-landing__hero-inner w-full max-w-3xl flex flex-col items-center gap-6 -mt-12">
                         <motion.div
                             initial={{ opacity: 0, y: 20, filter: "blur(10px)" }}
                             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                             transition={{ duration: 0.8, ease: "easeOut", delay: 0.2 }}
-                            className="space-y-4 text-center"
+                            className="build-landing__hero-copy space-y-4 text-center"
                         >
-                            <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-foreground">
-                                What will you <span className="bg-clip-text text-transparent bg-gradient-to-t from-primary to-foreground italic pl-1 pr-3 mr-1">build</span> today?
+                            <h1 className="build-landing__title text-3xl md:text-[2.65rem] lg:text-[3.15rem] xl:text-[3.4rem] font-bold tracking-tight text-foreground lg:whitespace-nowrap">
+                                What will you <span className="build-landing__title-accent italic pl-1 pr-2">build</span> today?
                             </h1>
-                            <p className="text-lg text-muted-foreground max-w-xl mx-auto leading-relaxed font-medium">
+                            <p className="build-landing__subtitle text-lg text-muted-foreground max-w-xl mx-auto leading-relaxed font-medium">
                                 Create stunning apps & websites by chatting with AI.
                             </p>
                         </motion.div>
@@ -322,7 +307,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                             initial={{ y: -20 }}
                             animate={{ y: 0 }}
                             transition={{ duration: 0.8, ease: "easeOut", delay: 0.4 }}
-                            className="w-full max-w-2xl relative group mt-4"
+                            className="build-landing__input-wrap w-full max-w-3xl relative group mt-4"
                         >
                             <ChatInputBox
                                 value={input}
@@ -348,7 +333,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
 	                {/* PROJECTS SECTION (Below Fold) */}
                 {
                     (landingProjects.length > 0 || templatesLoading || templatesError || trendingTemplates.length > 0 || freeTemplates.length > 0 || proTemplates.length > 0) && (
-                        <div id="masterpieces" className="w-full max-w-7xl mx-auto px-6 pb-24 pt-3 space-y-10">
+                        <div id="masterpieces" className="build-landing__lower w-full max-w-7xl mx-auto px-6 pb-24 pt-3 space-y-10">
                             {landingProjects.length > 0 ? (
                                 <section>
                                 <div className="mb-3 flex items-end justify-between gap-4">

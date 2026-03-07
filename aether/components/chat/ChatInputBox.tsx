@@ -344,11 +344,11 @@ export function ChatInputBox({
     }, []);
 
     const textareaClassName = variant === 'hero'
-        ? 'w-full bg-transparent text-foreground placeholder:text-muted-foreground text-base p-3 resize-none focus:outline-none min-h-[80px] max-h-64 font-normal leading-relaxed custom-scrollbar disabled:opacity-60'
+        ? 'build-chat-input__textarea w-full bg-transparent text-foreground placeholder:text-muted-foreground text-base p-3 resize-none focus:outline-none min-h-[80px] max-h-64 font-normal leading-relaxed custom-scrollbar disabled:opacity-60'
         : 'w-full bg-transparent text-foreground placeholder:text-muted-foreground text-base p-3 resize-none focus:outline-none max-h-40 font-medium leading-relaxed disabled:opacity-60';
 
     const containerClassName = variant === 'hero'
-        ? 'relative rounded-2xl border border-border bg-card shadow-sm p-3 micro focus-within:ring-[3px] focus-within:ring-ring/50'
+        ? 'build-chat-input relative rounded-2xl border border-border bg-card shadow-sm p-3 micro focus-within:ring-[3px] focus-within:ring-ring/50'
         : 'relative rounded-2xl border border-border bg-transparent p-3 micro focus-within:ring-[3px] focus-within:ring-ring/50';
 
     return (
@@ -443,8 +443,8 @@ export function ChatInputBox({
                 maxLength={maxInputChars}
                 rows={2}
             />
-            <div className='flex justify-between items-center mt-2 px-1'>
-                <div className='flex items-center gap-2'>
+            <div className={variant === 'hero' ? 'build-chat-input__toolbar flex justify-between items-center mt-2 px-1' : 'flex justify-between items-center mt-2 px-1'}>
+                <div className={variant === 'hero' ? 'build-chat-input__toolbar-start flex items-center gap-2' : 'flex items-center gap-2'}>
                     {selectedModel && onSelectModel && configuredProviders ? (
                         <ModelSelector
                             selectedModel={selectedModel}
@@ -453,6 +453,8 @@ export function ChatInputBox({
                             disabled={disabled || isLoading}
                             onApiKeysClick={onApiKeysClick}
                             showDetailsPanel={false}
+                            triggerClassName={variant === 'hero' ? 'build-chat-input__model-trigger' : undefined}
+                            geminiOrbInTrigger={variant === 'hero'}
                         />
                     ) : (
                         <div />
@@ -464,7 +466,7 @@ export function ChatInputBox({
                         }}
                         ref={mentionButtonRef}
                         disabled={disabled || isLoading}
-                        className='p-2 rounded-xl micro active:scale-[0.98] text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed'
+                        className={`${variant === 'hero' ? 'build-chat-input__icon-btn ' : ''}p-2 rounded-xl micro active:scale-[0.98] text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed`}
                         title='Insert'
                     >
                         <Icons.At size={16} />
@@ -473,7 +475,7 @@ export function ChatInputBox({
                         type='button'
                         onClick={() => fileInputRef.current?.click()}
                         disabled={disabled || isLoading || uploadCount >= MAX_UPLOAD_ATTACHMENTS}
-                        className='p-2 rounded-xl micro active:scale-[0.98] text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed'
+                        className={`${variant === 'hero' ? 'build-chat-input__icon-btn ' : ''}p-2 rounded-xl micro active:scale-[0.98] text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed`}
                         title={uploadCount >= MAX_UPLOAD_ATTACHMENTS ? `Max ${MAX_UPLOAD_ATTACHMENTS} uploads` : 'Attach files'}
                     >
                         <Icons.FileGeneric size={16} />
@@ -503,12 +505,17 @@ export function ChatInputBox({
                         }}
                     />
                 </div>
-                <div className='flex items-center gap-2'>
+                <div className={variant === 'hero' ? 'build-chat-input__toolbar-end flex items-center gap-2' : 'flex items-center gap-2'}>
+                    {variant === 'hero' ? (
+                        <span className='build-chat-input__hint text-[10px] font-mono text-muted-foreground'>
+                            ↵ to send
+                        </span>
+                    ) : null}
                     <button
                         type='button'
                         onClick={handleSend}
                         disabled={sendDisabled}
-                        className={`
+                        className={`${variant === 'hero' ? 'build-chat-input__send ' : ''}
                             p-2 rounded-xl micro active:scale-[0.98]
                             ${sendDisabled
                                 ? 'text-muted-foreground bg-muted'
