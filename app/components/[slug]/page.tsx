@@ -68,7 +68,7 @@ export default function ComponentDetailPage() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
+      <div className="components-detail-page components-detail-state rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
         Loading component...
       </div>
     );
@@ -76,7 +76,7 @@ export default function ComponentDetailPage() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-8 space-y-4">
+      <div className="components-detail-page components-detail-state rounded-2xl border border-border bg-card p-8 space-y-4">
         <div className="text-sm font-semibold text-foreground">Unable to load component</div>
         <div className="text-sm text-muted-foreground">{error}</div>
         <div className="flex flex-wrap gap-2">
@@ -90,7 +90,7 @@ export default function ComponentDetailPage() {
 
   if (!item) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
+      <div className="components-detail-page components-detail-state rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
         Not found.
       </div>
     );

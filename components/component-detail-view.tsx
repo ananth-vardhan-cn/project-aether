@@ -147,20 +147,20 @@ export function ComponentDetailView({
   };
 
   return (
-    <div className="space-y-8">
-      <section className="rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
-        <p className="text-xs font-medium text-muted-foreground">
-          <Link href="/components" className="hover:text-foreground">
+    <div className="components-detail-page space-y-8">
+      <section className="components-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
+        <p className="components-detail-hero__crumb text-xs font-medium text-muted-foreground">
+          <Link href="/components" className="components-detail-hero__crumb-link hover:text-foreground">
             Components
           </Link>
         </p>
         <div className="mt-3">
-          <h1 className="max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
+          <h1 className="components-detail-hero__title max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
             {item.title}
           </h1>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <div className="components-detail-hero__meta mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
+              <div className="components-detail-hero__author-chip inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
                 {item.authorAvatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -175,11 +175,11 @@ export function ComponentDetailView({
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="font-medium text-foreground">{creatorName}</span>
+                  <span className="components-detail-hero__author-name font-medium text-foreground">{creatorName}</span>
                   {creatorTierLabel ? (
                     <Badge
                       variant="secondary"
-                      className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                      className="components-detail-tier-badge rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
                     >
                       {creatorTierLabel}
                     </Badge>
@@ -217,6 +217,8 @@ export function ComponentDetailView({
               <SegmentedControl
                 value={activePane}
                 onValueChange={setActivePane}
+                className="components-detail-hero__segmented"
+                buttonClassName="components-detail-hero__segmented-btn"
                 options={[
                   { value: "preview", label: "Preview" },
                   { value: "code", label: "Code" },
@@ -226,7 +228,7 @@ export function ComponentDetailView({
                 type="button"
                 onClick={() => void handlePrimaryAction()}
                 disabled={actionLoading}
-                className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="components-detail-hero__action inline-flex h-10 items-center justify-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {item.premium ? "Upgrade to Pro" : actionLoading ? "Copying..." : "Copy Code"}
               </button>
@@ -235,8 +237,8 @@ export function ComponentDetailView({
         </div>
       </section>
 
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-border bg-card p-4">
+      <div className="components-detail-preview space-y-4">
+        <div className="components-detail-panel rounded-2xl border border-border bg-card p-4">
         {activePane === "preview" ? (
           <div className="overflow-hidden bg-[#0c1216]">
             <iframe
@@ -312,12 +314,12 @@ export function ComponentDetailView({
         </div>
       </div>
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_340px]">
-        <article className="rounded-2xl border border-border bg-card p-5">
+      <section className="components-detail-layout grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_340px]">
+        <article className="components-detail-panel rounded-2xl border border-border bg-card p-5">
           <h2 className="text-lg font-semibold text-foreground">About</h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">{aboutText}</p>
           {item.premium ? (
-            <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
+            <div className="components-detail-pro-note mt-4 rounded-xl border px-4 py-3 text-sm font-medium">
               This is a Pro component. Upgrade to unlock the source code and remix tools.
             </div>
           ) : null}
@@ -343,8 +345,8 @@ export function ComponentDetailView({
           </div>
         </article>
 
-        <aside className="space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4">
+        <aside className="components-detail-aside space-y-4">
+          <div className="components-detail-panel components-detail-aside-card rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold text-foreground">Creator</h3>
             <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6">
               {item.authorAvatarUrl ? (
@@ -367,7 +369,7 @@ export function ComponentDetailView({
                   {creatorTierLabel ? (
                     <Badge
                       variant="secondary"
-                      className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                      className="components-detail-tier-badge rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
                     >
                       {creatorTierLabel}
                     </Badge>
@@ -376,18 +378,18 @@ export function ComponentDetailView({
                 {item.createdBy ? (
                   <Link
                     href={`/profile/${encodeURIComponent(item.createdBy)}`}
-                    className="text-sm text-primary/90"
+                    className="components-detail-profile-link mt-1 block text-sm"
                   >
                     View profile
                   </Link>
                 ) : (
-                  <p className="text-sm text-primary/90">View profile</p>
+                  <p className="components-detail-profile-link mt-1 block text-sm">View profile</p>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="components-detail-panel components-detail-aside-card rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold text-foreground">Tags</h3>
             <div className="mt-3 flex flex-wrap gap-2">
               {tags.length ? (
@@ -408,19 +410,19 @@ export function ComponentDetailView({
       </section>
 
       {moreFromCreator.length ? (
-        <section className="space-y-3">
+        <section className="components-detail-related space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            <h2 className="components-detail-section-title text-2xl font-semibold tracking-tight text-foreground">
               More from {creatorName}
             </h2>
             <Link
               href={creatorQueryHref}
-              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              className="components-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               View all from {creatorName} {"->"}
             </Link>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {moreFromCreator.map((entry) => (
               <ComponentRelatedCard key={`more-${entry.slug}`} entry={entry} />
             ))}
@@ -429,19 +431,19 @@ export function ComponentDetailView({
       ) : null}
 
       {relatedComponents.length ? (
-        <section className="space-y-3">
+        <section className="components-detail-related space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            <h2 className="components-detail-section-title text-2xl font-semibold tracking-tight text-foreground">
               Related Components
             </h2>
             <Link
               href="/components"
-              className="text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              className="components-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               Browse all components →
             </Link>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {relatedComponents.map((entry) => (
               <ComponentRelatedCard key={`related-${entry.slug}`} entry={entry} />
             ))}
@@ -461,13 +463,13 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
   const thumbSrc = `/api/components/${encodeURIComponent(entry.slug)}/thumb`;
 
   return (
-    <article className="micro group relative block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="components-detail-related-card micro group relative block overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md">
       <Link
         href={`/components/${encodeURIComponent(entry.slug)}`}
         className="absolute inset-0 z-0"
         aria-label={`Open ${entry.title}`}
       />
-      <div className="relative z-10 aspect-[16/10] bg-muted pointer-events-none">
+      <div className="components-detail-related-card__media relative z-10 aspect-[16/10] bg-muted pointer-events-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={thumbSrc}
@@ -480,7 +482,7 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-black/0 to-black/0 opacity-0 transition duration-300 group-hover:opacity-100"
         />
       </div>
-      <div className="relative z-10 space-y-1 p-4 pointer-events-none">
+      <div className="components-detail-related-card__body relative z-10 space-y-1 p-4 pointer-events-none">
         <div className="line-clamp-1 text-sm font-semibold tracking-tight text-foreground">{entry.title}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -533,7 +535,7 @@ function ComponentRelatedCard({ entry }: { entry: ComponentSummary }) {
 
 function InfoStat({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-background px-3 py-2">
+    <div className="components-detail-stat rounded-xl border border-border bg-background px-3 py-2">
       <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {icon}
         {label}

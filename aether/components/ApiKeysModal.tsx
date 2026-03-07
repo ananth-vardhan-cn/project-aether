@@ -56,19 +56,19 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                 if (!open) onClose();
             }}
         >
-            <DialogContent className="sm:max-w-lg" showCloseButton={false}>
-                <DialogHeader className="gap-1">
+            <DialogContent className="api-keys-modal sm:max-w-lg" showCloseButton={false}>
+                <DialogHeader className="api-keys-modal__header gap-1">
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <DialogTitle className="flex items-center gap-2">
-                                <Icons.Key className="text-muted-foreground h-5 w-5" />
+                            <DialogTitle className="api-keys-modal__title flex items-center gap-2">
+                                <Icons.Key className="api-keys-modal__title-icon text-muted-foreground h-5 w-5" />
                                 API Keys
                             </DialogTitle>
-                            <DialogDescription>
+                            <DialogDescription className="api-keys-modal__description">
                                 Configure providers to unlock premium models.
                             </DialogDescription>
                         </div>
-                        <Button type="button" variant="ghost" size="icon" onClick={onClose}>
+                        <Button type="button" variant="ghost" size="icon" onClick={onClose} className="api-keys-modal__close">
                             <Icons.X className="h-5 w-5" />
                             <span className="sr-only">Close</span>
                         </Button>
@@ -76,13 +76,13 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                 </DialogHeader>
 
                 {error ? (
-                    <div className="border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
+                    <div className="api-keys-modal__error border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
                         <Icons.AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                         <span className="min-w-0">{error}</span>
                     </div>
                 ) : null}
 
-                <div className="grid gap-3">
+                <div className="api-keys-modal__providers grid gap-3">
                     {PROVIDERS.map((provider) => {
                         const hasValue = Boolean(inputs[provider.id]?.trim());
                         const isFocused = focusedProvider === provider.id;
@@ -92,20 +92,20 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                             <div
                                 key={provider.id}
                                 className={[
-                                    'rounded-lg border p-4 transition-colors',
+                                    'api-keys-modal__provider rounded-lg border p-4 transition-colors',
                                     isFocused || hasValue ? 'bg-card' : 'bg-muted/40 hover:bg-muted/60',
                                 ].join(' ')}
                             >
                                 <div className="flex items-start gap-4">
-                                    <div className="bg-background text-foreground flex h-10 w-10 items-center justify-center rounded-md border shadow-xs">
+                                    <div className="api-keys-modal__provider-logo bg-background text-foreground flex h-10 w-10 items-center justify-center rounded-md border shadow-xs">
                                         <ProviderLogo provider={provider.id} size={20} />
                                     </div>
 
                                     <div className="min-w-0 flex-1 space-y-2">
                                         <div className="flex items-center justify-between gap-3">
                                             <div className="min-w-0">
-                                                <div className="text-sm font-medium">{provider.name}</div>
-                                                <div className="text-muted-foreground text-xs">
+                                                <div className="api-keys-modal__provider-name text-sm font-medium">{provider.name}</div>
+                                                <div className="api-keys-modal__provider-status text-muted-foreground text-xs">
                                                     {isConfigured ? 'Configured' : 'Not configured'}
                                                 </div>
                                             </div>
@@ -129,7 +129,7 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                                                             ? '••••••••••••••••••••••••••••••'
                                                             : `Enter ${provider.name} API key`
                                                     }
-                                                    className="pr-10 font-mono text-xs"
+                                                    className="api-keys-modal__input pr-10 font-mono text-xs"
                                                 />
                                                 <Icons.Lock className="text-muted-foreground pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2" />
                                             </div>
@@ -144,7 +144,7 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                                                 size="icon"
                                                 onClick={() => handleDelete(provider.id)}
                                                 disabled={loading || savingProvider === provider.id}
-                                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                className="api-keys-modal__delete text-destructive hover:bg-destructive/10 hover:text-destructive"
                                                 title="Delete key"
                                             >
                                                 {savingProvider === provider.id ? (
@@ -176,8 +176,8 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
 
                 <Separator />
 
-                <div className="flex items-center justify-between gap-4">
-                    <div className="text-muted-foreground flex items-center gap-1.5 text-[10px]">
+                <div className="api-keys-modal__footer flex items-center justify-between gap-4">
+                    <div className="api-keys-modal__security text-muted-foreground flex items-center gap-1.5 text-[10px]">
                         <Icons.Shield className="h-3 w-3" />
                         <span>End-to-end encrypted storage</span>
                     </div>
@@ -185,7 +185,7 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
                         href="https://aether.ai/docs/keys"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-[10px]"
+                        className="api-keys-modal__help text-muted-foreground hover:text-foreground flex items-center gap-1 text-[10px]"
                     >
                         Need help?
                         <Icons.ExternalLink className="h-3 w-3" />
@@ -195,4 +195,3 @@ export function ApiKeysModal({ isOpen, onClose }: ApiKeysModalProps) {
         </Dialog>
     );
 }
-

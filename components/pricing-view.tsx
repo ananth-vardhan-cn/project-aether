@@ -9,7 +9,7 @@ export function PricingView() {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
 
   return (
-    <div>
+    <div className="pricing-view">
       <PricingStatus onEntitlements={setEntitlements} hideUI />
       <PricingPlans
         currentTier={entitlements?.subscriptionTier ?? null}

@@ -783,16 +783,16 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-3xl border border-border bg-card p-4">
+    <div className="images-browser space-y-6">
+      <div className="images-browser__toolbar rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`Search ${totalCount} images...`}
-            containerClassName="min-w-[200px] flex-[1_1_280px] md:max-w-[420px]"
+            containerClassName="images-browser__search min-w-[200px] flex-[1_1_280px] md:max-w-[420px]"
           />
-          <span className="px-2 text-xs text-muted-foreground">
+          <span className="images-browser__summary px-2 text-xs text-muted-foreground">
             Showing {gallerySets.length} of {totalCount}
           </span>
           <SegmentedControl
@@ -802,8 +802,8 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
               { value: "popular", label: "Popular" },
               { value: "recent", label: "Recent" },
             ]}
-            className="h-9 p-[3px] shadow-sm"
-            buttonClassName="h-full px-3 py-0 text-sm"
+            className="images-browser__segmented h-9 p-[3px] shadow-sm"
+            buttonClassName="images-browser__segmented-btn h-full px-3 py-0 text-sm"
           />
           <Dropdown
             label="All Time"
@@ -817,7 +817,11 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
             value={genreFilter}
             onChange={setGenreFilter}
           />
-          <Button type="button" variant="outline" className="rounded-full shadow-sm">
+          <Button
+            type="button"
+            variant="outline"
+            className="images-browser__explore-btn rounded-full shadow-sm"
+          >
             Explore
           </Button>
           {isAdmin ? (
@@ -828,8 +832,8 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
                 { value: "all", label: "All" },
                 { value: "mine", label: "Mine" },
               ]}
-              className="h-9 p-[3px] shadow-sm"
-              buttonClassName="h-full px-3 py-0 text-sm"
+              className="images-browser__segmented h-9 p-[3px] shadow-sm"
+              buttonClassName="images-browser__segmented-btn h-full px-3 py-0 text-sm"
             />
           ) : null}
           <Dropdown
@@ -845,7 +849,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
               type="button"
               onClick={() => inputRef.current?.click()}
               disabled={isSavingUploads}
-              className="rounded-full shadow-sm"
+              className="images-browser__upload-btn rounded-full shadow-sm"
             >
               {isSavingUploads ? "Saving..." : "Upload"}
             </Button>
@@ -854,10 +858,12 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
         </div>
 
         {pendingUploads.length ? (
-          <div className="mt-4 rounded-2xl border border-border bg-card p-4">
+          <div className="images-browser__pending mt-4 rounded-2xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-foreground">Upload details</p>
+                <p className="images-browser__pending-title text-sm font-semibold text-foreground">
+                  Upload details
+                </p>
                 <p className="text-xs text-muted-foreground">Confirm names before adding to the library.</p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -865,7 +871,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
                   type="button"
                   onClick={cancelPending}
                   variant="outline"
-                  className="rounded-full shadow-sm"
+                  className="images-browser__pending-cancel rounded-full shadow-sm"
                 >
                   Cancel
                 </Button>
@@ -873,7 +879,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
                   type="button"
                   onClick={() => void submitPendingToLibrary()}
                   disabled={isSavingUploads}
-                  className="rounded-full shadow-sm"
+                  className="images-browser__pending-add rounded-full shadow-sm"
                 >
                   Add {pendingUploads.length}{" "}
                   {pendingUploads.length === 1 ? "image" : "images"}
@@ -884,12 +890,12 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
               {pendingUploads.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-background p-3"
+                  className="images-browser__pending-item flex flex-wrap items-center gap-3 rounded-xl border border-border bg-background p-3"
                 >
                   <img
                     src={item.url}
                     alt={item.title}
-                    className="h-16 w-16 rounded-lg object-cover"
+                    className="images-browser__pending-thumb h-16 w-16 rounded-lg object-cover"
                   />
                   <div className="min-w-[180px] flex-1">
                     <Label className="text-xs font-medium text-muted-foreground">
@@ -921,7 +927,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
                     type="button"
                     onClick={() => removePending(item.id)}
                     variant="outline"
-                    className="rounded-full shadow-sm"
+                    className="images-browser__pending-remove rounded-full shadow-sm"
                   >
                     Remove
                   </Button>
@@ -940,7 +946,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
               type="button"
               onClick={resetFilters}
               variant="outline"
-              className="rounded-full shadow-sm"
+              className="images-browser__reset-btn rounded-full shadow-sm"
             >
               Reset filters
             </Button>
@@ -973,41 +979,41 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
             );
           })
         ) : (
-          <div className="rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
+          <div className="images-browser__empty rounded-2xl border border-dashed border-border bg-muted p-8 text-center text-sm text-muted-foreground">
             No images match those filters. Try adjusting your search or genres.
           </div>
         )}
       </div>
 
       {activeImage ? (
-        <div className="fixed inset-0 z-[220] bg-black/75 p-4 backdrop-blur-[1px]">
+        <div className="images-browser__modal fixed inset-0 z-[220] bg-black/75 p-4 backdrop-blur-[1px]">
           <button
             type="button"
             className="absolute inset-0"
             onClick={closePreview}
             aria-label="Close image preview"
           />
-          <div className="relative z-[221] mx-auto flex h-[min(92vh,920px)] w-[min(97vw,1520px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_120px_rgba(0,0,0,0.75)] lg:flex-row">
-            <div className="relative min-h-[320px] flex-1 bg-[#06080d]">
+          <div className="images-browser__modal-frame relative z-[221] mx-auto flex h-[min(92vh,920px)] w-[min(97vw,1520px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_120px_rgba(0,0,0,0.75)] lg:flex-row">
+            <div className="images-browser__modal-media relative min-h-[320px] flex-1 bg-[#06080d]">
               <img
                 src={activeImage.variant.src}
                 alt={activeImage.set.title}
                 className="h-full w-full object-contain"
               />
             </div>
-            <aside className="flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
+            <aside className="images-browser__detail flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
               <div className="flex min-h-0 flex-1 flex-col">
-                <h2 className="text-xl font-semibold leading-tight text-white">
+                <h2 className="images-browser__detail-title text-xl font-semibold leading-tight text-white">
                   {activeImage.set.title}
                 </h2>
-                <p className="mt-4 text-sm leading-6 text-white/65">
+                <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
                   {getSetDescription(activeImage.set)}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {activeImage.set.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
+                      className="images-browser__detail-tag rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
                     >
                       {tag}
                     </span>
@@ -1045,18 +1051,20 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
                   </p>
                 ) : null}
                 {detailActionMessage ? (
-                  <p className="mt-3 text-[11px] text-white/60">{detailActionMessage}</p>
+                  <p className="images-browser__detail-message mt-3 text-[11px] text-white/60">
+                    {detailActionMessage}
+                  </p>
                 ) : null}
 
-                <div className="mt-auto border-t border-white/10 pt-4">
+                <div className="images-browser__detail-meta mt-auto border-t border-white/10 pt-4">
                   <a
                     href="#"
                     onClick={(event) => event.preventDefault()}
-                    className="text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
+                    className="images-browser__detail-author text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
                   >
                     by {activeImage.set.owner === "me" ? "You" : "Badger"}
                   </a>
-                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
+                  <div className="images-browser__detail-stats mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
                     <span className="inline-flex items-center gap-1.5">
                       <EyeIcon className="size-3.5" />
                       {getSetViews(activeImage.set) + (viewsBySetId[activeImage.set.id] ?? 0)}
@@ -1078,7 +1086,7 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
             <button
               type="button"
               onClick={closePreview}
-              className="absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
+              className="images-browser__modal-close absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
               aria-label="Close"
             >
               <XIcon className="size-4" />
@@ -1105,16 +1113,16 @@ function ImageSetCard({
 }) {
   const ownerLabelSafe = String(ownerLabel || "Badger");
   return (
-    <figure className="group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+    <figure className="images-card group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative">
-        <div className="relative cursor-pointer" onClick={onOpen}>
+        <div className="images-card__media relative cursor-pointer" onClick={onOpen}>
           <img
             src={variant.src}
             alt={set.title}
             width={variant.width}
             height={variant.height}
             loading="lazy"
-            className="h-auto w-full"
+            className="images-card__img h-auto w-full"
           />
 
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
@@ -1156,12 +1164,12 @@ function Dropdown<T extends string>({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="rounded-full shadow-sm">
+        <Button variant="outline" className="images-browser__select rounded-full shadow-sm">
           {label}
           <ChevronDownIcon className="size-4 opacity-70" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
+      <DropdownMenuContent align="end" className="images-browser__dropdown-content min-w-48">
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={(next) => onChange(next as T)}
@@ -1196,18 +1204,18 @@ function DetailAction({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className="min-w-[116px] rounded-md border border-white/10 bg-white/[0.04] px-3 py-2 text-left text-xs font-medium text-white transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-white/[0.02] disabled:text-white/45"
+        className="images-browser__detail-action-btn min-w-[116px] rounded-md border border-white/10 bg-white/[0.04] px-3 py-2 text-left text-xs font-medium text-white transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-white/[0.02] disabled:text-white/45"
       >
         {label}
-        <span className="ml-2 rounded-sm border border-white/20 bg-black/60 px-1.5 py-[1px] text-[9px] uppercase tracking-[0.12em] text-white/70">
+        <span className="images-browser__detail-action-badge ml-2 rounded-sm border border-white/20 bg-black/60 px-1.5 py-[1px] text-[9px] uppercase tracking-[0.12em] text-white/70">
           {badgeLabel}
         </span>
       </button>
       <p
         className={
           disabled
-            ? "text-[11px] leading-4 text-white/35"
-            : "text-[11px] leading-4 text-white/45"
+            ? "images-browser__detail-action-desc text-[11px] leading-4 text-white/35"
+            : "images-browser__detail-action-desc text-[11px] leading-4 text-white/45"
         }
       >
         {description}

@@ -13,7 +13,6 @@ import { loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { ThemePicker } from "@/components/theme-picker";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -99,7 +98,7 @@ export function SiteHeader() {
   const accountMainId = user?.email?.trim() || (user ? `user-${user.id.slice(0, 8)}` : "");
   const isLocationOverLimit = location.length > LOCATION_CHAR_LIMIT;
   const profileMenuItemClass =
-    "group flex h-10 w-full items-center justify-between rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5";
+    "site-header__profile-menu-item group flex h-10 w-full items-center justify-between rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5";
   const effectiveEntitlements = entitlements ?? {
     subscriptionTier: "free",
     subscriptionStatus: "inactive",
@@ -412,6 +411,7 @@ export function SiteHeader() {
         onSignIn={signIn}
         onSignUp={signUp}
         onGoogleSignIn={signInWithGoogle}
+        context="site"
       />
       <ApiKeysModal
         isOpen={showApiKeysModal}
@@ -419,23 +419,23 @@ export function SiteHeader() {
       />
       <Dialog open={showProfilePanel} onOpenChange={setShowProfilePanel}>
         <DialogContent
-          className="max-h-[88vh] w-[min(92vw,420px)] gap-0 overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 p-0 text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          className="site-header__profile-panel max-h-[88vh] w-[min(92vw,420px)] gap-0 overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 p-0 text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl"
           showCloseButton
         >
-          <DialogHeader className="border-b border-white/10 px-4 py-3 text-left">
-            <DialogTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <DialogHeader className="site-header__profile-panel-header border-b border-white/10 px-4 py-3 text-left">
+            <DialogTitle className="site-header__profile-panel-title text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
               Account Settings
             </DialogTitle>
           </DialogHeader>
-          <div className="max-h-[calc(88vh-56px)] overflow-y-auto px-4 py-4">
-            <div className="mb-4 rounded-xl border border-white/10 bg-black/20 p-4">
+          <div className="site-header__profile-panel-body max-h-[calc(88vh-56px)] overflow-y-auto px-4 py-4">
+            <div className="site-header__profile-panel-account mb-4 rounded-xl border border-white/10 bg-black/20 p-4">
               <div className="flex items-center gap-3">
                 {avatarPreviewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={avatarPreviewUrl}
                     alt={fullName || "Profile"}
-                    className="h-16 w-16 cursor-pointer rounded-full object-cover"
+                    className="site-header__profile-panel-avatar h-16 w-16 cursor-pointer rounded-full object-cover"
                     referrerPolicy="no-referrer"
                     loading="lazy"
                     onClick={openAvatarPicker}
@@ -444,19 +444,19 @@ export function SiteHeader() {
                   <button
                     type="button"
                     onClick={openAvatarPicker}
-                    className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-600 text-3xl font-semibold text-slate-100"
+                    className="site-header__profile-panel-avatar-fallback flex h-16 w-16 items-center justify-center rounded-full bg-slate-600 text-3xl font-semibold text-slate-100"
                     aria-label="Select avatar image"
                   >
                     {(fullName || user?.email || "U").charAt(0).toUpperCase()}
                   </button>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">{effectiveFullName || "User"}</p>
-                  <p className="truncate text-xs text-muted-foreground">{accountMainId}</p>
+                  <p className="site-header__profile-panel-name truncate text-sm font-semibold text-foreground">{effectiveFullName || "User"}</p>
+                  <p className="site-header__profile-panel-id truncate text-xs text-muted-foreground">{accountMainId}</p>
                   <button
                     type="button"
                     onClick={openAvatarPicker}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.03] px-2 py-1 text-xs font-medium text-foreground/90 transition hover:bg-white/[0.06]"
+                    className="site-header__profile-panel-avatar-btn mt-2 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.03] px-2 py-1 text-xs font-medium text-foreground/90 transition hover:bg-white/[0.06]"
                   >
                     <Icons.Image size={12} />
                     Change avatar
@@ -474,34 +474,34 @@ export function SiteHeader() {
 
             <div className="space-y-3.5">
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Full Name
                 </Label>
                 <Input
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
-                  className="h-10 rounded-lg border-white/10 bg-black/25 text-sm"
+                  className="site-header__profile-panel-input h-10 rounded-lg border-white/10 bg-black/25 text-sm"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Subscription Tier
                 </Label>
-                <div className="flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 text-sm">
+                <div className="site-header__profile-panel-tier flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 text-sm">
                   <span className="text-foreground">Hobby</span>
-                  <Link href="/pricing" className="text-xs font-semibold text-blue-400 transition hover:text-blue-300">
+                  <Link href="/pricing" className="site-header__profile-panel-upgrade text-xs font-semibold text-blue-400 transition hover:text-blue-300">
                     Upgrade
                   </Link>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Profile URL (only letters, numbers, and hyphens. Min 3 characters)
                 </Label>
-                <div className="flex h-10 items-center overflow-hidden rounded-lg border border-white/10 bg-black/25">
-                  <span className="border-r border-white/10 px-3 text-sm text-muted-foreground">
+                <div className="site-header__profile-panel-slug flex h-10 items-center overflow-hidden rounded-lg border border-white/10 bg-black/25">
+                  <span className="site-header__profile-panel-slug-prefix border-r border-white/10 px-3 text-sm text-muted-foreground">
                     aether.build/
                   </span>
                   <input
@@ -514,44 +514,44 @@ export function SiteHeader() {
                           .slice(0, 32)
                       )
                     }
-                    className="h-full w-full bg-transparent px-3 text-sm text-foreground outline-none"
+                    className="site-header__profile-panel-slug-input h-full w-full bg-transparent px-3 text-sm text-foreground outline-none"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Bio (links are supported)
                 </Label>
                 <Textarea
                   value={bio}
                   onChange={(event) => setBio(event.target.value)}
                   placeholder="Tell us about yourself"
-                  className="min-h-24 rounded-lg border-white/10 bg-black/25 text-sm"
+                  className="site-header__profile-panel-textarea min-h-24 rounded-lg border-white/10 bg-black/25 text-sm"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Website (your personal or professional website)
                 </Label>
                 <Input
                   value={website}
                   onChange={(event) => setWebsite(event.target.value)}
                   placeholder="https://yourwebsite.com"
-                  className="h-10 rounded-lg border-white/10 bg-black/25 text-sm"
+                  className="site-header__profile-panel-input h-10 rounded-lg border-white/10 bg-black/25 text-sm"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Label className="site-header__profile-panel-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Location
                 </Label>
                 <Input
                   value={location}
                   onChange={(event) => setLocation(event.target.value)}
                   placeholder="City, Country"
-                  className={`h-10 rounded-lg bg-black/25 text-sm ${
+                  className={`site-header__profile-panel-input h-10 rounded-lg bg-black/25 text-sm ${
                     isLocationOverLimit ? "border-red-400/60 focus-visible:ring-red-400/40" : "border-white/10"
                   }`}
                 />
@@ -563,12 +563,12 @@ export function SiteHeader() {
               </div>
             </div>
             {profileSaveError ? (
-              <p className="mt-4 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              <p className="site-header__profile-panel-error mt-4 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
                 {profileSaveError}
               </p>
             ) : null}
 
-            <div className="mt-5 flex items-center justify-end gap-2 border-t border-white/10 pt-4">
+            <div className="site-header__profile-panel-footer mt-5 flex items-center justify-end gap-2 border-t border-white/10 pt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -576,7 +576,7 @@ export function SiteHeader() {
                   setProfileSaveError(null);
                 }}
                 disabled={isSavingProfile}
-                className="h-9 rounded-md border border-white/10 bg-transparent px-3.5 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+                className="site-header__profile-panel-cancel h-9 rounded-md border border-white/10 bg-transparent px-3.5 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -584,7 +584,7 @@ export function SiteHeader() {
                 type="button"
                 onClick={() => void handleSaveProfileChanges()}
                 disabled={isSavingProfile || isLocationOverLimit}
-                className="h-9 rounded-md bg-blue-600 px-3.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
+                className="site-header__profile-panel-save h-9 rounded-md bg-blue-600 px-3.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
               >
                 {isSavingProfile ? "Saving..." : "Save changes"}
               </button>
@@ -592,7 +592,7 @@ export function SiteHeader() {
           </div>
         </DialogContent>
       </Dialog>
-      <header className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 border-b backdrop-blur">
+      <header className="site-header bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 border-b backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center">
@@ -613,7 +613,7 @@ export function SiteHeader() {
                 onClick={() => handleNavClick(item.href)}
                 onMouseEnter={() => prefetchRoute(item.href)}
                 onFocus={() => prefetchRoute(item.href)}
-                className="text-muted-foreground transition-colors hover:text-foreground"
+                className="site-header__nav-link text-muted-foreground transition-colors hover:text-foreground"
               >
                 {item.title}
               </Link>
@@ -621,7 +621,7 @@ export function SiteHeader() {
           </nav>
           <div className="flex items-center gap-1.5">
             <ThemeToggle />
-            <div ref={profileRef} className="relative flex items-center gap-2">
+            <div ref={profileRef} className="site-header__profile relative flex items-center gap-2">
               <Button
                 type="button"
                 onClick={() => {
@@ -633,7 +633,7 @@ export function SiteHeader() {
                 }}
                 variant="ghost"
                 size="icon"
-                className="size-8 rounded-full p-0"
+                className="site-header__profile-trigger size-8 rounded-full p-0"
                 title={user ? user.email || "Profile" : "Sign In"}
               >
                 {user ? (
@@ -658,56 +658,56 @@ export function SiteHeader() {
               {showPlanBadge ? (
                 <Badge
                   variant="secondary"
-                  className="rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground"
+                  className="site-header__plan-badge rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground"
                   title="Subscription tier"
                 >
                   {planBadgeLabel}
                 </Badge>
               ) : null}
               {showProfileMenu && user ? (
-                <div className="absolute right-0 top-full z-[70] mt-2 w-[min(92vw,360px)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto overflow-x-hidden rounded-2xl border border-border/80 bg-[#101216]/95 text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
-                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                <div className="site-header__profile-menu absolute right-0 top-full z-[70] mt-2 w-[min(92vw,360px)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto overflow-x-hidden rounded-2xl border border-border/80 bg-[#101216]/95 text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+                  <div className="site-header__profile-menu-header flex items-center justify-between border-b border-white/10 px-4 py-3">
+                    <div className="site-header__profile-menu-title text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                       Account
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowProfileMenu(false)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/10 text-muted-foreground transition hover:border-white/20 hover:text-foreground"
+                      className="site-header__profile-menu-close inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/10 text-muted-foreground transition hover:border-white/20 hover:text-foreground"
                       aria-label="Close profile panel"
                     >
                       <Icons.X size={14} />
                     </button>
                   </div>
 
-                  <div className="space-y-3 px-4 py-4">
-                    <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div className="site-header__profile-menu-body space-y-3 px-4 py-4">
+                    <div className="site-header__profile-menu-account flex items-center gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
                       {effectiveAvatarUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={effectiveAvatarUrl}
                           alt={effectiveFullName || "Profile"}
-                          className="h-11 w-11 rounded-full object-cover"
+                          className="site-header__profile-menu-avatar h-11 w-11 rounded-full object-cover"
                           referrerPolicy="no-referrer"
                           loading="lazy"
                         />
                       ) : (
-                        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-600 text-2xl font-semibold text-slate-100">
+                        <span className="site-header__profile-menu-avatar-fallback flex h-11 w-11 items-center justify-center rounded-full bg-slate-600 text-2xl font-semibold text-slate-100">
                           {(effectiveFullName || user.email || "U").charAt(0).toUpperCase()}
                         </span>
                       )}
                       <div className="min-w-0">
-                        <div className="truncate text-base font-semibold text-foreground">
+                        <div className="site-header__profile-menu-name truncate text-base font-semibold text-foreground">
                           {effectiveFullName || "User"}
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">{accountMainId}</div>
+                        <div className="site-header__profile-menu-id truncate text-xs text-muted-foreground">{accountMainId}</div>
                       </div>
                     </div>
 
-                    <div className="space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div className="site-header__profile-menu-subscription space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
                       <div className="flex items-center justify-between">
-                        <div className="text-sm font-medium text-foreground">Subscription</div>
-                        <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                        <div className="site-header__profile-menu-subscription-title text-sm font-medium text-foreground">Subscription</div>
+                        <span className="site-header__profile-menu-tier rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold text-muted-foreground">
                           {isLoadingEntitlements && !entitlements
                             ? "..."
                             : formatPlanTierLabel(effectiveEntitlements.planTier)}
@@ -721,16 +721,16 @@ export function SiteHeader() {
                             {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit}
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-white/10">
+                        <div className="site-header__profile-menu-meter h-1.5 rounded-full bg-white/10">
                           <div
-                            className="h-1.5 rounded-full bg-white/40 transition-[width]"
+                            className="site-header__profile-menu-meter-fill h-1.5 rounded-full bg-white/40 transition-[width]"
                             style={{ width: `${monthlyUsagePercent}%` }}
                           />
                         </div>
                       </div>
 
-                      <div className="rounded-lg border border-white/10 bg-white/5 p-2.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="site-header__profile-menu-reset rounded-lg border border-white/10 bg-white/5 p-2.5">
+                        <div className="site-header__profile-menu-reset-label text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Usage reset
                         </div>
                         <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
@@ -740,7 +740,7 @@ export function SiteHeader() {
                       </div>
                     </div>
 
-                    <div className="space-y-1 border-t border-white/10 pt-2">
+                    <div className="site-header__profile-menu-actions space-y-1 border-t border-white/10 pt-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -773,15 +773,6 @@ export function SiteHeader() {
                         </span>
                         <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
                       </button>
-                      <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5">
-                        <span className="inline-flex items-center gap-2.5">
-                          <Icons.Sparkles size={15} />
-                          Theme
-                        </span>
-                        <div className="w-32">
-                          <ThemePicker />
-                        </div>
-                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -802,9 +793,9 @@ export function SiteHeader() {
                           await signOut();
                           setShowProfileMenu(false);
                         }}
-                        className={profileMenuItemClass}
+                        className={`${profileMenuItemClass} site-header__profile-menu-item--logout`}
                       >
-                        <span className="inline-flex items-center gap-2.5 text-red-300">
+                        <span className="site-header__profile-menu-logout-label inline-flex items-center gap-2.5 text-red-300">
                           <Icons.LogOut size={15} />
                           Log out
                         </span>

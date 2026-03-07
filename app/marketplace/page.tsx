@@ -19,10 +19,24 @@ export default async function MarketplacePage({ searchParams }: MarketplacePageP
   });
 
   return (
-    <MarketplaceBrowser
-      initialItems={items}
-      initialHasMore={hasMore}
-      initialQuery={initialQuery}
-    />
+    <section className="marketplace-page relative isolate">
+      <div
+        aria-hidden="true"
+        className="marketplace-page__ambient pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="marketplace-page__orb marketplace-page__orb--1" />
+        <div className="marketplace-page__orb marketplace-page__orb--2" />
+      </div>
+
+      <div className="marketplace-page__container">
+        <div className="marketplace-page__content">
+          <MarketplaceBrowser
+            initialItems={items}
+            initialHasMore={hasMore}
+            initialQuery={initialQuery}
+          />
+        </div>
+      </div>
+    </section>
   );
 }

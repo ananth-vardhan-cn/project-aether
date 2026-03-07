@@ -5,15 +5,45 @@ import { Icons } from './ui/Icons';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 
+const GeminiOrbLogo = ({ size = 16 }: { size?: number }) => {
+    const gradientId = React.useId();
+
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill={`url(#${gradientId})`} />
+            <defs>
+                <radialGradient id={gradientId} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(7 6) rotate(44) scale(19.5)">
+                    <stop stopColor="#8C61FF" />
+                    <stop offset="0.42" stopColor="#D86480" />
+                    <stop offset="0.76" stopColor="#F08446" />
+                    <stop offset="1" stopColor="#F5BF2A" />
+                </radialGradient>
+            </defs>
+        </svg>
+    );
+};
+
 // ============== SHARED COMPONENTS ==============
 
 // Provider Logo Component using actual image files
-export const ProviderLogo = ({ provider, size = 16 }: { provider: AIProvider; size?: number }) => {
+export const ProviderLogo = ({
+    provider,
+    size = 16,
+    geminiVariant = 'image',
+}: {
+    provider: AIProvider;
+    size?: number;
+    geminiVariant?: 'image' | 'orb';
+}) => {
     const logoMap: Record<AIProvider, string> = {
         gemini: '/images/gemini.jpg',
         anthropic: '/images/claude-logo-png_seeklogo-554534.png',
         openai: '/images/chatgpt.png'
     };
+
+    if (provider === 'gemini' && geminiVariant === 'orb') {
+        return <GeminiOrbLogo size={size} />;
+    }
 
     return (
         <Image
@@ -225,6 +255,8 @@ interface ModelSelectorProps {
     disabled?: boolean;
     onApiKeysClick?: () => void;
     showDetailsPanel?: boolean; // Show explanation card on hover
+    triggerClassName?: string;
+    geminiOrbInTrigger?: boolean;
 }
 
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
@@ -233,7 +265,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     configuredProviders,
     disabled = false,
     onApiKeysClick,
-    showDetailsPanel = true
+    showDetailsPanel = true,
+    triggerClassName,
+    geminiOrbInTrigger = false,
 }) => {
     const [isOpen, setIsOpen] = useState(false);
     const [hoveredModel, setHoveredModel] = useState<AIModel | null>(null);
@@ -283,15 +317,23 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             >
                 <button
                     onClick={() => !disabled && setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border micro active:scale-[0.98] ${isOpen
+                    className={`${triggerClassName ? `${triggerClassName} ` : ''}flex items-center gap-2 px-3 py-1.5 rounded-lg border micro active:scale-[0.98] ${isOpen
                         ? 'bg-muted border-border text-foreground'
                         : 'bg-muted border-transparent hover:border-border text-muted-foreground hover:text-foreground'
                         } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
-                    {selectedModel && <ProviderLogo provider={selectedModel.provider} size={14} />}
+                    {selectedModel ? (
+                        <span className="model-selector__trigger-logo inline-flex items-center justify-center shrink-0">
+                            <ProviderLogo
+                                provider={selectedModel.provider}
+                                size={18}
+                                geminiVariant={geminiOrbInTrigger ? 'orb' : 'image'}
+                            />
+                        </span>
+                    ) : null}
 
-                    <span className="text-sm font-medium">{selectedModel?.name || 'Select Model'}</span>
-                    <Icons.ChevronDown size={14} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+                    <span className="model-selector__trigger-label text-sm font-medium">{selectedModel?.name || 'Select Model'}</span>
+                    <Icons.ChevronDown size={14} className={`model-selector__trigger-chevron transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
 
                 {/* Disabled Tooltip */}

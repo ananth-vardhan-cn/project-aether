@@ -7,7 +7,7 @@ This document explains:
 
 Scope: UI only (look/feel). No business logic changes intended.
 
-Last updated: 2026-01-29
+Last updated: 2026-03-07
 
 ---
 
@@ -29,8 +29,8 @@ Last updated: 2026-01-29
 - UI kits are heavily typography-driven.
 - If the kit expects specific fonts but the app still uses system fonts (or different weights), it won't match.
 
-### D) Theme class wasn't applied before paint (FOUC)
-- The kit needs a theme class on `<html>` (e.g. `theme-default`, `theme-blue`) that defines the CSS vars.
+### D) Theme mode wasn't applied before paint (FOUC)
+- The app needs the light/dark mode to be applied on `<html>` before paint so semantic tokens resolve correctly from the first frame.
 - If applied after React loads, you get flash/jank and sometimes wrong tokens during initial render.
 
 ### E) Primitives weren't shared
@@ -49,10 +49,10 @@ Last updated: 2026-01-29
 1. Define kit tokens (CSS variables).
 2. Wire Tailwind semantic utilities to those tokens (Tailwind v4 `@theme inline`), so `bg-background`, `text-foreground`, etc work everywhere.
 3. Load kit fonts and apply globally.
-4. Implement theme selection:
-   - default theme class on `<html>`,
-   - optional theme switcher persisted in `localStorage`,
-   - apply theme class before paint.
+4. Implement theme mode selection:
+   - resolve light/dark on `<html>`,
+   - persist the chosen mode in `localStorage`,
+   - apply the mode before paint.
 5. Standardize primitives:
    - Button/Input/Label/Textarea/Card/Badge/Separator/Dialog/DropdownMenu/Switch (add more only when needed).
 
@@ -75,12 +75,16 @@ Last updated: 2026-01-29
   - "glass" utilities updated to use kit tokens so existing glass surfaces don't look off.
 
 ### B) Theme system
-- `marketplace_3/marketplace-ui/app/themes.css`: theme presets (`theme-default`, `theme-blue`, etc).
-- `marketplace_3/marketplace-ui/app/layout.tsx`: default theme class + before-paint script reading `localStorage.uiTheme`.
-- `marketplace_3/marketplace-ui/components/theme-picker.tsx`: user switcher, persisted.
+- `marketplace_3/marketplace-ui/app/layout.tsx`
+  - resolves the persisted light/dark mode before paint and writes the cookie used by the server-rendered shell.
+- `marketplace_3/marketplace-ui/components/theme-toggle.tsx`
+  - light/dark mode switcher persisted in `localStorage`.
+- `marketplace_3/marketplace-ui/app/globals.css`
+  - semantic tokens plus the current editorial light-theme overrides for marketplace/studio surfaces.
 
-What "theme default vs theme blue" means:
-- Same components/classes; different CSS variables (especially primary/brand tokens).
+What changed:
+- The old preset color theme system (`theme-default`, `theme-blue`, etc.) was removed.
+- The app now supports only light/dark mode, with component/page-specific styling driven from the global token layer.
 
 ### C) Fonts
 - `marketplace_3/marketplace-ui/public/fonts/*`
@@ -97,8 +101,9 @@ What "theme default vs theme blue" means:
 - Remaining `var(--*)` references under `aether/` are intentional kit-token usage (e.g. landing gradient spots) rather than legacy styling.
 
 ### F) Validation
-- `npm run build` passes (as of 2026-01-29)
-- `npm run lint` has warnings only (no errors)
+- Validate with the normal project CLI in your local environment.
+- `npm run test` currently passes.
+- Build/lint status may vary if local backup/report folders are included in TypeScript globbing.
 
 ---
 
@@ -120,10 +125,10 @@ What "theme default vs theme blue" means:
 1. Add fonts (local or remote).
 2. Apply globally at the layout/root.
 
-### Step 3 - Theme class before paint
-1. Default `<html class="theme-default">`
-2. Inline pre-paint script reads `localStorage.uiTheme` and sets `document.documentElement.className`.
-3. Optional: theme picker UI.
+### Step 3 - Theme mode before paint
+1. Render `<html>` with the current light/dark mode when possible.
+2. Inline pre-paint script reads the persisted mode and toggles the `dark` class before hydration.
+3. Provide a light/dark toggle UI if needed.
 
 ### Step 4 - Primitives
 1. Port kit primitives.
@@ -194,4 +199,4 @@ Pros:
 Cons:
 - Temporary duplication: legacy mappings + new primitives until the migration is complete.
 
-This repo is following Option 2.
+This repo followed Option 2 during the migration. The old preset theme picker has since been removed, but the bridge/incremental migration approach is still reflected in the token layer and shared primitives rollout.

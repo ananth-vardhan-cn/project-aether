@@ -73,58 +73,58 @@ export default async function CreatorProfilePage({
       ...components.map((entry) => entry.createdAt),
     ]);
   return (
-    <div className="space-y-8">
-      <section className="relative overflow-hidden rounded-3xl border border-border bg-card/80">
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-primary/12 blur-3xl" />
-          <div className="absolute -bottom-28 -left-24 h-80 w-80 rounded-full bg-cyan-500/10 blur-3xl" />
+    <div className="profile-page space-y-8">
+      <section className="profile-page__hero relative overflow-hidden rounded-3xl border border-border bg-card/80">
+        <div className="profile-page__ambient pointer-events-none absolute inset-0">
+          <div className="profile-page__orb profile-page__orb--1 absolute -right-24 -top-24 h-80 w-80 rounded-full bg-primary/12 blur-3xl" />
+          <div className="profile-page__orb profile-page__orb--2 absolute -bottom-28 -left-24 h-80 w-80 rounded-full bg-cyan-500/10 blur-3xl" />
         </div>
 
-        <div className="relative p-5 md:p-7">
+        <div className="profile-page__hero-content relative p-5 md:p-7">
           <div className="flex flex-wrap items-start gap-5 md:gap-6">
             {creatorAvatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={creatorAvatarUrl}
                 alt={creatorName}
-                className="h-20 w-20 rounded-full border border-white/15 object-cover shadow-sm md:h-24 md:w-24"
+                className="profile-page__avatar h-20 w-20 rounded-full border border-white/15 object-cover shadow-sm md:h-24 md:w-24"
                 referrerPolicy="no-referrer"
                 loading="lazy"
               />
             ) : (
-              <span className="flex h-20 w-20 items-center justify-center rounded-full border border-white/15 bg-muted text-4xl font-semibold text-foreground shadow-sm md:h-24 md:w-24 md:text-5xl">
+              <span className="profile-page__avatar-fallback flex h-20 w-20 items-center justify-center rounded-full border border-white/15 bg-muted text-4xl font-semibold text-foreground shadow-sm md:h-24 md:w-24 md:text-5xl">
                 {creatorInitial}
               </span>
             )}
 
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="profile-page__eyebrow text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                 Creator Profile
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-3xl font-semibold leading-tight text-foreground md:text-5xl">
+                <h1 className="profile-page__title truncate text-3xl font-semibold leading-tight text-foreground md:text-5xl">
                   {creatorName}
                 </h1>
                 {creatorTierLabel ? (
-                  <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                  <span className="profile-page__tier inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
                     {creatorTierLabel}
                   </span>
                 ) : null}
               </div>
 
               {creatorBio ? (
-                <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground md:text-base">
+                <p className="profile-page__bio mt-3 max-w-3xl text-sm leading-6 text-muted-foreground md:text-base">
                   {creatorBio}
                 </p>
               ) : null}
 
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <div className="profile-page__meta mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 {creatorWebsite ? (
                   <a
                     href={creatorWebsite.href}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5 transition hover:text-foreground"
+                    className="profile-page__meta-chip inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5 transition hover:text-foreground"
                   >
                     <Icons.Link size={13} />
                     <span className="truncate">{creatorWebsite.label}</span>
@@ -132,13 +132,13 @@ export default async function CreatorProfilePage({
                 ) : null}
 
                 {creatorLocation ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
+                  <span className="profile-page__meta-chip inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
                     <Icons.MapPin size={13} />
                     {creatorLocation}
                   </span>
                 ) : null}
 
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
+                <span className="profile-page__meta-chip inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1.5">
                   <Icons.FileText size={13} />
                   {formatJoinedText(joinedAt)}
                 </span>
@@ -146,7 +146,7 @@ export default async function CreatorProfilePage({
             </div>
           </div>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="profile-page__stats mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <ProfileStatCard
               icon={<Icons.FileText size={14} />}
               label="Templates"
@@ -171,40 +171,40 @@ export default async function CreatorProfilePage({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+      <section className="profile-page__library rounded-2xl border border-border bg-card p-4 md:p-5">
+        <div className="profile-page__library-header flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+            <h2 className="profile-page__library-title text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
               {activeTab === "templates" ? "Templates" : "Components"}
             </h2>
           </div>
 
-          <div className="inline-flex items-center rounded-xl border border-border bg-background/80 p-1">
+          <div className="profile-page__tabs inline-flex items-center rounded-xl border border-border bg-background/80 p-1">
             <Link
               href={`/profile/${encodeURIComponent(creatorId)}`}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
+              className={`profile-page__tab inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                 activeTab === "templates"
-                  ? "bg-muted text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "profile-page__tab--active bg-muted text-foreground shadow-sm"
+                  : "profile-page__tab--idle text-muted-foreground hover:text-foreground"
               }`}
             >
               <Icons.FileText size={14} />
               Templates
-              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
+              <span className="profile-page__tab-count rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
                 {formatMetricNumber(templateCount)}
               </span>
             </Link>
             <Link
               href={`/profile/${encodeURIComponent(creatorId)}?tab=components`}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
+              className={`profile-page__tab inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                 activeTab === "components"
-                  ? "bg-muted text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "profile-page__tab--active bg-muted text-foreground shadow-sm"
+                  : "profile-page__tab--idle text-muted-foreground hover:text-foreground"
               }`}
             >
               <Icons.Box size={14} />
               Components
-              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
+              <span className="profile-page__tab-count rounded-full border border-border bg-background px-2 py-0.5 text-[11px] leading-none">
                 {formatMetricNumber(componentCount)}
               </span>
             </Link>
@@ -257,14 +257,14 @@ function ProfileStatCard({
   value: string;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-background/75 px-3 py-2.5">
-      <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-foreground">
+    <div className="profile-page__stat-card rounded-xl border border-border bg-background/75 px-3 py-2.5">
+      <div className="profile-page__stat-label flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="profile-page__stat-icon inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-foreground">
           {icon}
         </span>
         {label}
       </div>
-      <div className="mt-2 text-2xl font-semibold leading-none text-foreground">
+      <div className="profile-page__stat-value mt-2 text-2xl font-semibold leading-none text-foreground">
         {value}
       </div>
     </div>
@@ -273,12 +273,12 @@ function ProfileStatCard({
 
 function EmptyState({ title, text }: { title: string; text: string }) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center">
-      <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+    <div className="profile-page__empty rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center">
+      <div className="profile-page__empty-icon mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
         <Icons.AlertCircle size={18} />
       </div>
-      <p className="text-sm font-semibold text-foreground">{title}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+      <p className="profile-page__empty-title text-sm font-semibold text-foreground">{title}</p>
+      <p className="profile-page__empty-text mt-1 text-sm text-muted-foreground">{text}</p>
     </div>
   );
 }
@@ -295,9 +295,9 @@ function TemplateProfileCard({ entry }: { entry: MarketplaceTemplate }) {
   return (
     <Link
       href={`/marketplace/${encodeURIComponent(entry.slug)}`}
-      className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+      className="profile-page__template-card group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
-      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+      <div className="profile-page__entry-media relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
         {imageSrc ? (
           <CoverMedia
             src={imageSrc}
@@ -311,13 +311,13 @@ function TemplateProfileCard({ entry }: { entry: MarketplaceTemplate }) {
         )}
       </div>
 
-      <div className="space-y-2 px-4">
+      <div className="profile-page__entry-body space-y-2 px-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
             {entry.name}
           </h3>
           {entry.premium ? (
-            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+              <span className="profile-page__entry-pro inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
               PRO
             </span>
           ) : null}
@@ -331,12 +331,12 @@ function TemplateProfileCard({ entry }: { entry: MarketplaceTemplate }) {
               <img
                 src={entry.authorAvatarUrl}
                 alt={author}
-                className="h-5 w-5 rounded-full object-cover"
+                className="profile-page__entry-author-avatar h-5 w-5 rounded-full object-cover"
                 referrerPolicy="no-referrer"
                 loading="lazy"
               />
             ) : (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+              <span className="profile-page__entry-author-fallback flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
                 {authorInitial}
               </span>
             )}
@@ -372,9 +372,9 @@ function ComponentProfileCard({ entry }: { entry: ComponentSummary }) {
   return (
     <Link
       href={`/components/${encodeURIComponent(entry.slug)}`}
-      className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+      className="profile-page__component-card group block cursor-pointer space-y-3 focus-visible:outline-none"
     >
-      <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+      <div className="profile-page__entry-media relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={thumbSrc}
@@ -384,13 +384,13 @@ function ComponentProfileCard({ entry }: { entry: ComponentSummary }) {
         />
       </div>
 
-      <div className="space-y-2 px-4">
+      <div className="profile-page__entry-body space-y-2 px-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
             {entry.title}
           </h3>
           {entry.premium ? (
-            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+              <span className="profile-page__entry-pro inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
               PRO
             </span>
           ) : null}
@@ -404,12 +404,12 @@ function ComponentProfileCard({ entry }: { entry: ComponentSummary }) {
               <img
                 src={entry.authorAvatarUrl}
                 alt={author}
-                className="h-5 w-5 rounded-full object-cover"
+                className="profile-page__entry-author-avatar h-5 w-5 rounded-full object-cover"
                 referrerPolicy="no-referrer"
                 loading="lazy"
               />
             ) : (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+              <span className="profile-page__entry-author-fallback flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
                 {authorInitial}
               </span>
             )}

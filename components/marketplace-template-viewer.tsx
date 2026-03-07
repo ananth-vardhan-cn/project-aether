@@ -280,11 +280,6 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
           </div>
         )}
 
-        {manifest?.files?.length ? (
-          <p className="mt-3 text-xs font-medium text-muted-foreground">
-            {manifest.files.length} files
-          </p>
-        ) : null}
       </div>
     </div>
   );
