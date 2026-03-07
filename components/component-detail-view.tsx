@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, Repeat2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
@@ -129,7 +129,7 @@ export function ComponentDetailView({
     } catch {}
   }, []);
 
-  const handleReturnToComponents = (event: MouseEvent<HTMLAnchorElement>) => {
+  const handleReturnToComponents = (event: ReactMouseEvent<HTMLAnchorElement>) => {
     if (typeof window === "undefined") return;
     if (
       event.defaultPrevented ||

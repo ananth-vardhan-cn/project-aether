@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Files, Repeat2 } from "lucide-react";
 import { useAuth } from "@/aether/hooks/useAuth";
@@ -217,7 +217,7 @@ export function MarketplaceTemplateHero({
     } catch {}
   }, []);
 
-  const handleReturnToMarketplace = (event: MouseEvent<HTMLAnchorElement>) => {
+  const handleReturnToMarketplace = (event: ReactMouseEvent<HTMLAnchorElement>) => {
     if (typeof window === "undefined") return;
     if (
       event.defaultPrevented ||
