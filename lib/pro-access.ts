@@ -10,10 +10,10 @@ import {
 
 const MONTHLY_LIMITS: Record<string, number> = {
   free: 2,
-  pro: 120,
-  plus: 240,
-  ultra: 560,
-  elite: 560,
+  pro: 100,
+  plus: 220,
+  ultra: 480,
+  elite: 480,
 };
 
 export type UserEntitlements = {
