@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { normalizeComponentCategory } from "@/lib/components-types";
 import { requireSupabaseUser } from "@/lib/supabase-admin";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
@@ -133,12 +134,32 @@ function fallbackMetadataFromCode(codeRaw: string) {
   ].filter(Boolean);
 
   const tags = parseTagsFromKeywords(tagCandidates);
+  const category = inferComponentCategory({ code, title, tags });
 
   return {
     title: title.slice(0, 80),
     description: description.slice(0, 220),
     tags,
+    category,
   };
+}
+
+function inferComponentCategory(args: { code?: string; title?: string; tags?: string[] }) {
+  const context = [args.code || "", args.title || "", ...(args.tags || [])].join(" ").toLowerCase();
+  const has = (pattern: RegExp) => pattern.test(context);
+
+  if (has(/hero/)) return "hero";
+  if (has(/footer/)) return "footer";
+  if (has(/header|navbar|nav\b/)) return "header";
+  if (has(/form|input|textarea|select\b/)) return "form";
+  if (has(/pricing|plan|tier/)) return "pricing";
+  if (has(/testimonial|review|quote/)) return "testimonial";
+  if (has(/background|particle|canvas|three\.|unicornstudio/)) return "background";
+  if (has(/button|cta\b/)) return "button";
+  if (has(/card/)) return "card";
+  if (has(/section|feature-grid|faq|accordion|content-block/)) return "section";
+
+  return "other";
 }
 
 function buildSeoPrompt(code: string) {
@@ -244,11 +265,15 @@ export async function POST(request: Request) {
     const description = normalizeWhitespace(asString(seo?.description || fallback.description)).slice(0, 220);
     const tags = parseTagsFromKeywords(seo?.keywords);
     const safeTags = tags.length ? tags : fallback.tags;
+    const category = normalizeComponentCategory(
+      inferComponentCategory({ code, title, tags: safeTags })
+    );
 
     return NextResponse.json({
       title,
       description,
       tags: safeTags,
+      category,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unable to auto-fill metadata.";

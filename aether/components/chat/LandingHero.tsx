@@ -485,10 +485,10 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                     whileInView={{ opacity: 1, y: 0 }}
                                                     viewport={{ once: true, margin: "-50px" }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
                                                     onClick={() => openTemplate(template.slug)}
                                                 >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
@@ -552,10 +552,10 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                     whileInView={{ opacity: 1, y: 0 }}
                                                     viewport={{ once: true, margin: "-50px" }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
                                                     onClick={() => openTemplate(template.slug)}
                                                 >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
@@ -614,10 +614,10 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                     whileInView={{ opacity: 1, y: 0 }}
                                                     viewport={{ once: true, margin: "-50px" }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
                                                     onClick={() => openTemplate(template.slug)}
                                                 >
-                                                    <div className="relative h-[65%] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (

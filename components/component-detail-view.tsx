@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, Repeat2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +19,19 @@ type ComponentDetailViewProps = {
   relatedComponents?: ComponentSummary[];
 };
 
+const COMPONENTS_RETURN_CONTEXT_KEY = "components:return-context";
+const COMPONENTS_RESTORE_SCROLL_KEY = "components:restore-scroll";
+const DETAIL_PANEL_HEIGHT = "min(78vh, 760px)";
+const DETAIL_CODE_BLOCK_HEIGHT = "calc(min(78vh, 760px) - 5rem)";
+
 export function ComponentDetailView({
   item,
   moreFromCreator = [],
   relatedComponents = [],
 }: ComponentDetailViewProps) {
+  const router = useRouter();
   const { session } = useAuth();
+  const [returnHref, setReturnHref] = useState("/components");
   const [activePane, setActivePane] = useState<"code" | "preview">("preview");
   const [code, setCode] = useState<string>(item.code || "");
   const [codeLoading, setCodeLoading] = useState(false);
@@ -106,6 +114,41 @@ export function ComponentDetailView({
   const updated = formatCreatedDate(item.updatedAt);
   const creatorQueryHref = `/components?q=${encodeURIComponent(creatorName)}`;
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem(COMPONENTS_RETURN_CONTEXT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { href?: string };
+        setReturnHref(
+          typeof parsed.href === "string" && parsed.href.trim()
+            ? parsed.href
+            : "/components"
+        );
+      }
+    } catch {}
+  }, []);
+
+  const handleReturnToComponents = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (typeof window === "undefined") return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    window.sessionStorage.setItem(COMPONENTS_RESTORE_SCROLL_KEY, "1");
+    if (returnHref !== "/components") {
+      event.preventDefault();
+      router.push(returnHref, { scroll: false });
+    }
+  };
+
   const handlePrimaryAction = async () => {
     if (item.premium || codeLocked) {
       window.location.href = "/pricing";
@@ -150,7 +193,12 @@ export function ComponentDetailView({
     <div className="components-detail-page space-y-8">
       <section className="components-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
         <p className="components-detail-hero__crumb text-xs font-medium text-muted-foreground">
-          <Link href="/components" className="components-detail-hero__crumb-link hover:text-foreground">
+          <Link
+            href={returnHref}
+            scroll={false}
+            onClick={handleReturnToComponents}
+            className="components-detail-hero__crumb-link hover:text-foreground"
+          >
             Components
           </Link>
         </p>
@@ -245,11 +293,15 @@ export function ComponentDetailView({
               title={`${item.title} preview`}
               src={previewSrc}
               sandbox="allow-scripts allow-forms allow-modals"
-              className="h-[520px] w-full border-0"
+              className="w-full border-0"
+              style={{ height: DETAIL_PANEL_HEIGHT }}
             />
           </div>
         ) : codeLocked ? (
-          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center">
+          <div
+            className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
+            style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+          >
             <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
               <div className="text-xs font-semibold tracking-wide text-muted-foreground">
                 PRO COMPONENT
@@ -267,16 +319,25 @@ export function ComponentDetailView({
             </div>
           </div>
         ) : codeLoading ? (
-          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
+          <div
+            className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground"
+            style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+          >
             Loading code...
           </div>
         ) : codeError ? (
-          <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground">
+          <div
+            className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground"
+            style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+          >
             {codeError}
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="grid grid-cols-1 md:h-[520px] md:grid-cols-[260px_minmax(0,1fr)]">
+            <div
+              className="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]"
+              style={{ height: DETAIL_PANEL_HEIGHT }}
+            >
               <div className="border-b border-border bg-card p-3 md:overflow-y-auto md:border-b-0 md:border-r">
                 <p className="text-xs font-medium text-muted-foreground">Files</p>
                 <div className="mt-3">
@@ -288,7 +349,7 @@ export function ComponentDetailView({
                   </button>
                 </div>
               </div>
-              <div className="h-[520px] overflow-auto bg-[#0c1216] p-4 md:h-full">
+              <div className="overflow-auto bg-[#0c1216] p-4 md:h-full">
                 <div className="flex items-center justify-between gap-3">
                   <p className="min-w-0 truncate text-xs font-medium text-white/60">{selectedFile}</p>
                   <button
@@ -301,10 +362,10 @@ export function ComponentDetailView({
                       ? "Copied"
                       : inlineCopyStatus === "error"
                         ? "Failed"
-                        : "Copy"}
+                      : "Copy"}
                   </button>
                 </div>
-                <div className="mt-3 h-[440px]">
+                <div className="mt-3" style={{ minHeight: DETAIL_CODE_BLOCK_HEIGHT }}>
                   <CodeBlock code={code} language="html" wrapLongLines />
                 </div>
               </div>

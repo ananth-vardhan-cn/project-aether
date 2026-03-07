@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ApiKeysModal } from "@/aether/components/ApiKeysModal";
 import { AuthModal } from "@/aether/components/AuthModal";
@@ -56,8 +56,19 @@ export function SiteHeader() {
   const LOCATION_CHAR_LIMIT = 30;
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const isStudioPage = pathname.startsWith("/studio");
   const isSharePage = pathname.startsWith("/share");
+  const hasStudioBuildContext =
+    isStudioPage &&
+    Boolean(
+      String(searchParams.get("project") || "").trim() ||
+        String(searchParams.get("remixTemplate") || "").trim() ||
+        String(searchParams.get("remixPrompt") || "").trim() ||
+        String(searchParams.get("page") || "").trim() ||
+        String(searchParams.get("cmsInvite") || "").trim() ||
+        searchParams.get("cms") === "1"
+    );
 
   const {
     user,
@@ -125,8 +136,8 @@ export function SiteHeader() {
       : formatPlanTierLabel(effectiveEntitlements.planTier);
   const showPlanBadge = Boolean(user) && Boolean(planBadgeLabel) && planBadgeLabel !== "HOBBY";
   
-  // Start as true if on studio page (assume landing until told otherwise)
-  const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage);
+  // Default to showing the header when entering the studio root and let view-state events hide it for BUILDING.
+  const [isStudioLanding, setIsStudioLanding] = useState(isStudioPage && !hasStudioBuildContext);
 
   const handleNavClick = useCallback((href: string) => {
     const destination = String(href || "").trim();
@@ -161,6 +172,15 @@ export function SiteHeader() {
       window.removeEventListener("studio:viewStateChange", handleViewStateChange);
     };
   }, [isStudioPage]);
+
+  useEffect(() => {
+    if (!isStudioPage) {
+      setIsStudioLanding(false);
+      return;
+    }
+
+    setIsStudioLanding(!hasStudioBuildContext);
+  }, [hasStudioBuildContext, isStudioPage, pathname]);
 
   useEffect(() => {
     if (!showProfilePanel || !user) return;
@@ -331,7 +351,11 @@ export function SiteHeader() {
   }, [router, showProfileMenu, user?.id]);
 
   useEffect(() => {
-    if (!showProfileMenu || !user?.id || !session?.access_token) return;
+    if (!user?.id || !session?.access_token) {
+      setEntitlements(null);
+      setIsLoadingEntitlements(false);
+      return;
+    }
 
     const controller = new AbortController();
     let isActive = true;
@@ -397,7 +421,7 @@ export function SiteHeader() {
       isActive = false;
       controller.abort();
     };
-  }, [session?.access_token, showProfileMenu, user?.id]);
+  }, [session?.access_token, user?.id]);
   
   // Hide header on studio pages except landing
   if (isStudioPage && !isStudioLanding) return null;

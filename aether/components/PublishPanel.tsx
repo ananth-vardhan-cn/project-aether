@@ -4,6 +4,8 @@ import type { File as ProjectFile } from '../types';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { getClientAuthSession } from '../lib/clientAuthSession';
 import { inlineProjectAssetsForSrcDoc } from '../lib/previewPipeline';
+import { TEMPLATE_CATEGORY_OPTIONS, normalizeTemplateCategory, type TemplateCategory } from '@/lib/marketplace-types';
+import { fileNameToPageSlug, normalizeProjectFilePath, pageSlugToFileName } from '@/lib/page-path';
 
 /* eslint-disable @next/next/no-img-element */
 
@@ -38,6 +40,14 @@ type CoverCaptureJobResponse = {
     };
 };
 
+type MarketplaceAutofillResponse = {
+    title?: string;
+    description?: string;
+    keywords?: string;
+    category?: string;
+    error?: string;
+};
+
 type PublishPanelProps = {
     isOpen: boolean;
     onClose: () => void;
@@ -45,6 +55,8 @@ type PublishPanelProps = {
     defaultName: string;
     defaultAuthor: string;
     defaultPageSlug: string;
+    buildSummary?: string;
+    latestPrompt?: string;
     projectPages: ProjectPageOption[];
     files: ProjectFile[];
     canPublish: boolean;
@@ -79,7 +91,7 @@ function slugify(value: string) {
 function normalizeProjectFiles(files: ProjectFile[]) {
     return files.map((file) => ({
         ...file,
-        name: file.name.replace(/^\.\/+/, '').replace(/^\/+/, ''),
+        name: normalizeProjectFilePath(file.name),
     }));
 }
 
@@ -89,6 +101,22 @@ function pickEntryHtmlFile(files: ProjectFile[]) {
 
     const index = htmlFiles.find((file) => file.name.toLowerCase() === 'index.html' || file.name.toLowerCase() === 'index.htm');
     return index || htmlFiles.sort((a, b) => a.name.split('/').length - b.name.split('/').length)[0];
+}
+
+function pickHtmlFileForPage(files: ProjectFile[], pageSlug: string) {
+    const normalizedPageSlug = slugify(pageSlug || 'home') || 'home';
+    const preferredFileName = pageSlugToFileName(normalizedPageSlug);
+
+    const exact = files.find((file) => file.name.toLowerCase() === preferredFileName.toLowerCase());
+    if (exact) return exact;
+
+    const bySlug = files.find((file) =>
+        (file.type === 'html' || /\.(html?|htm)$/i.test(file.name))
+        && fileNameToPageSlug(file.name) === normalizedPageSlug
+    );
+    if (bySlug) return bySlug;
+
+    return pickEntryHtmlFile(files);
 }
 
 function sanitizeHtmlFileBaseName(input: string) {
@@ -107,9 +135,9 @@ function stripInlineMetadata(html: string) {
     return '<!doctype html>\n' + doc.documentElement.outerHTML;
 }
 
-function buildPublishHtmlPayload(files: ProjectFile[], title: string) {
+function buildPublishHtmlPayload(files: ProjectFile[], title: string, pageSlug: string) {
     const normalizedFiles = normalizeProjectFiles(files);
-    const entry = pickEntryHtmlFile(normalizedFiles);
+    const entry = pickHtmlFileForPage(normalizedFiles, pageSlug);
     if (!entry) {
         throw new Error('This project has no HTML file to publish.');
     }
@@ -127,6 +155,8 @@ export function PublishPanel({
     defaultName,
     defaultAuthor,
     defaultPageSlug,
+    buildSummary,
+    latestPrompt,
     projectPages,
     files,
     canPublish,
@@ -135,6 +165,7 @@ export function PublishPanel({
     const [publishSlug, setPublishSlug] = useState(slugify(defaultName) || 'my-project');
     const [pageSlug, setPageSlug] = useState(defaultPageSlug || 'home');
     const [title, setTitle] = useState(defaultName);
+    const [category, setCategory] = useState<TemplateCategory>('other');
     const [author, setAuthor] = useState(defaultAuthor);
     const [seoByPage, setSeoByPage] = useState<Record<string, SeoEntry>>({});
     const [isPrivate, setIsPrivate] = useState(false);
@@ -143,7 +174,7 @@ export function PublishPanel({
     const [canUsePrivate, setCanUsePrivate] = useState(false);
     const [cover, setCover] = useState<File | null>(null);
     const [existingCoverUrl, setExistingCoverUrl] = useState<string | null>(null);
-    const [existingCoverSource, setExistingCoverSource] = useState<PublishPreviewImageSource | null>(null);
+    const [, setExistingCoverSource] = useState<PublishPreviewImageSource | null>(null);
     const [shouldPublishGeneratedCover, setShouldPublishGeneratedCover] = useState(false);
     const [faviconFile, setFaviconFile] = useState<File | null>(null);
     const [slugCheckState, setSlugCheckState] = useState<'idle' | 'checking' | 'available' | 'taken' | 'error'>('idle');
@@ -151,7 +182,9 @@ export function PublishPanel({
     const [isLoadingSettings, setIsLoadingSettings] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
     const [isGeneratingCover, setIsGeneratingCover] = useState(false);
+    const [isAutoFillingMetadata, setIsAutoFillingMetadata] = useState(false);
     const [coverGenerationError, setCoverGenerationError] = useState<string | null>(null);
+    const [metadataAutoFillError, setMetadataAutoFillError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<PublishResult | null>(null);
 
@@ -159,6 +192,8 @@ export function PublishPanel({
     const wasOpenRef = useRef(false);
     const coverPollTimeoutRef = useRef<number | null>(null);
     const coverRequestKeyRef = useRef('');
+    const metadataRequestKeyRef = useRef('');
+    const titleTouchedRef = useRef(false);
     const coverObjectUrl = useMemo(() => (cover ? URL.createObjectURL(cover) : null), [cover]);
 
     const pageOptions = useMemo(() => {
@@ -204,6 +239,7 @@ export function PublishPanel({
             settings?: {
                 publishSlug?: string;
                 title?: string;
+                category?: string;
                 pageSlug?: string;
                 seoByPage?: Record<string, SeoEntry>;
                 isPrivate?: boolean;
@@ -231,6 +267,7 @@ export function PublishPanel({
         setPublishSlug(slugify(defaultName) || 'my-project');
         setPageSlug(normalizedDefaultPage);
         setTitle(defaultName);
+        setCategory('other');
         setAuthor(defaultAuthor);
         setSeoByPage({ [normalizedDefaultPage]: { title: '', keywords: '', description: '' } });
         setIsPrivate(false);
@@ -247,9 +284,12 @@ export function PublishPanel({
         setIsLoadingSettings(false);
         setIsPublishing(false);
         setIsGeneratingCover(false);
+        setIsAutoFillingMetadata(false);
         setCoverGenerationError(null);
+        setMetadataAutoFillError(null);
         setError(null);
         setResult(null);
+        titleTouchedRef.current = false;
         setTimeout(() => panelRef.current?.focus(), 0);
     }, [defaultAuthor, defaultName, defaultPageSlug, isOpen, pageOptions, stopCoverPolling]);
 
@@ -264,6 +304,7 @@ export function PublishPanel({
                 const normalizedPage = slugify(settings.pageSlug || '') || pageOptions[0]?.pageSlug || 'home';
                 setPublishSlug(slugify(settings.publishSlug || '') || slugify(defaultName) || 'my-project');
                 setTitle(String(settings.title || defaultName));
+                setCategory(normalizeTemplateCategory(settings.category));
                 setPageSlug(normalizedPage);
                 setSeoByPage({
                     ...(settings.seoByPage || {}),
@@ -276,6 +317,7 @@ export function PublishPanel({
                 setExistingCoverUrl(settings.previewImageUrl || null);
                 setExistingCoverSource(settings.previewImageSource || null);
                 setShouldPublishGeneratedCover(false);
+                titleTouchedRef.current = Boolean(String(settings.title || '').trim() && String(settings.title || '').trim() !== defaultName);
             } finally {
                 if (active) setIsLoadingSettings(false);
             }
@@ -373,7 +415,7 @@ export function PublishPanel({
         stopCoverPolling();
 
         try {
-            const { publishHtml } = buildPublishHtmlPayload(files, title || defaultName);
+            const { publishHtml } = buildPublishHtmlPayload(files, title || defaultName, pageSlugForJob);
             const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cover/job`, {
                 method: 'POST',
                 headers: {
@@ -421,6 +463,98 @@ export function PublishPanel({
         if (!isOpen || !projectId || !pageSlug) return;
         void requestAutomaticCover(pageSlug);
     }, [isOpen, pageSlug, projectId, requestAutomaticCover]);
+
+    const autoFillMetadata = useCallback(async (
+        pageSlugForMetadata: string,
+        options?: { forceRefresh?: boolean },
+    ) => {
+        if (!isOpen || !projectId) return;
+
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken) return;
+
+        const normalizedPageSlug = slugify(pageSlugForMetadata || 'home') || 'home';
+        const currentEntry = seoByPage[normalizedPageSlug] || { title: '', keywords: '', description: '' };
+        const shouldSkip = !options?.forceRefresh
+            && titleTouchedRef.current
+            && Boolean(currentEntry.title.trim() && currentEntry.keywords.trim() && currentEntry.description.trim());
+        if (shouldSkip) return;
+
+        const requestKey = `${projectId}:${normalizedPageSlug}:${Date.now()}`;
+        metadataRequestKeyRef.current = requestKey;
+        setIsAutoFillingMetadata(true);
+        setMetadataAutoFillError(null);
+
+        try {
+            const { publishHtml } = buildPublishHtmlPayload(files, title || defaultName, normalizedPageSlug);
+            const response = await fetch('/api/marketplace/autofill', {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    html: publishHtml,
+                    pageSlug: normalizedPageSlug,
+                    projectName: defaultName,
+                    buildSummary,
+                    latestPrompt,
+                }),
+            });
+            const payload = (await response.json().catch(() => null)) as MarketplaceAutofillResponse | null;
+            if (metadataRequestKeyRef.current !== requestKey) return;
+            if (!response.ok) {
+                throw new Error(payload?.error || 'Failed to auto-fill metadata.');
+            }
+
+            const suggestedTitle = String(payload?.title || '').trim();
+            const suggestedDescription = String(payload?.description || '').trim();
+            const suggestedKeywords = String(payload?.keywords || '').trim();
+            const suggestedCategory = normalizeTemplateCategory(payload?.category);
+
+            setSeoByPage((prev) => {
+                const previous = prev[normalizedPageSlug] || { title: '', keywords: '', description: '' };
+                return {
+                    ...prev,
+                    [normalizedPageSlug]: {
+                        ...previous,
+                        title: options?.forceRefresh || !previous.title.trim() ? suggestedTitle : previous.title,
+                        keywords: options?.forceRefresh || !previous.keywords.trim() ? suggestedKeywords : previous.keywords,
+                        description: options?.forceRefresh || !previous.description.trim() ? suggestedDescription : previous.description,
+                    },
+                };
+            });
+
+            if (
+                suggestedTitle
+                && (options?.forceRefresh
+                    || !titleTouchedRef.current
+                    || !String(title || '').trim()
+                    || String(title || '').trim() === defaultName)
+            ) {
+                setTitle(suggestedTitle);
+            }
+            if (options?.forceRefresh || category === 'other') {
+                setCategory(suggestedCategory);
+            }
+        } catch (err: unknown) {
+            if (metadataRequestKeyRef.current !== requestKey) return;
+            setMetadataAutoFillError(err instanceof Error ? err.message : 'Failed to auto-fill metadata.');
+        } finally {
+            if (metadataRequestKeyRef.current === requestKey) {
+                setIsAutoFillingMetadata(false);
+            }
+        }
+    }, [buildSummary, category, defaultName, files, isOpen, latestPrompt, projectId, seoByPage, title]);
+
+    useEffect(() => {
+        if (!isOpen || !pageSlug) return;
+        const currentEntry = seoByPage[pageSlug] || { title: '', keywords: '', description: '' };
+        const needsSeo = !currentEntry.title.trim() || !currentEntry.keywords.trim() || !currentEntry.description.trim();
+        const needsTitle = !String(title || '').trim() || String(title || '').trim() === defaultName;
+        if (!needsSeo && !needsTitle) return;
+        void autoFillMetadata(pageSlug);
+    }, [autoFillMetadata, defaultName, isOpen, pageSlug, seoByPage, title]);
 
     const currentSeo = seoByPage[pageSlug] || { title: '', keywords: '', description: '' };
     const previewUrl = coverObjectUrl || existingCoverUrl;
@@ -503,13 +637,14 @@ export function PublishPanel({
 
         setIsPublishing(true);
         try {
-            const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, title);
+            const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, title, pageSlug);
             const htmlFile = new File([publishHtml], htmlFileName, { type: 'text/html' });
             const formData = new FormData();
             formData.append('publish_source', 'studio');
             formData.append('project_id', projectId);
             formData.append('file', htmlFile);
             formData.append('title', title.trim());
+            formData.append('category', category);
             formData.append('author', author.trim());
             formData.append('publish_slug', slugify(publishSlug));
             formData.append('page_slug', pageSlug);
@@ -594,8 +729,26 @@ export function PublishPanel({
                     {activeTab === 'general' ? (
                         <>
                             <div>
-                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Title</label>
-                                <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                    <label className="block text-xs font-semibold text-muted-foreground">Title</label>
+                                    <button
+                                        type="button"
+                                        onClick={() => void autoFillMetadata(pageSlug, { forceRefresh: true })}
+                                        disabled={isAutoFillingMetadata || isPublishing}
+                                        className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {isAutoFillingMetadata ? 'Generating...' : 'Auto generate'}
+                                    </button>
+                                </div>
+                                <input value={title} onChange={(e) => { titleTouchedRef.current = true; setTitle(e.target.value); }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                            </div>
+                            <div>
+                                <label className="mb-2 block text-xs font-semibold text-muted-foreground">Category</label>
+                                <select value={category} onChange={(e) => setCategory(normalizeTemplateCategory(e.target.value))} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                                    {TEMPLATE_CATEGORY_OPTIONS.map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                    ))}
+                                </select>
                             </div>
                             <div>
                                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -614,6 +767,7 @@ export function PublishPanel({
                                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { const file = e.target.files?.[0] ?? null; stopCoverPolling(); coverRequestKeyRef.current = ''; setCover(file); setCoverGenerationError(null); setIsGeneratingCover(false); if (file) { setExistingCoverUrl(null); setExistingCoverSource('manual'); setShouldPublishGeneratedCover(false); } e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
                                 {isGeneratingCover ? <p className="mt-2 text-xs text-emerald-300">Generating a preview image automatically...</p> : null}
                                 {coverGenerationError ? <p className="mt-2 text-xs text-amber-300">{coverGenerationError}</p> : null}
+                                {metadataAutoFillError && activeTab === 'general' ? <p className="mt-2 text-xs text-amber-300">{metadataAutoFillError}</p> : null}
                                 {previewUrl ? <img src={previewUrl} alt="Preview" className="mt-2 w-full rounded-lg border border-border" /> : null}
                             </div>
                         </>
@@ -622,7 +776,17 @@ export function PublishPanel({
                     {activeTab === 'seo' ? (
                         <>
                             <div>
-                                <label className="block text-xs font-semibold text-muted-foreground mb-2">Title</label>
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                    <label className="block text-xs font-semibold text-muted-foreground">Title</label>
+                                    <button
+                                        type="button"
+                                        onClick={() => void autoFillMetadata(pageSlug, { forceRefresh: true })}
+                                        disabled={isAutoFillingMetadata || isPublishing}
+                                        className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {isAutoFillingMetadata ? 'Generating...' : 'Auto generate'}
+                                    </button>
+                                </div>
                                 <input value={currentSeo.title} onChange={(e) => updateCurrentSeo({ title: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                             </div>
                             <div>
@@ -637,6 +801,8 @@ export function PublishPanel({
                                 <label className="block text-xs font-semibold text-muted-foreground mb-2">Favicon</label>
                                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { setFaviconFile(e.target.files?.[0] ?? null); e.target.value = ''; }} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
                             </div>
+                            {isAutoFillingMetadata ? <p className="text-xs text-emerald-300">Generating SEO metadata automatically...</p> : null}
+                            {metadataAutoFillError ? <p className="text-xs text-amber-300">{metadataAutoFillError}</p> : null}
                         </>
                     ) : null}
 

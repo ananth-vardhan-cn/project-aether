@@ -8,6 +8,7 @@ import {
   publishStudioTemplateFromProject,
   type StudioPublishSeoEntry,
 } from "@/lib/marketplace-supabase";
+import { isTemplateCategory, normalizeTemplateCategory } from "@/lib/marketplace-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { getUserEntitlements } from "@/lib/pro-access";
 import { startApiPerf } from "@/lib/server-perf";
@@ -77,6 +78,10 @@ export async function GET(request: Request) {
   }
 
   const q = url.searchParams.get("q") ?? "";
+  const categoryParam = String(url.searchParams.get("category") || "").trim();
+  const category = isTemplateCategory(categoryParam)
+    ? normalizeTemplateCategory(categoryParam)
+    : undefined;
   const sort = parseListingSort(url.searchParams.get("sort"));
   const time = parseListingTimeframe(url.searchParams.get("time"));
   const page = parsePositiveInt(url.searchParams.get("page"), 1);
@@ -86,6 +91,7 @@ export async function GET(request: Request) {
   const cacheKey = [
     "marketplace:list:v1",
     `q=${encodeURIComponent(q.trim().toLowerCase())}`,
+    `category=${category || "all"}`,
     `sort=${sort}`,
     `time=${time}`,
     `page=${page}`,
@@ -95,7 +101,7 @@ export async function GET(request: Request) {
     loadWithServerQueryCache({
       key: cacheKey,
       ttlMs: MARKETPLACE_LIST_CACHE_TTL_MS,
-      loader: () => listMarketplaceTemplates({ q, page, limit: normalizedLimit, sort, time }),
+      loader: () => listMarketplaceTemplates({ q, category, page, limit: normalizedLimit, sort, time }),
     })
   );
   perf.setMeta("listCacheHit", listResult.cacheHit);
@@ -123,6 +129,7 @@ export async function POST(request: Request) {
       const favicon = formData.get("seo_favicon");
       const projectId = String(formData.get("project_id") || "").trim();
       const title = String(formData.get("title") || "").trim();
+      const category = normalizeTemplateCategory(formData.get("category"));
       const author = String(formData.get("author") || "").trim();
       const publishSlug = String(formData.get("publish_slug") || "").trim();
       const pageSlug = String(formData.get("page_slug") || "").trim();
@@ -168,6 +175,7 @@ export async function POST(request: Request) {
           cover: cover instanceof File ? cover : null,
           coverSource,
           title,
+          category,
           author: author || user.email?.split("@")[0] || "You",
           publishSlug,
           pageSlug,
@@ -191,6 +199,7 @@ export async function POST(request: Request) {
     const cover = formData.get("cover");
     const screenshots = formData.getAll("screenshots");
     const nameInput = formData.get("name")?.toString() ?? "";
+    const category = normalizeTemplateCategory(formData.get("category"));
     const description = formData.get("description")?.toString() ?? "";
     const author = formData.get("author")?.toString().trim() ?? "";
 
@@ -208,6 +217,7 @@ export async function POST(request: Request) {
         cover,
         screenshots: screenshots.filter((value): value is File => value instanceof File),
         nameInput,
+        category,
         description,
         author,
       })

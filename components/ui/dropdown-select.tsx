@@ -23,15 +23,15 @@ type DropdownSelectOption<T extends string> = {
 
 type DropdownSelectGroup<T extends string> = {
   label: string;
-  options: DropdownSelectOption<T>[];
+  options: readonly DropdownSelectOption<T>[];
 };
 
 type DropdownSelectProps<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   label?: React.ReactNode;
-  options?: DropdownSelectOption<T>[];
-  groups?: DropdownSelectGroup<T>[];
+  options?: readonly DropdownSelectOption<T>[];
+  groups?: readonly DropdownSelectGroup<T>[];
   disabled?: boolean;
   align?: "start" | "center" | "end";
   triggerClassName?: string;

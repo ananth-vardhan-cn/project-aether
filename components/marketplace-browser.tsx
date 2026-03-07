@@ -6,7 +6,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Repeat2 } from "lucide-react";
-import type { MarketplaceTemplate } from "@/lib/marketplace-types";
+import {
+  TEMPLATE_CATEGORY_OPTIONS,
+  type MarketplaceTemplate,
+  type TemplateCategory,
+} from "@/lib/marketplace-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { invalidateClientQueryCacheByPrefix, loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
@@ -25,9 +29,13 @@ type PendingUpload = {
   id: string;
   file: File;
   name: string;
+  category: TemplateCategory;
   description: string;
   author: string;
   cover: File | null;
+  coverSource?: "auto" | "manual" | null;
+  isGeneratingCover?: boolean;
+  coverError?: string | null;
   screenshots: File[];
   sizeBytes: number;
 };
@@ -43,6 +51,11 @@ const stripUploadExtension = (fileName: string) =>
 
 const PAGE_SIZE = 24;
 const MARKETPLACE_QUERY_CACHE_PREFIX = "marketplace:list:";
+const MARKETPLACE_RETURN_CONTEXT_KEY = "marketplace:return-context";
+const MARKETPLACE_RESTORE_SCROLL_KEY = "marketplace:restore-scroll";
+const MARKETPLACE_BROWSE_CATEGORY_OPTIONS = TEMPLATE_CATEGORY_OPTIONS.filter(
+  (option) => option.value !== "other"
+);
 type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 
@@ -55,6 +68,7 @@ export function MarketplaceBrowser({
   const canAdminUploadTemplates = isAdminEmailClient(user?.email);
   const [items, setItems] = useState<MarketplaceTemplate[]>(initialItems);
   const [query, setQuery] = useState(initialQuery);
+  const [selectedCategory, setSelectedCategory] = useState<TemplateCategory | null>(null);
   const [sort, setSort] = useState<SortKey>("latest");
   const [time, setTime] = useState<TimeKey>("all");
   const [page, setPage] = useState(1);
@@ -66,6 +80,8 @@ export function MarketplaceBrowser({
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fetchRequestIdRef = useRef(0);
+  const hasRestoredScrollRef = useRef(false);
+  const coverRequestVersionRef = useRef<Record<string, number>>({});
 
   const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
@@ -74,8 +90,9 @@ export function MarketplaceBrowser({
     params.set("sort", sort);
     params.set("time", time);
     if (query.trim()) params.set("q", query.trim());
+    if (selectedCategory) params.set("category", selectedCategory);
     return params.toString();
-  }, [query, sort, time]);
+  }, [query, selectedCategory, sort, time]);
 
   const fetchPage = useCallback(async (nextPage: number, append: boolean) => {
     const requestId = fetchRequestIdRef.current + 1;
@@ -158,7 +175,7 @@ export function MarketplaceBrowser({
       if (append) setIsLoadingMore(false);
       else setIsLoading(false);
     }
-  }, [buildQueryString]);
+  }, [buildQueryString, query, sort, time]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -166,6 +183,39 @@ export function MarketplaceBrowser({
     }, 250);
     return () => clearTimeout(handle);
   }, [fetchPage]);
+
+  useEffect(() => {
+    if (hasRestoredScrollRef.current) return;
+    if (typeof window === "undefined") return;
+    const shouldRestore = window.sessionStorage.getItem(
+      MARKETPLACE_RESTORE_SCROLL_KEY
+    );
+    if (!shouldRestore) return;
+    const raw = window.sessionStorage.getItem(MARKETPLACE_RETURN_CONTEXT_KEY);
+    if (!raw) {
+      window.sessionStorage.removeItem(MARKETPLACE_RESTORE_SCROLL_KEY);
+      hasRestoredScrollRef.current = true;
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as {
+        href?: string;
+        scrollY?: number;
+      };
+      const scrollY =
+        typeof parsed.scrollY === "number" && Number.isFinite(parsed.scrollY)
+          ? parsed.scrollY
+          : 0;
+      hasRestoredScrollRef.current = true;
+      window.sessionStorage.removeItem(MARKETPLACE_RESTORE_SCROLL_KEY);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: Math.max(0, scrollY), left: 0, behavior: "auto" });
+      });
+    } catch {
+      window.sessionStorage.removeItem(MARKETPLACE_RESTORE_SCROLL_KEY);
+      hasRestoredScrollRef.current = true;
+    }
+  }, [items.length]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!canAdminUploadTemplates) {
@@ -181,33 +231,111 @@ export function MarketplaceBrowser({
     if (supported.length !== files.length) {
       setError("Only single .html files are supported.");
     }
-    const pending = supported.map((file, index) => ({
+    const pending: PendingUpload[] = supported.map((file, index) => ({
       id: `pending-${Date.now()}-${index}`,
       file,
       name: stripUploadExtension(file.name),
+      category: "other",
       description: "",
       author: "You",
       cover: null,
+      coverSource: null,
+      isGeneratingCover: false,
+      coverError: null,
       screenshots: [],
       sizeBytes: file.size,
     }));
     setPendingUploads((prev) => [...pending, ...prev]);
+    if (session?.access_token) {
+      pending.forEach((item) => {
+        void generatePendingCover(item.id, item.file, item.name, session.access_token);
+      });
+    }
     event.target.value = "";
   };
 
-  const updatePending = (id: string, updates: Partial<PendingUpload>) => {
+  const updatePending = useCallback((id: string, updates: Partial<PendingUpload>) => {
     setPendingUploads((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
     );
-  };
+  }, []);
 
   const removePending = (id: string) => {
+    delete coverRequestVersionRef.current[id];
     setPendingUploads((prev) => prev.filter((item) => item.id !== id));
   };
 
   const cancelPending = () => {
+    coverRequestVersionRef.current = {};
     setPendingUploads([]);
   };
+
+  const generatePendingCover = useCallback(async (
+    pendingId: string,
+    htmlFile: File,
+    titleSeed: string,
+    accessToken: string,
+  ) => {
+    const requestVersion = (coverRequestVersionRef.current[pendingId] ?? 0) + 1;
+    coverRequestVersionRef.current[pendingId] = requestVersion;
+    updatePending(pendingId, {
+      isGeneratingCover: true,
+      coverError: null,
+    });
+    try {
+      const html = await htmlFile.text();
+      const response = await fetch("/api/preview-capture", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          html,
+          title: titleSeed || "Template preview",
+          viewportWidth: 1440,
+          viewportHeight: 900,
+        }),
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as null | { error?: string };
+        throw new Error(payload?.error || "Failed to generate cover image.");
+      }
+
+      const blob = await response.blob();
+      const fileName = `${stripUploadExtension(htmlFile.name) || "template"}-cover.webp`;
+      const coverFile = new File([blob], fileName, { type: "image/webp" });
+      setPendingUploads((prev) =>
+        prev.map((item) => {
+          if (item.id !== pendingId) return item;
+          if (coverRequestVersionRef.current[pendingId] !== requestVersion || item.coverSource === "manual") {
+            return item;
+          }
+          return {
+            ...item,
+            cover: coverFile,
+            coverSource: "auto",
+            isGeneratingCover: false,
+            coverError: null,
+          };
+        })
+      );
+    } catch (err: unknown) {
+      setPendingUploads((prev) =>
+        prev.map((item) => {
+          if (item.id !== pendingId) return item;
+          if (coverRequestVersionRef.current[pendingId] !== requestVersion || item.coverSource === "manual") {
+            return item;
+          }
+          return {
+            ...item,
+            isGeneratingCover: false,
+            coverError: err instanceof Error ? err.message : "Failed to generate cover image.",
+          };
+        })
+      );
+    }
+  }, [updatePending]);
 
   const submitPending = async () => {
     if (!pendingUploads.length) return;
@@ -230,6 +358,7 @@ export function MarketplaceBrowser({
         const formData = new FormData();
         formData.append("file", pending.file);
         formData.append("name", pending.name.trim());
+        formData.append("category", pending.category);
         formData.append("description", pending.description.trim());
         formData.append("author", pending.author.trim());
         formData.append("cover", pending.cover);
@@ -314,6 +443,25 @@ export function MarketplaceBrowser({
             className="hidden"
           />
         </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {MARKETPLACE_BROWSE_CATEGORY_OPTIONS.map((option) => {
+            const active = selectedCategory === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setSelectedCategory(active ? null : option.value)}
+                className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                  active
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
         {pendingUploads.length ? (
           <div className="bg-card mt-4 rounded-xl border p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -394,18 +542,59 @@ export function MarketplaceBrowser({
                       </div>
                       <div>
                         <Label className="text-muted-foreground text-xs font-medium">
-                          Cover image (required)
+                          Category
                         </Label>
+                        <DropdownSelect
+                          value={item.category}
+                          onChange={(value) =>
+                            updatePending(item.id, { category: value })
+                          }
+                          options={TEMPLATE_CATEGORY_OPTIONS}
+                          menuLabel="Template category"
+                          align="start"
+                          triggerClassName="mt-2 h-10 w-full justify-between rounded-xl bg-background px-3 text-sm shadow-none"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label className="text-muted-foreground text-xs font-medium">
+                            Cover image (required)
+                          </Label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!session?.access_token) return;
+                              void generatePendingCover(item.id, item.file, item.name, session.access_token);
+                            }}
+                            disabled={Boolean(item.isGeneratingCover) || !session?.access_token}
+                            className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {item.isGeneratingCover ? "Generating..." : "Regenerate"}
+                          </button>
+                        </div>
                         <Input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/gif"
                           onChange={(event) => {
                             const file = event.target.files?.[0] ?? null;
-                            updatePending(item.id, { cover: file });
+                            coverRequestVersionRef.current[item.id] =
+                              (coverRequestVersionRef.current[item.id] ?? 0) + 1;
+                            updatePending(item.id, {
+                              cover: file,
+                              coverSource: file ? "manual" : null,
+                              isGeneratingCover: false,
+                              coverError: null,
+                            });
                             event.target.value = "";
                           }}
                           className="mt-2 text-xs"
                         />
+                        {item.isGeneratingCover ? (
+                          <p className="mt-2 text-[11px] text-emerald-300">Generating cover automatically...</p>
+                        ) : null}
+                        {item.coverError ? (
+                          <p className="mt-2 text-[11px] text-amber-300">{item.coverError}</p>
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -429,10 +618,13 @@ export function MarketplaceBrowser({
                     />
                     <div className="flex flex-wrap gap-2">
                       {item.cover ? (
-                        <Thumb file={item.cover} label="Cover" />
+                        <Thumb
+                          file={item.cover}
+                          label={item.coverSource === "auto" ? "Auto cover" : "Cover"}
+                        />
                       ) : (
                         <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
-                          No cover
+                          {item.isGeneratingCover ? "Generating cover..." : "No cover"}
                         </span>
                       )}
                       {item.screenshots.map((shot, index) => (
@@ -520,10 +712,23 @@ const MarketplaceCard = memo(function MarketplaceCard({
     if (!creatorHref) return;
     router.prefetch(creatorHref);
   };
+  const rememberMarketplacePosition = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        MARKETPLACE_RETURN_CONTEXT_KEY,
+        JSON.stringify({
+          href: `${window.location.pathname}${window.location.search}`,
+          scrollY: window.scrollY,
+        })
+      );
+    } catch {}
+  };
 
   return (
     <Link
       href={`/marketplace/${item.slug}`}
+      onClick={rememberMarketplacePosition}
       onMouseEnter={prefetchTemplateRoute}
       onFocus={prefetchTemplateRoute}
       className="marketplace-card group block space-y-3"

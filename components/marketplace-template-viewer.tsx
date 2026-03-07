@@ -18,6 +18,9 @@ type FileResponse = {
   binary?: boolean;
 };
 
+const DETAIL_PANEL_HEIGHT = "min(78vh, 760px)";
+const DETAIL_CODE_BLOCK_HEIGHT = "calc(min(78vh, 760px) - 5rem)";
+
 function toCodeLanguage(type?: ProjectFile["type"]): CodeBlockLanguage {
   if (type === "html") return "html";
   if (type === "css") return "css";
@@ -192,11 +195,17 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
       <div className="rounded-2xl border border-border bg-card p-4">
         {isCodeView ? (
           isLoading ? (
-            <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
               Loading code...
             </div>
           ) : locked ? (
-            <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center">
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
               <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
                 <div className="text-xs font-semibold tracking-wide text-muted-foreground">
                   PRO TEMPLATE
@@ -214,16 +223,25 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
               </div>
             </div>
           ) : error ? (
-            <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground">
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
               {error}
             </div>
           ) : !manifest?.entryPath ? (
-            <div className="flex min-h-[520px] items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground">
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
               No code available for this template.
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-border bg-card">
-              <div className="grid grid-cols-1 md:h-[520px] md:grid-cols-[260px_minmax(0,1fr)]">
+              <div
+                className="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]"
+                style={{ height: DETAIL_PANEL_HEIGHT }}
+              >
                 <div className="border-b border-border bg-card p-3 md:overflow-y-auto md:border-b-0 md:border-r">
                   <p className="text-xs font-medium text-muted-foreground">Files</p>
                   <div className="mt-3 space-y-1">
@@ -244,7 +262,7 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
                   </div>
                 </div>
 
-                <div className="h-[520px] overflow-auto bg-[#0c1216] p-4 md:h-full">
+                <div className="overflow-auto bg-[#0c1216] p-4 md:h-full">
                   <div className="flex items-center justify-between gap-3">
                     <p className="min-w-0 truncate text-xs font-medium text-white/60">
                       {activeFile?.name ?? "Select a file"}
@@ -258,7 +276,7 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
                       {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Failed" : "Copy"}
                     </button>
                   </div>
-                  <div className="mt-3 h-[440px]">
+                  <div className="mt-3" style={{ minHeight: DETAIL_CODE_BLOCK_HEIGHT }}>
                     <CodeBlock
                       code={activeFile?.content ?? ""}
                       language={toCodeLanguage(activeFile?.type)}
@@ -273,7 +291,8 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
           <div className="overflow-hidden rounded-xl border border-border bg-[#0c1216]">
             <iframe
               src={previewUrl}
-              className="h-[520px] w-full bg-white"
+              className="w-full bg-white"
+              style={{ height: DETAIL_PANEL_HEIGHT }}
               sandbox="allow-scripts allow-forms allow-modals"
               title={`Preview ${slug}`}
             />
