@@ -605,7 +605,7 @@ export async function listMarketplaceTemplates(args?: {
       msg.includes("downloads_count")
     ) {
       // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
-      let fallbackQuery = admin
+      let fallbackQuery: any = admin
         .from("marketplace_templates")
         .select(
           msg.includes("category")
@@ -631,7 +631,7 @@ export async function listMarketplaceTemplates(args?: {
           fallbackMsg.includes("category")
         ) {
           // Drop the profile join if the relationship doesn't exist.
-          let noProfileFallback = admin
+          let noProfileFallback: any = admin
             .from("marketplace_templates")
             .select(
               fallbackMsg.includes("category") || msg.includes("category")
