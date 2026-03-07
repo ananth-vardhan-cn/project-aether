@@ -130,7 +130,9 @@ export async function POST(request: Request) {
       const isPrivateRaw = String(formData.get("is_private") || "").trim() === "true";
       const includeWatermark = String(formData.get("include_watermark") || "").trim() !== "false";
       const shareSourceCodeRaw = String(formData.get("share_source_code") || "").trim() !== "false";
+      const coverSourceRaw = String(formData.get("cover_source") || "").trim().toLowerCase();
       const faviconPageSlug = String(formData.get("seo_favicon_page_slug") || "").trim();
+      const coverSource = coverSourceRaw === "project_thumbnail" ? "project_thumbnail" : null;
 
       if (!file || typeof file === "string") {
         return done(NextResponse.json({ error: "Missing file." }, { status: 400 }));
@@ -164,6 +166,7 @@ export async function POST(request: Request) {
           projectId,
           file,
           cover: cover instanceof File ? cover : null,
+          coverSource,
           title,
           author: author || user.email?.split("@")[0] || "You",
           publishSlug,
