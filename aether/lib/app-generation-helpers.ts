@@ -49,6 +49,21 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
     };
   }
 
+  if (
+    normalizedCode === 'INCOMPLETE_GENERATION'
+    || normalizedCode === 'GENERATION_NO_HTML_OUTPUT'
+    || lowered.includes('incomplete_generation')
+    || lowered.includes('generation_no_html_output')
+    || lowered.includes('generation ended before closing the project')
+    || lowered.includes('generation ended before all files were fully written')
+    || lowered.includes('generation completed without a usable html page')
+  ) {
+    return {
+      message: 'The model returned an incomplete app. Please retry or switch to Gemini 3 Flash.',
+      retryable: true,
+    };
+  }
+
   if (lowered.includes('worker_limit')) {
     return {
       message: 'The model hit an execution limit. Try a shorter prompt or switch to Gemini 3 Flash.',

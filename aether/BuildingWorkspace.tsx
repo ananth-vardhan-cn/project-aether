@@ -47,6 +47,7 @@ import {
     type ProjectPageSnapshot,
 } from './lib/app-content-helpers';
 import { isAdminEmailClient } from '@/lib/admin-access';
+import { summarizeBuildSummary } from '@/lib/build-summary';
 import type { TemplateManifest } from '@/lib/marketplace-types';
 import { getPreviewHtml, removeFile, setFileContent } from './lib/siteFiles';
 import { fileNameToPageSlug, FREE_PROJECT_PAGE_LIMIT, PROJECT_PAGE_LIMIT, resolveProjectPageLimit, upsertProjectPagesFromFiles } from './lib/projectPagesSync';
@@ -737,10 +738,10 @@ export function BuildingWorkspace({
         return computeFilesSignature(removeFile(currentProject.files || [], 'snippets.json'));
     }, [currentProject]);
     const publishBuildSummary = useMemo(() => {
-        if (currentBuildSummary.trim()) return currentBuildSummary.trim();
+        if (currentBuildSummary.trim()) return summarizeBuildSummary(currentBuildSummary);
         const messages = currentProject?.messages || [];
         for (let index = messages.length - 1; index >= 0; index -= 1) {
-            const summary = String(messages[index]?.buildSummary || '').trim();
+            const summary = summarizeBuildSummary(String(messages[index]?.buildSummary || ''));
             if (summary) return summary;
         }
         return '';
@@ -1494,7 +1495,7 @@ export function BuildingWorkspace({
             files: version.files,
             previewCode: getPreviewHtml(version.files, version.previewCode),
         });
-        upsertProjectPagesFromFiles(currentProject.id, version.files);
+        await upsertProjectPagesFromFiles(currentProject.id, version.files);
         setShowVersionHistory(false);
         setPreviewingVersion(null);
     }, [currentProject, updateProject]);
@@ -3011,7 +3012,7 @@ export function BuildingWorkspace({
                                             files: previewingVersion.files,
                                             previewCode: getPreviewHtml(previewingVersion.files, previewingVersion.previewCode),
                                         });
-                                        upsertProjectPagesFromFiles(currentProject.id, previewingVersion.files);
+                                        await upsertProjectPagesFromFiles(currentProject.id, previewingVersion.files);
                                         setPreviewingVersion(null);
                                         setShowVersionHistory(false);
                                     }

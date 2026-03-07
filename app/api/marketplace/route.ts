@@ -8,6 +8,7 @@ import {
   publishStudioTemplateFromProject,
   type StudioPublishSeoEntry,
 } from "@/lib/marketplace-supabase";
+import { isAdminEmailServer } from "@/lib/admin-access";
 import { isTemplateCategory, normalizeTemplateCategory } from "@/lib/marketplace-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { getUserEntitlements } from "@/lib/pro-access";
@@ -202,6 +203,10 @@ export async function POST(request: Request) {
     const category = normalizeTemplateCategory(formData.get("category"));
     const description = formData.get("description")?.toString() ?? "";
     const author = formData.get("author")?.toString().trim() ?? "";
+
+    if (!isAdminEmailServer(user.email)) {
+      return done(NextResponse.json({ error: "Forbidden." }, { status: 403 }));
+    }
 
     if (!file || typeof file === "string") {
       return done(NextResponse.json({ error: "Missing file." }, { status: 400 }));

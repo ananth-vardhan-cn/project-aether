@@ -104,7 +104,7 @@ function buildCaptureDocument(args: {
     `<style data-aether-capture="1">`,
     `html,body{margin:0!important;padding:0!important;overflow:auto!important;scrollbar-width:none;}`,
     `body::-webkit-scrollbar{display:none;}`,
-    `*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;}`,
+    `*,*::before,*::after{caret-color:transparent!important;}`,
     `[data-aether-inline-inject],[data-aether-inline-selected],[data-aether-inline-hover]{display:none!important;}`,
     `</style>`,
   ].join("");

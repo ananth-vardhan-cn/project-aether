@@ -696,17 +696,16 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     }, [deviceDimensions, deviceViewport, previewViewportEl]);
 
     useEffect(() => {
+        if (!isCodeView) return;
         if (!activeFileName && normalizedFiles.length > 0) {
             setActiveFileName(primaryHtmlFile?.name || normalizedFiles[0].name);
+            return;
         }
-    }, [activeFileName, normalizedFiles, primaryHtmlFile]);
 
-    useEffect(() => {
-        if (!isCodeView) return;
         if (!currentPageName) return;
         if (activeFileName === currentPageName) return;
         setActiveFileName(currentPageName);
-    }, [activeFileName, currentPageName, isCodeView]);
+    }, [activeFileName, currentPageName, isCodeView, normalizedFiles, primaryHtmlFile]);
 
     const activeFile = useMemo(() => {
         if (!activeFileName) return null;
@@ -2323,162 +2322,162 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
 
             <div className="flex-1 min-h-0 flex">
                 {isCodeView ? (
-                    <div
-                        ref={codeSplitRef}
-                        className={`flex-1 min-h-0 ${isCodeSplitHorizontal ? 'flex' : 'flex flex-col'}`}
-                    >
-                        <div className="min-w-0 min-h-0 bg-[#0c1216] flex flex-col flex-1"> 
-                            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-4"> 
-                                <div className="flex items-center gap-3 min-w-0"> 
-                                    {htmlPages.length > 1 ? ( 
-                                        <DropdownSelect
-                                            value={currentPageName}
-                                            label={currentPageName}
-                                            onChange={(next) => {
-                                                lastIframeHtmlRef.current = '';
-                                                setActivePageName(next);
-                                                setActiveFileName(next);
-                                                setSelected(null);
-                                                setUndoStack([]);
-                                                setRedoStack([]);
-                                                setUploadError(null);
-                                            }}
-                                            options={htmlPages.map((name) => ({ value: name, label: name }))}
-                                            triggerClassName="h-9 px-3 font-mono text-xs bg-black/20 border-white/10 text-white/80 hover:bg-black/30 shadow-none"
-                                            contentClassName="min-w-56"
-                                        />
-                                    ) : ( 
-                                        <div className="text-xs font-mono text-white/60 truncate"> 
-                                            {currentPageName} 
-                                        </div> 
-                                    )} 
-                                    <div className="text-[10px] text-white/40 truncate"> 
-                                        Click in the preview to locate code 
-                                    </div> 
-                                </div> 
-                                {isCodeView ? ( 
-                                    <button 
-                                        onClick={() => setShowSnippets(true)} 
-                                        className="p-[7px] rounded-full border border-white/10 bg-black/20 text-white/80 hover:bg-black/30 micro active:scale-[0.98] inline-flex items-center justify-center" 
-                                        title="Code snippets" 
-                                    > 
-                                        <Icons.FileCode size={16} /> 
-                                    </button> 
-                                ) : null} 
-                            </div> 
-
-                            <div className="flex-1 min-h-0">
-                                <CodeEditor
-                                    value={codeDraft}
-                                    onChange={handleCodeDraftChange}
-                                    language={editorLanguageForFileName(activeFileName || currentPageName)}
-                                    readOnly={!editable}
-                                    highlightLine={codeHighlightLine}
-                                    scrollToLine={codeScrollTarget?.line || 0}
-                                />
-                            </div>
-                        </div>
-
-                        {isCodeSplitHorizontal ? ( 
-                            <div 
-                                ref={codeDividerRef} 
-                                role="separator" 
-                                aria-orientation="vertical" 
-                                onPointerDown={handleStartResizeCodeSplit} 
-                                className="group relative z-20 w-1.5 cursor-col-resize touch-none select-none overflow-visible" 
-                                title="Drag to resize" 
-                            > 
-                                <div
-                                    className={`pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 rounded-full bg-white/18 ${
-                                        isResizingCodeSplit ? 'bg-white/32' : 'group-hover:bg-white/26'
-                                    }`}
-                                />
-                                <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center"> 
-                                    <div 
-                                        className={`relative z-10 h-12 w-4.5 rounded-xl border border-white/22 bg-white/8 flex items-center justify-center text-white/65 micro ${
-                                            isResizingCodeSplit
-                                                ? 'border-white/30 bg-white/12 text-white/80'
-                                                : 'group-hover:border-white/26 group-hover:bg-white/10 group-hover:text-white/74'
-                                        }`} 
-                                    > 
-                                        <Icons.MoreVertical size={14} /> 
-                                    </div> 
-                                </div> 
-                            </div> 
-                        ) : null} 
- 
-                        <div 
-                            ref={codePreviewPaneRef} 
-                            className={`${isCodeSplitHorizontal ? 'shrink-0' : 'border-t border-white/10'} bg-[#0c1216] flex flex-col min-w-0`} 
-                            style={isCodeSplitHorizontal ? { width: codePreviewWidth } : { height: 520 }} 
-                        > 
-                            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3"> 
-                                <div className="flex items-center gap-3 min-w-0"> 
-                                    <div className="text-xs font-mono text-white/60">Preview</div> 
-                                    <div ref={zoomMenuRef} className="relative flex items-center gap-2"> 
-                                        <button 
-                                            type="button" 
-                                            onClick={() => setShowZoomMenu((prev) => !prev)} 
-                                            className={`${topButton} pr-2`} 
-                                            title="Zoom" 
-                                        > 
-                                            <span className="tabular-nums">{Math.round(clampPreviewZoom(previewZoom) * 100)}%</span> 
-                                            <Icons.ChevronDown size={14} className="text-muted-foreground" /> 
-                                        </button> 
- 
-                                        {viewportLabel ? ( 
-                                            <div className="text-[10px] text-white/50 tabular-nums"> 
-                                                {viewportLabel} 
-                                            </div> 
-                                        ) : null} 
- 
-                                        {showZoomMenu && ( 
-                                            <div className="absolute left-0 mt-2 w-44 rounded-2xl glass-strong glass-border glass-shadow overflow-hidden z-50"> 
-                                                {PREVIEW_ZOOM_OPTIONS.map((value) => { 
-                                                    const isActive = clampPreviewZoom(previewZoom) === value; 
-                                                    return ( 
-                                                        <button 
-                                                            key={value} 
-                                                            type="button" 
-                                                            onClick={() => { 
-                                                                setPreviewZoom(value); 
-                                                                setShowZoomMenu(false); 
-                                                            }} 
-                                                            className={`w-full px-4 py-3 text-left text-sm font-medium hover:bg-muted micro flex items-center justify-between ${ 
-                                                                isActive ? 'text-primary' : 'text-foreground' 
-                                                            }`} 
-                                                        > 
-                                                            <span className="tabular-nums">{Math.round(value * 100)}%</span> 
-                                                            {isActive ? <Icons.Check size={14} /> : <span />} 
-                                                        </button> 
-                                                    ); 
-                                                })} 
+                        <div
+                            ref={codeSplitRef}
+                            className={`flex-1 min-h-0 ${isCodeSplitHorizontal ? 'flex' : 'flex flex-col'}`}
+                        >
+                            <div className="min-w-0 min-h-0 bg-[#0c1216] flex flex-col flex-1"> 
+                                <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-4"> 
+                                    <div className="flex items-center gap-3 min-w-0"> 
+                                        {htmlPages.length > 1 ? ( 
+                                            <DropdownSelect
+                                                value={currentPageName}
+                                                label={currentPageName}
+                                                onChange={(next) => {
+                                                    lastIframeHtmlRef.current = '';
+                                                    setActivePageName(next);
+                                                    setActiveFileName(next);
+                                                    setSelected(null);
+                                                    setUndoStack([]);
+                                                    setRedoStack([]);
+                                                    setUploadError(null);
+                                                }}
+                                                options={htmlPages.map((name) => ({ value: name, label: name }))}
+                                                triggerClassName="h-9 px-3 font-mono text-xs bg-black/20 border-white/10 text-white/80 hover:bg-black/30 shadow-none"
+                                                contentClassName="min-w-56"
+                                            />
+                                        ) : ( 
+                                            <div className="text-xs font-mono text-white/60 truncate"> 
+                                                {currentPageName} 
                                             </div> 
                                         )} 
+                                        <div className="text-[10px] text-white/40 truncate"> 
+                                            Click in the preview to locate code 
+                                        </div> 
                                     </div> 
+                                    {isCodeView ? ( 
+                                        <button 
+                                            onClick={() => setShowSnippets(true)} 
+                                            className="p-[7px] rounded-full border border-white/10 bg-black/20 text-white/80 hover:bg-black/30 micro active:scale-[0.98] inline-flex items-center justify-center" 
+                                            title="Code snippets" 
+                                        > 
+                                            <Icons.FileCode size={16} /> 
+                                        </button> 
+                                    ) : null} 
                                 </div> 
- 
-                                <div className="text-[10px] text-white/50"> 
-                                    Select an element to jump 
-                                </div> 
-                            </div> 
- 
-                            <div ref={setCodePreviewViewportEl} className="flex-1 min-h-0 bg-[#0c1216] overflow-hidden"> 
-                                <div style={pageTransitionWrapperStyle}>
-                                    <iframe 
-                                        key={iframeKey}
-                                        ref={iframeRef} 
-                                        srcDoc={srcDoc} 
-                                        onLoad={handleIframeLoad}
-                                        sandbox="allow-scripts allow-forms allow-modals" 
-                                        style={previewZoomStyle}
-                                        className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
-                                        title="Preview"
+
+                                <div className="flex-1 min-h-0">
+                                    <CodeEditor
+                                        value={codeDraft}
+                                        onChange={handleCodeDraftChange}
+                                        language={editorLanguageForFileName(activeFileName || currentPageName)}
+                                        readOnly={!editable}
+                                        highlightLine={codeHighlightLine}
+                                        scrollToLine={codeScrollTarget?.line || 0}
                                     />
                                 </div>
                             </div>
+
+                            {isCodeSplitHorizontal ? ( 
+                                <div 
+                                    ref={codeDividerRef} 
+                                    role="separator" 
+                                    aria-orientation="vertical" 
+                                    onPointerDown={handleStartResizeCodeSplit} 
+                                    className="group relative z-20 w-1.5 cursor-col-resize touch-none select-none overflow-visible" 
+                                    title="Drag to resize" 
+                                > 
+                                    <div
+                                        className={`pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 rounded-full bg-white/18 ${
+                                            isResizingCodeSplit ? 'bg-white/32' : 'group-hover:bg-white/26'
+                                        }`}
+                                    />
+                                    <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center"> 
+                                        <div 
+                                            className={`relative z-10 h-12 w-4.5 rounded-xl border border-white/22 bg-white/8 flex items-center justify-center text-white/65 micro ${
+                                                isResizingCodeSplit
+                                                    ? 'border-white/30 bg-white/12 text-white/80'
+                                                    : 'group-hover:border-white/26 group-hover:bg-white/10 group-hover:text-white/74'
+                                            }`} 
+                                        > 
+                                            <Icons.MoreVertical size={14} /> 
+                                        </div> 
+                                    </div> 
+                                </div> 
+                            ) : null} 
+ 
+                            <div 
+                                ref={codePreviewPaneRef} 
+                                className={`${isCodeSplitHorizontal ? 'shrink-0' : 'border-t border-white/10'} bg-[#0c1216] flex flex-col min-w-0`} 
+                                style={isCodeSplitHorizontal ? { width: codePreviewWidth } : { height: 520 }} 
+                            > 
+                                <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3"> 
+                                    <div className="flex items-center gap-3 min-w-0"> 
+                                        <div className="text-xs font-mono text-white/60">Preview</div> 
+                                        <div ref={zoomMenuRef} className="relative flex items-center gap-2"> 
+                                            <button 
+                                                type="button" 
+                                                onClick={() => setShowZoomMenu((prev) => !prev)} 
+                                                className={`${topButton} pr-2`} 
+                                                title="Zoom" 
+                                            > 
+                                                <span className="tabular-nums">{Math.round(clampPreviewZoom(previewZoom) * 100)}%</span> 
+                                                <Icons.ChevronDown size={14} className="text-muted-foreground" /> 
+                                            </button> 
+ 
+                                            {viewportLabel ? ( 
+                                                <div className="text-[10px] text-white/50 tabular-nums"> 
+                                                    {viewportLabel} 
+                                                </div> 
+                                            ) : null} 
+ 
+                                            {showZoomMenu && ( 
+                                                <div className="absolute left-0 mt-2 w-44 rounded-2xl glass-strong glass-border glass-shadow overflow-hidden z-50"> 
+                                                    {PREVIEW_ZOOM_OPTIONS.map((value) => { 
+                                                        const isActive = clampPreviewZoom(previewZoom) === value; 
+                                                        return ( 
+                                                            <button 
+                                                                key={value} 
+                                                                type="button" 
+                                                                onClick={() => { 
+                                                                    setPreviewZoom(value); 
+                                                                    setShowZoomMenu(false); 
+                                                                }} 
+                                                                className={`w-full px-4 py-3 text-left text-sm font-medium hover:bg-muted micro flex items-center justify-between ${ 
+                                                                    isActive ? 'text-primary' : 'text-foreground' 
+                                                                }`} 
+                                                            > 
+                                                                <span className="tabular-nums">{Math.round(value * 100)}%</span> 
+                                                                {isActive ? <Icons.Check size={14} /> : <span />} 
+                                                            </button> 
+                                                        ); 
+                                                    })} 
+                                                </div> 
+                                            )} 
+                                        </div> 
+                                    </div> 
+ 
+                                    <div className="text-[10px] text-white/50"> 
+                                        Select an element to jump 
+                                    </div> 
+                                </div> 
+ 
+                                <div ref={setCodePreviewViewportEl} className="flex-1 min-h-0 bg-[#0c1216] overflow-hidden"> 
+                                    <div style={pageTransitionWrapperStyle}>
+                                        <iframe 
+                                            key={iframeKey}
+                                            ref={iframeRef} 
+                                            srcDoc={srcDoc} 
+                                            onLoad={handleIframeLoad}
+                                            sandbox="allow-scripts allow-forms allow-modals" 
+                                            style={previewZoomStyle}
+                                            className={`border-none bg-white ${isResizingCodeSplit ? 'pointer-events-none' : ''}`}
+                                            title="Preview"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
                 ) : (
                     <>
                         <div ref={handlePreviewContainerRef} className="flex-1 min-w-0 bg-white relative overflow-hidden">

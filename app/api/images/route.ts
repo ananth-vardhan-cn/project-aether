@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient, requireSupabaseUser } from "@/lib/supabase-admin";
 import { isAdminEmailServer } from "@/lib/admin-access";
+import { IMAGE_LIBRARY_MAX_LIMIT, listImageLibraryAssets } from "@/lib/images-library";
 import { randomBytes } from "crypto";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ const BUCKET = "image-library";
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_TITLE_CHARS = 120;
 const MAX_DESC_CHARS = 500;
+const SIGNED_URL_TTL_SECONDS = 60 * 60;
 
 function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
@@ -78,56 +80,16 @@ async function requireAdmin(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const admin = getSupabaseAdminClient();
     const url = new URL(request.url);
-    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || "120")));
-
-    const { data, error } = await admin
-      .from("image_library_assets")
-      .select("id,title,description,tags,ratio,width,height,storage_path,created_at")
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (error) throw error;
-    const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-
-    const items = await Promise.all(
-      rows.map(async (row) => {
-        const id = asString(row["id"]).trim();
-        const storagePath = asString(row["storage_path"]).trim();
-        const title = asString(row["title"]).trim();
-        const description = asNullableString(row["description"]);
-        const tags = Array.isArray(row["tags"]) ? (row["tags"] as unknown[]).map((t) => asString(t)).filter(Boolean) : [];
-        const ratio = asNullableString(row["ratio"]);
-        const width = typeof row["width"] === "number" ? row["width"] : asNullableInt(row["width"]);
-        const height = typeof row["height"] === "number" ? row["height"] : asNullableInt(row["height"]);
-        const createdAt = asNullableString(row["created_at"]);
-
-        let signedUrl: string | null = null;
-        if (storagePath) {
-          const { data: signed, error: signedError } = await admin.storage
-            .from(BUCKET)
-            .createSignedUrl(storagePath, 60 * 60);
-          if (!signedError) {
-            signedUrl = asNullableString((signed as Record<string, unknown> | null)?.["signedUrl"]) ?? null;
-          }
-        }
-
-        return {
-          id,
-          title,
-          description,
-          tags,
-          ratio,
-          width,
-          height,
-          createdAt,
-          url: signedUrl,
-        };
-      })
+    const limit = Math.min(
+      IMAGE_LIBRARY_MAX_LIMIT,
+      Math.max(1, Number(url.searchParams.get("limit") || "120"))
     );
+    const page = Math.max(1, Number(url.searchParams.get("page") || "1"));
+    const id = asString(url.searchParams.get("id")).trim();
 
-    return NextResponse.json({ items });
+    const result = await listImageLibraryAssets({ page, limit, id });
+    return NextResponse.json(result);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Request failed.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -206,7 +168,7 @@ export async function POST(request: Request) {
     const row = inserted as Record<string, unknown>;
     const { data: signed, error: signedError } = await admin.storage
       .from(BUCKET)
-      .createSignedUrl(asString(row["storage_path"]).trim(), 60 * 60);
+      .createSignedUrl(asString(row["storage_path"]).trim(), SIGNED_URL_TTL_SECONDS);
     if (signedError) throw signedError;
 
     return NextResponse.json({

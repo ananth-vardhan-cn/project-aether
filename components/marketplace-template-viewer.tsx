@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { File as ProjectFile } from "@/aether/types";
 import type { TemplateManifest } from "@/lib/marketplace-types";
 import { useAuth } from "@/aether/hooks/useAuth";
+import { ISOLATED_PREVIEW_IFRAME_SANDBOX } from "@/lib/isolated-preview";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, type CodeBlockLanguage } from "@/components/ui/code-block";
 
@@ -11,6 +12,7 @@ type TemplateViewerProps = {
   slug: string;
   entryPath?: string;
   activeTab?: "preview" | "code";
+  previewRestricted?: boolean;
 };
 
 type FileResponse = {
@@ -30,7 +32,11 @@ function toCodeLanguage(type?: ProjectFile["type"]): CodeBlockLanguage {
   return "text";
 }
 
-export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: TemplateViewerProps) {
+export function MarketplaceTemplateViewer({
+  slug,
+  activeTab = "preview",
+  previewRestricted = false,
+}: TemplateViewerProps) {
   const { session } = useAuth();
   const [manifest, setManifest] = useState<TemplateManifest | null>(null);
   const [files, setFiles] = useState<ProjectFile[]>([]);
@@ -288,15 +294,38 @@ export function MarketplaceTemplateViewer({ slug, activeTab = "preview" }: Templ
             </div>
           )
         ) : (
-          <div className="overflow-hidden rounded-xl border border-border bg-[#0c1216]">
-            <iframe
-              src={previewUrl}
-              className="w-full bg-white"
-              style={{ height: DETAIL_PANEL_HEIGHT }}
-              sandbox="allow-scripts allow-forms allow-modals"
-              title={`Preview ${slug}`}
-            />
-          </div>
+          previewRestricted ? (
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
+              <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+                <div className="text-xs font-semibold tracking-wide text-muted-foreground">
+                  GATED TEMPLATE
+                </div>
+                <div className="mt-2 text-sm text-muted-foreground">
+                  Preview is disabled for gated templates to avoid exposing protected source files.
+                </div>
+                <Button
+                  type="button"
+                  className="mt-4 w-full rounded-full"
+                  onClick={() => (window.location.href = "/pricing")}
+                >
+                  Upgrade to Pro
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border bg-[#0c1216]">
+              <iframe
+                src={previewUrl}
+                className="w-full bg-white"
+                style={{ height: DETAIL_PANEL_HEIGHT }}
+                sandbox={ISOLATED_PREVIEW_IFRAME_SANDBOX}
+                title={`Preview ${slug}`}
+              />
+            </div>
+          )
         )}
 
       </div>

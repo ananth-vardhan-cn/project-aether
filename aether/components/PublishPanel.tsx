@@ -194,6 +194,7 @@ export function PublishPanel({
     const coverRequestKeyRef = useRef('');
     const metadataRequestKeyRef = useRef('');
     const titleTouchedRef = useRef(false);
+    const slugTouchedRef = useRef(false);
     const coverObjectUrl = useMemo(() => (cover ? URL.createObjectURL(cover) : null), [cover]);
 
     const pageOptions = useMemo(() => {
@@ -290,6 +291,7 @@ export function PublishPanel({
         setError(null);
         setResult(null);
         titleTouchedRef.current = false;
+        slugTouchedRef.current = false;
         setTimeout(() => panelRef.current?.focus(), 0);
     }, [defaultAuthor, defaultName, defaultPageSlug, isOpen, pageOptions, stopCoverPolling]);
 
@@ -318,6 +320,10 @@ export function PublishPanel({
                 setExistingCoverSource(settings.previewImageSource || null);
                 setShouldPublishGeneratedCover(false);
                 titleTouchedRef.current = Boolean(String(settings.title || '').trim() && String(settings.title || '').trim() !== defaultName);
+                slugTouchedRef.current = Boolean(
+                    String(settings.publishSlug || '').trim()
+                    && slugify(settings.publishSlug || '') !== slugify(settings.title || defaultName)
+                );
             } finally {
                 if (active) setIsLoadingSettings(false);
             }
@@ -464,6 +470,49 @@ export function PublishPanel({
         void requestAutomaticCover(pageSlug);
     }, [isOpen, pageSlug, projectId, requestAutomaticCover]);
 
+    const checkSlugAvailability = useCallback(async (slugValue?: string) => {
+        setSlugCheckState('checking');
+        setSlugCheckMessage('');
+        try {
+            const normalized = slugify(slugValue ?? publishSlug);
+            if (!normalized) {
+                setSlugCheckState('error');
+                setSlugCheckMessage('Enter a URL slug first.');
+                return false;
+            }
+            const accessToken = await getFreshAccessToken();
+            if (!accessToken) {
+                setSlugCheckState('error');
+                setSlugCheckMessage('Sign in to check URL availability.');
+                return false;
+            }
+            const params = new URLSearchParams({ intent: 'slug-check', slug: normalized, projectId });
+            const response = await fetch(`/api/marketplace?${params.toString()}`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                cache: 'no-store',
+            });
+            const payload = (await response.json().catch(() => null)) as null | { available?: boolean; error?: string };
+            if (!response.ok) {
+                setSlugCheckState('error');
+                setSlugCheckMessage(payload?.error || 'Could not validate URL.');
+                return false;
+            }
+            if (payload?.available) {
+                setSlugCheckState('available');
+                setSlugCheckMessage('Available');
+                setPublishSlug(normalized);
+                return true;
+            }
+            setSlugCheckState('taken');
+            setSlugCheckMessage('Already taken');
+            return false;
+        } catch {
+            setSlugCheckState('error');
+            setSlugCheckMessage('Could not validate URL.');
+            return false;
+        }
+    }, [projectId, publishSlug]);
+
     const autoFillMetadata = useCallback(async (
         pageSlugForMetadata: string,
         options?: { forceRefresh?: boolean },
@@ -511,6 +560,7 @@ export function PublishPanel({
             const suggestedDescription = String(payload?.description || '').trim();
             const suggestedKeywords = String(payload?.keywords || '').trim();
             const suggestedCategory = normalizeTemplateCategory(payload?.category);
+            const currentTitleSlug = slugify(String(title || defaultName));
 
             setSeoByPage((prev) => {
                 const previous = prev[normalizedPageSlug] || { title: '', keywords: '', description: '' };
@@ -534,6 +584,20 @@ export function PublishPanel({
             ) {
                 setTitle(suggestedTitle);
             }
+            if (
+                suggestedTitle
+                && (options?.forceRefresh
+                    || !slugTouchedRef.current
+                    || !String(publishSlug || '').trim()
+                    || slugify(publishSlug) === currentTitleSlug)
+            ) {
+                const suggestedSlug = slugify(suggestedTitle);
+                if (suggestedSlug) {
+                    slugTouchedRef.current = false;
+                    setPublishSlug(suggestedSlug);
+                    void checkSlugAvailability(suggestedSlug);
+                }
+            }
             if (options?.forceRefresh || category === 'other') {
                 setCategory(suggestedCategory);
             }
@@ -545,7 +609,7 @@ export function PublishPanel({
                 setIsAutoFillingMetadata(false);
             }
         }
-    }, [buildSummary, category, defaultName, files, isOpen, latestPrompt, projectId, seoByPage, title]);
+    }, [buildSummary, category, checkSlugAvailability, defaultName, files, isOpen, latestPrompt, projectId, publishSlug, seoByPage, title]);
 
     useEffect(() => {
         if (!isOpen || !pageSlug) return;
@@ -569,49 +633,6 @@ export function PublishPanel({
                 ...updates,
             },
         }));
-    };
-
-    const checkSlugAvailability = async () => {
-        setSlugCheckState('checking');
-        setSlugCheckMessage('');
-        try {
-            const normalized = slugify(publishSlug);
-            if (!normalized) {
-                setSlugCheckState('error');
-                setSlugCheckMessage('Enter a URL slug first.');
-                return false;
-            }
-            const accessToken = await getFreshAccessToken();
-            if (!accessToken) {
-                setSlugCheckState('error');
-                setSlugCheckMessage('Sign in to check URL availability.');
-                return false;
-            }
-            const params = new URLSearchParams({ intent: 'slug-check', slug: normalized, projectId });
-            const response = await fetch(`/api/marketplace?${params.toString()}`, {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-            });
-            const payload = (await response.json().catch(() => null)) as null | { available?: boolean; error?: string };
-            if (!response.ok) {
-                setSlugCheckState('error');
-                setSlugCheckMessage(payload?.error || 'Could not validate URL.');
-                return false;
-            }
-            if (payload?.available) {
-                setSlugCheckState('available');
-                setSlugCheckMessage('Available');
-                setPublishSlug(normalized);
-                return true;
-            }
-            setSlugCheckState('taken');
-            setSlugCheckMessage('Already taken');
-            return false;
-        } catch {
-            setSlugCheckState('error');
-            setSlugCheckMessage('Could not validate URL.');
-            return false;
-        }
     };
 
     const handlePublish = async () => {
@@ -700,7 +721,7 @@ export function PublishPanel({
                     </div>
                     <div className="space-y-2">
                         <div className="flex items-center gap-2">
-                            <input value={publishSlug} onChange={(e) => { setPublishSlug(e.target.value); setSlugCheckState('idle'); setSlugCheckMessage(''); }} className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="my-project" />
+                            <input value={publishSlug} onChange={(e) => { slugTouchedRef.current = true; setPublishSlug(e.target.value); setSlugCheckState('idle'); setSlugCheckMessage(''); }} className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="my-project" />
                             <button type="button" onClick={() => void checkSlugAvailability()} disabled={slugCheckState === 'checking'} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted/80 disabled:opacity-50">
                                 {slugCheckState === 'checking' ? 'Checking...' : 'Check'}
                             </button>

@@ -8,6 +8,9 @@ export const runtime = "nodejs";
 
 const CAPTURE_WIDTH = 1600;
 const CAPTURE_HEIGHT = 1000;
+const HERO_VIEWPORT_WIDTH = 1440;
+const HERO_VIEWPORT_HEIGHT = 900;
+const HERO_SETTLE_MS = 1200;
 
 function escapeHtml(value: string) {
   return String(value || "")
@@ -179,6 +182,12 @@ function buildFrameDocument(args: {
             const hasBody = Boolean(frameDocument.body);
             const readyState = frameDocument.readyState;
             const images = Array.from(frameDocument.images || []);
+            images.forEach((image) => {
+              try {
+                image.loading = "eager";
+                image.decoding = "sync";
+              } catch {}
+            });
             const pendingImages = images.some((image) => !image.complete);
             const fonts = frameDocument.fonts;
             if (hasBody && readyState === "complete" && !pendingImages) {
@@ -190,32 +199,12 @@ function buildFrameDocument(args: {
                   ]);
                 } catch {}
               }
+              await new Promise((resolve) => frameWindow.requestAnimationFrame(() => frameWindow.requestAnimationFrame(resolve)));
               return;
             }
             await new Promise((resolve) => setTimeout(resolve, 120));
           }
           throw new Error("Timed out while waiting for the project page to settle.");
-        }
-
-        function measureDocument(frameWindow) {
-          const frameDocument = frameWindow.document;
-          const root = frameDocument.documentElement;
-          const bodyNode = frameDocument.body;
-          const width = Math.max(
-            root ? root.scrollWidth : 0,
-            root ? root.offsetWidth : 0,
-            bodyNode ? bodyNode.scrollWidth : 0,
-            bodyNode ? bodyNode.offsetWidth : 0,
-            1,
-          );
-          const height = Math.max(
-            root ? root.scrollHeight : 0,
-            root ? root.offsetHeight : 0,
-            bodyNode ? bodyNode.scrollHeight : 0,
-            bodyNode ? bodyNode.offsetHeight : 0,
-            1,
-          );
-          return { width, height };
         }
 
         async function layoutFrame() {
@@ -224,30 +213,26 @@ function buildFrameDocument(args: {
             if (!frameWindow) throw new Error("Project preview frame did not initialize.");
 
             await waitForPageReady(frameWindow);
-
-            const frameSize = measureDocument(frameWindow);
             const bounds = canvas.getBoundingClientRect();
-            const availableWidth = Math.max(bounds.width - safePadding * 2, 1);
-            const availableHeight = Math.max(bounds.height - safePadding * 2, 1);
-            const scale = Math.min(
-              availableWidth / frameSize.width,
-              availableHeight / frameSize.height,
-              1,
-            );
-            const scaledWidth = frameSize.width * scale;
-            const scaledHeight = frameSize.height * scale;
-            const left = (bounds.width - scaledWidth) / 2;
-            const top = (bounds.height - scaledHeight) / 2;
+            const left = Math.max((bounds.width - ${HERO_VIEWPORT_WIDTH}) / 2, safePadding);
+            const top = safePadding;
 
-            frame.style.width = frameSize.width + "px";
-            frame.style.height = frameSize.height + "px";
-            shell.style.width = frameSize.width + "px";
-            shell.style.height = frameSize.height + "px";
+            try {
+              frameWindow.scrollTo(0, 0);
+              frameWindow.document.documentElement.scrollTop = 0;
+              frameWindow.document.body?.scrollTo?.(0, 0);
+            } catch {}
+
+            frame.style.width = "${HERO_VIEWPORT_WIDTH}px";
+            frame.style.height = "${HERO_VIEWPORT_HEIGHT}px";
+            shell.style.width = "${HERO_VIEWPORT_WIDTH}px";
+            shell.style.height = "${HERO_VIEWPORT_HEIGHT}px";
             shell.style.left = left + "px";
             shell.style.top = top + "px";
-            shell.style.transform = "scale(" + scale + ")";
+            shell.style.transform = "none";
 
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await new Promise((resolve) => setTimeout(resolve, ${HERO_SETTLE_MS}));
             markReady();
           } catch (error) {
             markError(error instanceof Error ? error.message : "Cover preview failed");

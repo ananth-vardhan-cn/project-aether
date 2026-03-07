@@ -8,6 +8,7 @@ import { computeFilesSignature, createNewProject, mergeFiles } from '../lib/app-
 import { extractDesignEditInstruction, getGenerationFailureMessage, stripDesignEditTaskBlock } from '../lib/app-generation-helpers';
 import { upsertProjectPagesFromFiles } from '../lib/projectPagesSync';
 import { getPreviewHtml, removeFile, setFileContent } from '../lib/siteFiles';
+import { summarizeBuildPlan } from '@/lib/build-summary';
 import { getPromptLimits, sanitizePrompt } from '../lib/sanitize';
 import { withPerfSpan } from '../lib/perf';
 
@@ -239,11 +240,12 @@ export function useGenerationFlow({
         const lineCount = (file.content.match(/\n/g) || []).length + 1;
         return { fileName: file.name, lineCount };
       });
+      const assistantSummary = summarizeBuildPlan(generatedData.buildPlan || '');
 
       const aiMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: MessageRole.ASSISTANT,
-        content: generatedData.buildPlan || "I've updated the application. You can check the changes in the preview.",
+        content: assistantSummary || "I've updated the application. You can check the changes in the preview.",
         timestamp: Date.now(),
         buildSummary: generatedData.buildSummary,
         actions: currentSteps,

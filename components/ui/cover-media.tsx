@@ -12,9 +12,7 @@ type CoverMediaProps = {
 };
 
 /**
- * Card-friendly media presentation:
- * - Foreground shows the full image (contain) so nothing is cropped.
- * - Background fills the card (cover + blur) so the container never looks empty/letterboxed.
+ * Card-friendly media presentation with a single image decode path.
  */
 export function CoverMedia({
   src,
@@ -24,19 +22,12 @@ export function CoverMedia({
   referrerPolicy,
 }: CoverMediaProps) {
   return (
-    <div className={cn("relative h-full w-full overflow-hidden bg-muted", className)}>
-      {/* Background fill */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt=""
-        aria-hidden="true"
-        loading={loading}
-        referrerPolicy={referrerPolicy}
-        className="absolute inset-0 h-full w-full scale-[1.12] object-cover opacity-35 blur-2xl"
-        decoding="async"
-      />
-      {/* Foreground full image */}
+    <div
+      className={cn(
+        "relative h-full w-full overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.22),_transparent_58%),linear-gradient(180deg,rgba(15,23,42,0.12),rgba(15,23,42,0.04))] bg-muted",
+        className
+      )}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
@@ -49,4 +40,3 @@ export function CoverMedia({
     </div>
   );
 }
-

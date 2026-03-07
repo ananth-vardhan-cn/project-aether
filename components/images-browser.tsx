@@ -78,6 +78,8 @@ type ImagesBrowseState = {
 type UploadsCachePayload = {
   savedAt: number;
   uploads: ImageSet[];
+  page?: number;
+  hasMore?: boolean;
 };
 
 const timeOptions: DropdownOption<TimeFilter>[] = [
@@ -96,6 +98,7 @@ const ratioOptions: DropdownOption<"all" | ImageRatio>[] = [
 ];
 
 const UPLOADS_CACHE_TTL_MS = 10 * 60 * 1000;
+const IMAGE_LIBRARY_PAGE_SIZE = 48;
 
 const genresFromSets = (sets: ImageSet[]) => {
   const set = new Set<string>();
@@ -187,6 +190,25 @@ const parseBrowseState = (paramsString: string): ImagesBrowseState => {
 const getUploadsCacheKey = (userId?: string | null) =>
   `images.uploads:${userId ?? "anonymous"}`;
 
+const buildImageLibraryHeaders = (accessToken?: string | null) => {
+  if (!accessToken) return undefined;
+  return { authorization: `Bearer ${accessToken}` };
+};
+
+const mergeUploadSets = (
+  current: ImageSet[],
+  incoming: ImageSet[],
+  append: boolean
+) => {
+  const ordered = append ? [...current, ...incoming] : [...incoming, ...current];
+  const seen = new Set<string>();
+  return ordered.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+};
+
 const readUploadsCache = (userId?: string | null) => {
   if (typeof window === "undefined") return null;
   try {
@@ -203,6 +225,11 @@ const readUploadsCache = (userId?: string | null) => {
     }
     return {
       uploads: parsed.uploads,
+      page:
+        typeof parsed.page === "number" && Number.isFinite(parsed.page)
+          ? Math.max(1, Math.trunc(parsed.page))
+          : 0,
+      hasMore: Boolean(parsed.hasMore),
       isFresh: now() - parsed.savedAt < UPLOADS_CACHE_TTL_MS,
     };
   } catch {
@@ -210,12 +237,19 @@ const readUploadsCache = (userId?: string | null) => {
   }
 };
 
-const writeUploadsCache = (userId: string | null | undefined, uploads: ImageSet[]) => {
+const writeUploadsCache = (
+  userId: string | null | undefined,
+  uploads: ImageSet[],
+  page: number,
+  hasMore: boolean
+) => {
   if (typeof window === "undefined") return;
   try {
     const payload: UploadsCachePayload = {
       savedAt: now(),
       uploads,
+      page,
+      hasMore,
     };
     window.sessionStorage.setItem(
       getUploadsCacheKey(userId),
@@ -226,9 +260,17 @@ const writeUploadsCache = (userId: string | null | undefined, uploads: ImageSet[
 
 type ImagesBrowserProps = {
   initialAssetId?: string | null;
+  initialUploads?: ImageSet[];
+  initialUploadsPage?: number;
+  initialUploadsHasMore?: boolean;
 };
 
-export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
+export function ImagesBrowser({
+  initialAssetId = null,
+  initialUploads = [],
+  initialUploadsPage = initialUploads.length ? 1 : 0,
+  initialUploadsHasMore = false,
+}: ImagesBrowserProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -247,7 +289,9 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
     useState<"all" | ImageRatio>(initialBrowseState.ratioFilter);
   const [genreFilter, setGenreFilter] = useState(initialBrowseState.genreFilter);
   const [mineOnly, setMineOnly] = useState(initialBrowseState.mineOnly);
-  const [uploads, setUploads] = useState<ImageSet[]>([]);
+  const [uploads, setUploads] = useState<ImageSet[]>(initialUploads);
+  const [uploadsPage, setUploadsPage] = useState(initialUploadsPage);
+  const [hasMoreUploads, setHasMoreUploads] = useState(initialUploadsHasMore);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [activeImage, setActiveImage] = useState<ActiveImage | null>(null);
   const [viewsBySetId, setViewsBySetId] = useState<Record<string, number>>({});
@@ -256,89 +300,140 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
   const [isDownloading4k, setIsDownloading4k] = useState(false);
   const [detailActionMessage, setDetailActionMessage] = useState<string | null>(null);
   const [isSavingUploads, setIsSavingUploads] = useState(false);
-  const [hasLoadedUploads, setHasLoadedUploads] = useState(false);
+  const [hasLoadedUploads, setHasLoadedUploads] = useState(
+    Boolean(initialUploads.length || initialUploadsPage > 0)
+  );
+  const [isLoadingMoreUploads, setIsLoadingMoreUploads] = useState(false);
+  const [supportsAutoLoad, setSupportsAutoLoad] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const uploadCounterRef = useRef(0);
+  const missingInitialAssetRequestRef = useRef<string | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   const allSets = useMemo(() => [...uploads, ...imageSets], [uploads]);
 
   useEffect(() => {
-    let active = true;
-    setHasLoadedUploads(false);
-    const cachedUploads = readUploadsCache(user?.id);
-    if (cachedUploads?.uploads) {
-      setUploads(cachedUploads.uploads);
-      if (cachedUploads.isFresh) {
-        setHasLoadedUploads(true);
-        return () => {
-          active = false;
-        };
+    if (typeof window === "undefined") return;
+    setSupportsAutoLoad("IntersectionObserver" in window);
+  }, []);
+
+  const fetchUploadsPage = useCallback(
+    async (nextPage: number, append: boolean) => {
+      if (append) {
+        setIsLoadingMoreUploads(true);
+      } else {
+        setHasLoadedUploads(false);
       }
-    } else {
-      setUploads([]);
-    }
-    const run = async () => {
+
       try {
-        const headers: Record<string, string> = {};
-        if (session?.access_token) {
-          headers["authorization"] = `Bearer ${session.access_token}`;
-        }
-        const res = await fetch(`/api/images?limit=200`, {
-          headers: Object.keys(headers).length ? headers : undefined,
-        });
-        const json = (await res.json().catch(() => null)) as null | { items?: LibraryAsset[]; error?: string };
-        if (!active) return;
+        const res = await fetch(
+          `/api/images?page=${nextPage}&limit=${IMAGE_LIBRARY_PAGE_SIZE}`,
+          {
+            headers: buildImageLibraryHeaders(session?.access_token),
+          }
+        );
+        const json = (await res.json().catch(() => null)) as null | {
+          items?: LibraryAsset[];
+          hasMore?: boolean;
+          page?: number;
+          error?: string;
+        };
         if (!res.ok) {
           setDetailActionMessage(json?.error || "Unable to load image library.");
-          return;
+          return false;
         }
-        const items = Array.isArray(json?.items) ? json!.items! : [];
-        const sets: ImageSet[] = items
-          .map((item) => {
-            const id = String(item.id || "").trim();
-            const src = String(item.url || "").trim();
-            if (!id || !src) return null;
-            const ratio = (item.ratio as ImageRatio | null) || "landscape";
-            return {
-              id,
-              title: String(item.title || "image"),
-              description: item.description || undefined,
-              tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["uploaded"],
-              createdAt: String(item.createdAt || new Date().toISOString()),
-              popularity: 0,
-              owner: "me" as const,
-              variants: [
-                {
-                  id,
-                  src,
-                  ratio,
-                  width: typeof item.width === "number" ? item.width : undefined,
-                  height: typeof item.height === "number" ? item.height : undefined,
-                },
-              ],
-            } satisfies ImageSet;
-          })
-          .filter(Boolean) as ImageSet[];
 
-        setUploads(sets);
-        writeUploadsCache(user?.id, sets);
+        const items = Array.isArray(json?.items) ? json.items : [];
+        const sets = items.map(mapLibraryAssetToImageSet).filter(Boolean) as ImageSet[];
+        const resolvedPage =
+          typeof json?.page === "number" && Number.isFinite(json.page)
+            ? Math.max(1, Math.trunc(json.page))
+            : nextPage;
+        const resolvedHasMore = Boolean(json?.hasMore);
+
+        setUploads((prev) => {
+          const nextUploads = append ? mergeUploadSets(prev, sets, true) : sets;
+          writeUploadsCache(user?.id, nextUploads, resolvedPage, resolvedHasMore);
+          return nextUploads;
+        });
+        setUploadsPage(resolvedPage);
+        setHasMoreUploads(resolvedHasMore);
+        return true;
       } catch {
-        if (!active) return;
         setDetailActionMessage("Unable to load image library.");
+        return false;
       } finally {
-        if (active) {
-          setHasLoadedUploads(true);
+        setHasLoadedUploads(true);
+        if (append) {
+          setIsLoadingMoreUploads(false);
         }
       }
+    },
+    [session?.access_token, user?.id]
+  );
+
+  useEffect(() => {
+    let active = true;
+    missingInitialAssetRequestRef.current = null;
+    setIsLoadingMoreUploads(false);
+
+    const applyUploadsSnapshot = (nextUploads: ImageSet[], nextPage: number, nextHasMore: boolean) => {
+      setUploads(nextUploads);
+      setUploadsPage(nextPage);
+      setHasMoreUploads(nextHasMore);
+      setHasLoadedUploads(Boolean(nextUploads.length || nextPage > 0));
+      writeUploadsCache(user?.id, nextUploads, nextPage, nextHasMore);
     };
 
-    void run();
+    const cachedUploads = readUploadsCache(user?.id);
+    if (cachedUploads?.uploads?.length && cachedUploads.isFresh) {
+      applyUploadsSnapshot(
+        cachedUploads.uploads,
+        cachedUploads.page || initialUploadsPage,
+        typeof cachedUploads.hasMore === "boolean"
+          ? cachedUploads.hasMore
+          : initialUploadsHasMore
+      );
+      return () => {
+        active = false;
+      };
+    } else if (initialUploads.length || initialUploadsPage > 0) {
+      applyUploadsSnapshot(initialUploads, initialUploadsPage, initialUploadsHasMore);
+      return () => {
+        active = false;
+      };
+    } else if (cachedUploads?.uploads?.length) {
+      applyUploadsSnapshot(
+        cachedUploads.uploads,
+        cachedUploads.page || 0,
+        Boolean(cachedUploads.hasMore)
+      );
+    } else {
+      setUploads([]);
+      setUploadsPage(0);
+      setHasMoreUploads(false);
+      setHasLoadedUploads(false);
+    }
+
+    if (!cachedUploads?.isFresh && !initialUploads.length) {
+      void fetchUploadsPage(1, false).then((ok) => {
+        if (!active || ok) return;
+        setHasLoadedUploads(true);
+      });
+    }
+
     return () => {
       active = false;
     };
-  }, [session?.access_token, user?.id]);
+  }, [
+    fetchUploadsPage,
+    initialUploads,
+    initialUploadsHasMore,
+    initialUploadsPage,
+    user?.id,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -532,33 +627,79 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
 
   useEffect(() => {
     if (!initialAssetId) return;
-    if (routeTarget) {
-      const isSameImage =
-        activeImage?.set.id === routeTarget.set.id &&
-        activeImage.variant.id === routeTarget.variant.id;
-      if (!isSameImage) {
-        setActiveImage(routeTarget);
-        setViewsBySetId((prev) => {
-          const nextViews = {
-            ...prev,
-            [routeTarget.set.id]: (prev[routeTarget.set.id] ?? 0) + 1,
-          };
-          try {
-            window.sessionStorage.setItem(
-              "images.viewsBySetId",
-              JSON.stringify(nextViews)
-            );
-          } catch {}
-          return nextViews;
-        });
-      }
-      return;
+    if (!routeTarget) return;
+    const isSameImage =
+      activeImage?.set.id === routeTarget.set.id &&
+      activeImage.variant.id === routeTarget.variant.id;
+    if (!isSameImage) {
+      setActiveImage(routeTarget);
+      setViewsBySetId((prev) => {
+        const nextViews = {
+          ...prev,
+          [routeTarget.set.id]: (prev[routeTarget.set.id] ?? 0) + 1,
+        };
+        try {
+          window.sessionStorage.setItem(
+            "images.viewsBySetId",
+            JSON.stringify(nextViews)
+          );
+        } catch {}
+        return nextViews;
+      });
     }
-    if (!hasLoadedUploads) return;
-    setActiveImage(null);
-    const listQuery = searchParamsString ? `?${searchParamsString}` : "";
-    router.replace(`/images${listQuery}`, { scroll: false });
-  }, [activeImage, hasLoadedUploads, initialAssetId, routeTarget, router, searchParamsString]);
+  }, [activeImage, initialAssetId, routeTarget]);
+
+  useEffect(() => {
+    if (!initialAssetId || routeTarget || !hasLoadedUploads) return;
+    if (missingInitialAssetRequestRef.current === initialAssetId) return;
+    missingInitialAssetRequestRef.current = initialAssetId;
+
+    let active = true;
+    const run = async () => {
+      try {
+        const res = await fetch(`/api/images?id=${encodeURIComponent(initialAssetId)}`, {
+          headers: buildImageLibraryHeaders(session?.access_token),
+        });
+        const json = (await res.json().catch(() => null)) as null | {
+          items?: LibraryAsset[];
+        };
+        if (!active) return;
+        const item = Array.isArray(json?.items) ? json.items[0] : null;
+        const set = item ? mapLibraryAssetToImageSet(item) : null;
+        if (res.ok && set) {
+          setUploads((prev) => {
+            if (prev.some((entry) => entry.id === set.id)) {
+              return prev;
+            }
+            const next = [set, ...prev];
+            writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
+            return next;
+          });
+          return;
+        }
+      } catch {}
+
+      if (!active) return;
+      setActiveImage(null);
+      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+      router.replace(`/images${listQuery}`, { scroll: false });
+    };
+
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [
+    hasMoreUploads,
+    hasLoadedUploads,
+    initialAssetId,
+    routeTarget,
+    router,
+    searchParamsString,
+    session?.access_token,
+    uploadsPage,
+    user?.id,
+  ]);
 
   const handleUpload = async (file: File) => {
     if (!canUploadImages) return;
@@ -603,6 +744,31 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
     setMineOnly(false);
     setSort("popular");
   };
+
+  const loadMoreUploads = useCallback(async () => {
+    if (!hasMoreUploads || isLoadingMoreUploads) return;
+    await fetchUploadsPage(uploadsPage + 1, true);
+  }, [fetchUploadsPage, hasMoreUploads, isLoadingMoreUploads, uploadsPage]);
+
+  useEffect(() => {
+    if (!hasMoreUploads || isLoadingMoreUploads || !supportsAutoLoad) return;
+
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        void loadMoreUploads();
+      },
+      {
+        rootMargin: "1200px 0px 800px 0px",
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreUploads, isLoadingMoreUploads, loadMoreUploads, supportsAutoLoad]);
 
   const setActiveImageWithRoute = useCallback(
     (next: ActiveImage, mode: "push" | "replace" = "push") => {
@@ -839,9 +1005,8 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
 
       if (created.length) {
         setUploads((prev) => {
-          const seen = new Set(prev.map((s) => s.id));
-          const next = [...created.filter((s) => !seen.has(s.id)), ...prev];
-          writeUploadsCache(user?.id, next);
+          const next = mergeUploadSets(prev, created, false);
+          writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
           return next;
         });
         setMineOnly(true);
@@ -1183,6 +1348,29 @@ export function ImagesBrowser({ initialAssetId = null }: ImagesBrowserProps) {
         )}
       </div>
 
+      {hasMoreUploads ? (
+        <div
+          ref={loadMoreSentinelRef}
+          className="flex min-h-16 items-center justify-center"
+        >
+          {supportsAutoLoad ? (
+            <div className="text-xs text-muted-foreground">
+              {isLoadingMoreUploads ? "Loading more images..." : "Loading more as you scroll..."}
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void loadMoreUploads()}
+              disabled={isLoadingMoreUploads}
+              className="rounded-full shadow-sm"
+            >
+              {isLoadingMoreUploads ? "Loading more..." : "Load more library images"}
+            </Button>
+          )}
+        </div>
+      ) : null}
+
       {activeImageModal}
     </div>
   );
@@ -1359,5 +1547,30 @@ const to4kImageSource = (src: string) => {
   } catch {
     return src;
   }
+};
+
+const mapLibraryAssetToImageSet = (item: LibraryAsset): ImageSet | null => {
+  const id = String(item.id || "").trim();
+  const src = String(item.url || "").trim();
+  if (!id || !src) return null;
+  const ratio = (item.ratio as ImageRatio | null) || "landscape";
+  return {
+    id,
+    title: String(item.title || "image"),
+    description: item.description || undefined,
+    tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["uploaded"],
+    createdAt: String(item.createdAt || new Date().toISOString()),
+    popularity: 0,
+    owner: "me" as const,
+    variants: [
+      {
+        id,
+        src,
+        ratio,
+        width: typeof item.width === "number" ? item.width : undefined,
+        height: typeof item.height === "number" ? item.height : undefined,
+      },
+    ],
+  } satisfies ImageSet;
 };
 

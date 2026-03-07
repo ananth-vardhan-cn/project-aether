@@ -12,11 +12,13 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { EngagementMetrics } from "@/components/ui/engagement-metrics";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { formatPaidTierLabel, resolvePaidTier } from "@/lib/paid-tier";
+import { ISOLATED_PREVIEW_IFRAME_SANDBOX } from "@/lib/isolated-preview";
 
 type ComponentDetailViewProps = {
   item: ComponentDetail;
   moreFromCreator?: ComponentSummary[];
   relatedComponents?: ComponentSummary[];
+  previewRestricted?: boolean;
 };
 
 const COMPONENTS_RETURN_CONTEXT_KEY = "components:return-context";
@@ -28,6 +30,7 @@ export function ComponentDetailView({
   item,
   moreFromCreator = [],
   relatedComponents = [],
+  previewRestricted = false,
 }: ComponentDetailViewProps) {
   const router = useRouter();
   const { session } = useAuth();
@@ -61,6 +64,17 @@ export function ComponentDetailView({
     setCode(nextCode);
     return nextCode;
   }, [item.slug, session?.access_token]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      void fetch(`/api/components/${encodeURIComponent(item.slug)}/view`, {
+        method: "POST",
+        cache: "no-store",
+        keepalive: true,
+      }).catch(() => {});
+    }, 0);
+    return () => window.clearTimeout(handle);
+  }, [item.slug]);
 
   useEffect(() => {
     if (activePane !== "code") return;
@@ -288,15 +302,38 @@ export function ComponentDetailView({
       <div className="components-detail-preview space-y-4">
         <div className="components-detail-panel rounded-2xl border border-border bg-card p-4">
         {activePane === "preview" ? (
-          <div className="overflow-hidden bg-[#0c1216]">
-            <iframe
-              title={`${item.title} preview`}
-              src={previewSrc}
-              sandbox="allow-scripts allow-forms allow-modals"
-              className="w-full border-0"
-              style={{ height: DETAIL_PANEL_HEIGHT }}
-            />
-          </div>
+          previewRestricted ? (
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
+              <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+                <div className="text-xs font-semibold tracking-wide text-muted-foreground">
+                  GATED COMPONENT
+                </div>
+                <div className="mt-2 text-sm text-muted-foreground">
+                  Preview is disabled for gated components to avoid exposing protected source.
+                </div>
+                <Button
+                  type="button"
+                  className="mt-4 w-full rounded-full"
+                  onClick={() => (window.location.href = "/pricing")}
+                >
+                  Upgrade to Pro
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-hidden bg-[#0c1216]">
+              <iframe
+                title={`${item.title} preview`}
+                src={previewSrc}
+                sandbox={ISOLATED_PREVIEW_IFRAME_SANDBOX}
+                className="w-full border-0"
+                style={{ height: DETAIL_PANEL_HEIGHT }}
+              />
+            </div>
+          )
         ) : codeLocked ? (
           <div
             className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"

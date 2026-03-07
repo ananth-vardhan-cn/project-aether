@@ -46,6 +46,9 @@ export default async function MarketplaceDetailPage({
     keyFeatures: detail.keyFeatures,
     tags,
   });
+  const previewRestricted = Boolean(
+    template.premium || template.priceCents != null || template.purchaseUrl
+  );
   const moreFromCreator = template.createdBy
     ? await listMoreTemplatesByCreatorSupabase({
         creatorId: template.createdBy,
@@ -71,6 +74,7 @@ export default async function MarketplaceDetailPage({
         authorInitial={authorInitial}
         authorAvatarUrl={template.authorAvatarUrl}
         premium={template.premium}
+        previewRestricted={previewRestricted}
         remixable={isTemplateRemixable(template)}
         viewsCount={template.viewsCount}
         remixesCount={template.remixesCount}
