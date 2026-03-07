@@ -81,6 +81,7 @@ export function MarketplaceBrowser({
   const inputRef = useRef<HTMLInputElement>(null);
   const fetchRequestIdRef = useRef(0);
   const hasRestoredScrollRef = useRef(false);
+  const coverRequestVersionRef = useRef<Record<string, number>>({});
 
   const buildQueryString = useCallback((nextPage: number) => {
     const params = new URLSearchParams();
@@ -260,10 +261,12 @@ export function MarketplaceBrowser({
   }, []);
 
   const removePending = (id: string) => {
+    delete coverRequestVersionRef.current[id];
     setPendingUploads((prev) => prev.filter((item) => item.id !== id));
   };
 
   const cancelPending = () => {
+    coverRequestVersionRef.current = {};
     setPendingUploads([]);
   };
 
@@ -273,6 +276,8 @@ export function MarketplaceBrowser({
     titleSeed: string,
     accessToken: string,
   ) => {
+    const requestVersion = (coverRequestVersionRef.current[pendingId] ?? 0) + 1;
+    coverRequestVersionRef.current[pendingId] = requestVersion;
     updatePending(pendingId, {
       isGeneratingCover: true,
       coverError: null,
@@ -299,17 +304,36 @@ export function MarketplaceBrowser({
 
       const blob = await response.blob();
       const fileName = `${stripUploadExtension(htmlFile.name) || "template"}-cover.webp`;
-      updatePending(pendingId, {
-        cover: new File([blob], fileName, { type: "image/webp" }),
-        coverSource: "auto",
-        isGeneratingCover: false,
-        coverError: null,
-      });
+      const coverFile = new File([blob], fileName, { type: "image/webp" });
+      setPendingUploads((prev) =>
+        prev.map((item) => {
+          if (item.id !== pendingId) return item;
+          if (coverRequestVersionRef.current[pendingId] !== requestVersion || item.coverSource === "manual") {
+            return item;
+          }
+          return {
+            ...item,
+            cover: coverFile,
+            coverSource: "auto",
+            isGeneratingCover: false,
+            coverError: null,
+          };
+        })
+      );
     } catch (err: unknown) {
-      updatePending(pendingId, {
-        isGeneratingCover: false,
-        coverError: err instanceof Error ? err.message : "Failed to generate cover image.",
-      });
+      setPendingUploads((prev) =>
+        prev.map((item) => {
+          if (item.id !== pendingId) return item;
+          if (coverRequestVersionRef.current[pendingId] !== requestVersion || item.coverSource === "manual") {
+            return item;
+          }
+          return {
+            ...item,
+            isGeneratingCover: false,
+            coverError: err instanceof Error ? err.message : "Failed to generate cover image.",
+          };
+        })
+      );
     }
   }, [updatePending]);
 
@@ -553,6 +577,8 @@ export function MarketplaceBrowser({
                           accept="image/png,image/jpeg,image/webp,image/gif"
                           onChange={(event) => {
                             const file = event.target.files?.[0] ?? null;
+                            coverRequestVersionRef.current[item.id] =
+                              (coverRequestVersionRef.current[item.id] ?? 0) + 1;
                             updatePending(item.id, {
                               cover: file,
                               coverSource: file ? "manual" : null,

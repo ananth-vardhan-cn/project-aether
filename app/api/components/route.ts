@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
-import { normalizeComponentCategory } from "@/lib/components-types";
+import { isComponentCategory, normalizeComponentCategory } from "@/lib/components-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { startApiPerf } from "@/lib/server-perf";
 import { loadWithServerQueryCache } from "@/lib/server-query-cache";
@@ -17,7 +17,9 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
   const categoryParam = String(url.searchParams.get("category") || "").trim();
-  const category = categoryParam ? normalizeComponentCategory(categoryParam) : undefined;
+  const category = isComponentCategory(categoryParam)
+    ? normalizeComponentCategory(categoryParam)
+    : undefined;
   const sort = parseListingSort(url.searchParams.get("sort"));
   const time = parseListingTimeframe(url.searchParams.get("time"));
   const page = parsePositiveInt(url.searchParams.get("page"), 1);

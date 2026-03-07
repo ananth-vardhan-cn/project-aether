@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Files, Repeat2 } from "lucide-react";
 import { useAuth } from "@/aether/hooks/useAuth";
@@ -48,6 +49,7 @@ export function MarketplaceTemplateHero({
 }: MarketplaceTemplateHeroProps) {
   const router = useRouter();
   const { session } = useAuth();
+  const [returnHref, setReturnHref] = useState("/marketplace");
   const defaultRemixModel =
     AI_MODELS.find((model) => model.id === "gemini-3.1-pro-preview") || AI_MODELS[0];
   const [activeTab, setActiveTab] = useState<ViewerTab>("preview");
@@ -200,38 +202,53 @@ export function MarketplaceTemplateHero({
     void startRemix({ autoAdapt: true });
   };
 
-  const handleReturnToMarketplace = () => {
-    if (typeof window === "undefined") {
-      router.push("/marketplace");
-      return;
-    }
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       const raw = window.sessionStorage.getItem(MARKETPLACE_RETURN_CONTEXT_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { href?: string };
-        const href =
+        setReturnHref(
           typeof parsed.href === "string" && parsed.href.trim()
             ? parsed.href
-            : "/marketplace";
-        window.sessionStorage.setItem(MARKETPLACE_RESTORE_SCROLL_KEY, "1");
-        router.push(href, { scroll: false });
-        return;
+            : "/marketplace"
+        );
       }
     } catch {}
-    router.push("/marketplace");
+  }, []);
+
+  const handleReturnToMarketplace = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (typeof window === "undefined") return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    window.sessionStorage.setItem(MARKETPLACE_RESTORE_SCROLL_KEY, "1");
+    if (returnHref !== "/marketplace") {
+      event.preventDefault();
+      router.push(returnHref, { scroll: false });
+    }
   };
 
   return (
     <>
       <section className="marketplace-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
         <p className="marketplace-detail-hero__crumb text-xs font-medium text-muted-foreground">
-          <button
-            type="button"
+          <Link
+            href={returnHref}
+            scroll={false}
             onClick={handleReturnToMarketplace}
             className="marketplace-detail-hero__crumb-link hover:text-foreground"
           >
             Templates
-          </button>
+          </Link>
         </p>
         <div className="mt-3">
           <h1 className="marketplace-detail-hero__title max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">

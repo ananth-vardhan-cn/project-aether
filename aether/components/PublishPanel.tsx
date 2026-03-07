@@ -104,20 +104,19 @@ function pickEntryHtmlFile(files: ProjectFile[]) {
 }
 
 function pickHtmlFileForPage(files: ProjectFile[], pageSlug: string) {
-    const normalizedFiles = normalizeProjectFiles(files);
     const normalizedPageSlug = slugify(pageSlug || 'home') || 'home';
     const preferredFileName = pageSlugToFileName(normalizedPageSlug);
 
-    const exact = normalizedFiles.find((file) => file.name.toLowerCase() === preferredFileName.toLowerCase());
+    const exact = files.find((file) => file.name.toLowerCase() === preferredFileName.toLowerCase());
     if (exact) return exact;
 
-    const bySlug = normalizedFiles.find((file) =>
+    const bySlug = files.find((file) =>
         (file.type === 'html' || /\.(html?|htm)$/i.test(file.name))
         && fileNameToPageSlug(file.name) === normalizedPageSlug
     );
     if (bySlug) return bySlug;
 
-    return pickEntryHtmlFile(normalizedFiles);
+    return pickEntryHtmlFile(files);
 }
 
 function sanitizeHtmlFileBaseName(input: string) {

@@ -8,7 +8,7 @@ import {
   publishStudioTemplateFromProject,
   type StudioPublishSeoEntry,
 } from "@/lib/marketplace-supabase";
-import { normalizeTemplateCategory } from "@/lib/marketplace-types";
+import { isTemplateCategory, normalizeTemplateCategory } from "@/lib/marketplace-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
 import { getUserEntitlements } from "@/lib/pro-access";
 import { startApiPerf } from "@/lib/server-perf";
@@ -79,7 +79,9 @@ export async function GET(request: Request) {
 
   const q = url.searchParams.get("q") ?? "";
   const categoryParam = String(url.searchParams.get("category") || "").trim();
-  const category = categoryParam ? normalizeTemplateCategory(categoryParam) : undefined;
+  const category = isTemplateCategory(categoryParam)
+    ? normalizeTemplateCategory(categoryParam)
+    : undefined;
   const sort = parseListingSort(url.searchParams.get("sort"));
   const time = parseListingTimeframe(url.searchParams.get("time"));
   const page = parsePositiveInt(url.searchParams.get("page"), 1);

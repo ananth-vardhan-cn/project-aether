@@ -234,7 +234,7 @@ export default async function MarketplaceDetailPage({
               Related Templates
             </h2>
             <a
-              href={`/marketplace?q=${encodeURIComponent(category)}`}
+              href={`/marketplace?category=${encodeURIComponent(category)}`}
               className="marketplace-detail-section-link text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               Browse matching templates →

@@ -241,7 +241,18 @@ function getErrorMessage(error: unknown) {
 
 function isMissingCategoryColumnError(error: unknown) {
   const message = getErrorMessage(error);
-  return message.includes("category");
+  if (!message) return false;
+
+  if (
+    message.includes('column "category" does not exist') ||
+    message.includes("column category does not exist") ||
+    message.includes('could not find column "category"') ||
+    message.includes("could not find the 'category' column")
+  ) {
+    return true;
+  }
+
+  return message.includes("schema cache") && message.includes("category");
 }
 
 function extractLatestBuildSummary(messages: unknown) {
@@ -553,135 +564,164 @@ export async function listMarketplaceTemplates(args?: {
   const sort = args?.sort ?? "latest";
   const time = args?.time ?? "all";
   const timeCutoffIso = getTimeCutoffIso(time);
-  let categoryFilteredInMemory = false;
+  const fetchRows = async (rangeFrom: number, rangeTo: number) => {
+    let query = admin
+      .from("marketplace_templates")
+      .select(MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE)
+      .eq("is_public", true)
+      .range(rangeFrom, rangeTo);
 
-  const baseSelectWithProfile = MARKETPLACE_LIST_SELECT_WITH_CATEGORY_AND_PROFILE;
-
-  let query = admin
-    .from("marketplace_templates")
-    .select(baseSelectWithProfile)
-    .eq("is_public", true)
-    .range(from, to);
-
-  if (sort === "views") {
-    query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
-  } else if (sort === "downloads") {
-    query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
-  } else {
-    query = query.order("updated_at", { ascending: false });
-  }
-
-  if (q) {
-    const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();
-    if (safeQ) {
-      const pattern = `%${safeQ}%`;
-      query = query.or(`name.ilike.${pattern},description.ilike.${pattern},author.ilike.${pattern}`);
+    if (sort === "views") {
+      query = query.order("views_count", { ascending: false }).order("updated_at", { ascending: false });
+    } else if (sort === "downloads") {
+      query = query.order("downloads_count", { ascending: false }).order("updated_at", { ascending: false });
+    } else {
+      query = query.order("updated_at", { ascending: false });
     }
-  }
-  if (category) {
-    query = query.eq("category", category);
-  }
-  if (timeCutoffIso) {
-    query = query.gte("created_at", timeCutoffIso);
-  }
 
-  let data: unknown = null;
-  let error: unknown = null;
+    if (q) {
+      const safeQ = q.replace(/[^a-z0-9\s_-]/gi, " ").trim();
+      if (safeQ) {
+        const pattern = `%${safeQ}%`;
+        query = query.or(`name.ilike.${pattern},description.ilike.${pattern},author.ilike.${pattern}`);
+      }
+    }
+    if (category) {
+      query = query.eq("category", category);
+    }
+    if (timeCutoffIso) {
+      query = query.gte("created_at", timeCutoffIso);
+    }
 
-  ({ data, error } = await query);
-  if (error) {
-    const msg = getErrorMessage(error);
-    if (
-      msg.includes("category") ||
-      msg.includes("profiles") ||
-      msg.includes("created_by") ||
-      msg.includes("premium") ||
-      msg.includes("price_cents") ||
-      msg.includes("purchase_url") ||
-      msg.includes("is_private") ||
-      msg.includes("share_source_code") ||
-      msg.includes("views_count") ||
-      msg.includes("remixes_count") ||
-      msg.includes("downloads_count")
-    ) {
-      // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
-      let fallbackQuery: any;
-      if (msg.includes("category")) {
-        fallbackQuery = admin
-          .from("marketplace_templates")
-          .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE)
-          .eq("is_public", true)
-          .order("updated_at", { ascending: false })
-          .range(from, to);
-      } else {
-        fallbackQuery = admin
-          .from("marketplace_templates")
-          .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE)
-          .eq("is_public", true)
-          .order("updated_at", { ascending: false })
-          .range(from, to);
-      }
-      if (category && !msg.includes("category")) {
-        fallbackQuery = fallbackQuery.eq("category", category);
-      }
-      if (timeCutoffIso) {
-        fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
-      }
+    let data: unknown = null;
+    let error: unknown = null;
+    let categoryFilteredInMemory = false;
 
-      const { data: fallback, error: fallbackError } = await fallbackQuery;
-      if (fallbackError) {
-        const fallbackMsg = getErrorMessage(fallbackError);
-        if (
-          fallbackMsg.includes("profiles") ||
-          fallbackMsg.includes("created_by") ||
-          fallbackMsg.includes("category")
-        ) {
-          // Drop the profile join if the relationship doesn't exist.
-          let noProfileFallback: any;
-          if (fallbackMsg.includes("category") || msg.includes("category")) {
-            noProfileFallback = admin
-              .from("marketplace_templates")
-              .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY)
-              .eq("is_public", true)
-              .order("updated_at", { ascending: false })
-              .range(from, to);
-          } else {
-            noProfileFallback = admin
-              .from("marketplace_templates")
-              .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY)
-              .eq("is_public", true)
-              .order("updated_at", { ascending: false })
-              .range(from, to);
-          }
-          if (category && !fallbackMsg.includes("category") && !msg.includes("category")) {
-            noProfileFallback = noProfileFallback.eq("category", category);
-          }
-          if (timeCutoffIso) {
-            noProfileFallback = noProfileFallback.gte("created_at", timeCutoffIso);
-          }
-          const { data: fallback2, error: fallback2Error } = await noProfileFallback;
-          if (fallback2Error) throw fallback2Error;
-          data = fallback2;
+    ({ data, error } = await query);
+    if (error) {
+      const msg = getErrorMessage(error);
+      const missingCategoryColumn = isMissingCategoryColumnError(error);
+      if (
+        missingCategoryColumn ||
+        msg.includes("profiles") ||
+        msg.includes("created_by") ||
+        msg.includes("premium") ||
+        msg.includes("price_cents") ||
+        msg.includes("purchase_url") ||
+        msg.includes("is_private") ||
+        msg.includes("share_source_code") ||
+        msg.includes("views_count") ||
+        msg.includes("remixes_count") ||
+        msg.includes("downloads_count")
+      ) {
+        // Backwards-compatible fallback if columns / relationships haven't been migrated yet.
+        let fallbackQuery: any;
+        if (missingCategoryColumn) {
+          fallbackQuery = admin
+            .from("marketplace_templates")
+            .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY_AND_PROFILE)
+            .eq("is_public", true)
+            .order("updated_at", { ascending: false })
+            .range(rangeFrom, rangeTo);
         } else {
-          throw fallbackError;
+          fallbackQuery = admin
+            .from("marketplace_templates")
+            .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY_AND_PROFILE)
+            .eq("is_public", true)
+            .order("updated_at", { ascending: false })
+            .range(rangeFrom, rangeTo);
+        }
+        if (category && !missingCategoryColumn) {
+          fallbackQuery = fallbackQuery.eq("category", category);
+        }
+        if (timeCutoffIso) {
+          fallbackQuery = fallbackQuery.gte("created_at", timeCutoffIso);
+        }
+
+        const { data: fallback, error: fallbackError } = await fallbackQuery;
+        if (fallbackError) {
+          const fallbackMsg = getErrorMessage(fallbackError);
+          const fallbackMissingCategoryColumn = isMissingCategoryColumnError(fallbackError);
+          if (
+            fallbackMsg.includes("profiles") ||
+            fallbackMsg.includes("created_by") ||
+            fallbackMissingCategoryColumn
+          ) {
+            // Drop the profile join if the relationship doesn't exist.
+            let noProfileFallback: any;
+            if (fallbackMissingCategoryColumn || missingCategoryColumn) {
+              noProfileFallback = admin
+                .from("marketplace_templates")
+                .select(MARKETPLACE_COMPAT_SELECT_NO_CATEGORY)
+                .eq("is_public", true)
+                .order("updated_at", { ascending: false })
+                .range(rangeFrom, rangeTo);
+            } else {
+              noProfileFallback = admin
+                .from("marketplace_templates")
+                .select(MARKETPLACE_COMPAT_SELECT_WITH_CATEGORY)
+                .eq("is_public", true)
+                .order("updated_at", { ascending: false })
+                .range(rangeFrom, rangeTo);
+            }
+            if (category && !fallbackMissingCategoryColumn && !missingCategoryColumn) {
+              noProfileFallback = noProfileFallback.eq("category", category);
+            }
+            if (timeCutoffIso) {
+              noProfileFallback = noProfileFallback.gte("created_at", timeCutoffIso);
+            }
+            const { data: fallback2, error: fallback2Error } = await noProfileFallback;
+            if (fallback2Error) throw fallback2Error;
+            data = fallback2;
+            categoryFilteredInMemory = Boolean(category && (missingCategoryColumn || fallbackMissingCategoryColumn));
+          } else {
+            throw fallbackError;
+          }
+        } else {
+          data = fallback;
+          categoryFilteredInMemory = Boolean(category && missingCategoryColumn);
         }
       } else {
-        data = fallback;
+        throw error;
       }
-      if (category && msg.includes("category")) {
-        categoryFilteredInMemory = true;
-      }
-    } else {
-      throw error;
     }
+
+    return {
+      rows: (data || []) as unknown as Record<string, unknown>[],
+      categoryFilteredInMemory,
+    };
+  };
+
+  const initialResult = await fetchRows(from, to);
+  if (!initialResult.categoryFilteredInMemory) {
+    const hasMore = initialResult.rows.length > limit;
+    const items = initialResult.rows.slice(0, limit).map(toTemplateResponse);
+    return { items, hasMore };
   }
-  const rows = (data || []) as unknown as Record<string, unknown>[];
-  const hasMore = rows.length > limit;
-  const mappedItems = rows.slice(0, limit).map(toTemplateResponse);
-  const items = categoryFilteredInMemory
-    ? mappedItems.filter((item) => item.category === category)
-    : mappedItems;
-  return { items, hasMore };
+
+  const targetCount = from + limit + 1;
+  const batchSize = Math.min(Math.max(limit * 2, 48), 100);
+  const matchedItems: MarketplaceTemplate[] = [];
+  let batchFrom = 0;
+  let rawHasMore = true;
+
+  while (rawHasMore && matchedItems.length < targetCount) {
+    const batchTo = batchFrom + batchSize;
+    const { rows } = await fetchRows(batchFrom, batchTo);
+    rawHasMore = rows.length > batchSize;
+    matchedItems.push(
+      ...rows
+        .slice(0, batchSize)
+        .map(toTemplateResponse)
+        .filter((item) => item.category === category)
+    );
+    batchFrom += batchSize + 1;
+  }
+
+  return {
+    items: matchedItems.slice(from, from + limit),
+    hasMore: matchedItems.length > from + limit || rawHasMore,
+  };
 }
 
 export async function getMarketplaceTemplateBySlug(slug: string): Promise<MarketplaceTemplate | null> {
@@ -1147,10 +1187,10 @@ export async function publishStudioTemplateFromProject(args: {
   let { data, error } = await upsertListing(upsertPayload);
   if (error) {
     const msg = getErrorMessage(error);
-    if (msg.includes("cover_original_path") || msg.includes("category")) {
+    if (msg.includes("cover_original_path") || isMissingCategoryColumnError(error)) {
       const fallbackPayload = { ...upsertPayload } as Record<string, unknown>;
       if (msg.includes("cover_original_path")) delete fallbackPayload.cover_original_path;
-      if (msg.includes("category")) delete fallbackPayload.category;
+      if (isMissingCategoryColumnError(error)) delete fallbackPayload.category;
       ({ data, error } = await upsertListing(fallbackPayload));
     }
   }
@@ -1311,12 +1351,12 @@ export async function createMarketplaceTemplateFromUpload(args: {
     if (
       msg.includes("cover_original_path") ||
       msg.includes("screenshot_original_paths") ||
-      msg.includes("category")
+      isMissingCategoryColumnError(error)
     ) {
       const fallbackPayload = { ...insertPayload };
       if (msg.includes("cover_original_path")) delete fallbackPayload.cover_original_path;
       if (msg.includes("screenshot_original_paths")) delete fallbackPayload.screenshot_original_paths;
-      if (msg.includes("category")) delete fallbackPayload.category;
+      if (isMissingCategoryColumnError(error)) delete fallbackPayload.category;
       ({ data, error } = await admin
         .from("marketplace_templates")
         .insert(fallbackPayload)

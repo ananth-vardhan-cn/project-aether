@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, Repeat2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { ComponentDetail, ComponentSummary } from "@/lib/components-types";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ export function ComponentDetailView({
 }: ComponentDetailViewProps) {
   const router = useRouter();
   const { session } = useAuth();
+  const [returnHref, setReturnHref] = useState("/components");
   const [activePane, setActivePane] = useState<"code" | "preview">("preview");
   const [code, setCode] = useState<string>(item.code || "");
   const [codeLoading, setCodeLoading] = useState(false);
@@ -113,29 +114,39 @@ export function ComponentDetailView({
   const updated = formatCreatedDate(item.updatedAt);
   const creatorQueryHref = `/components?q=${encodeURIComponent(creatorName)}`;
 
-  const handleReturnToComponents = () => {
-    if (typeof window === "undefined") {
-      router.push("/components");
-      return;
-    }
-    window.sessionStorage.setItem(COMPONENTS_RESTORE_SCROLL_KEY, "1");
-    if (window.history.length > 1) {
-      router.back();
-      return;
-    }
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       const raw = window.sessionStorage.getItem(COMPONENTS_RETURN_CONTEXT_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { href?: string };
-        const href =
+        setReturnHref(
           typeof parsed.href === "string" && parsed.href.trim()
             ? parsed.href
-            : "/components";
-        router.push(href, { scroll: false });
-        return;
+            : "/components"
+        );
       }
     } catch {}
-    router.push("/components");
+  }, []);
+
+  const handleReturnToComponents = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (typeof window === "undefined") return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    window.sessionStorage.setItem(COMPONENTS_RESTORE_SCROLL_KEY, "1");
+    if (returnHref !== "/components") {
+      event.preventDefault();
+      router.push(returnHref, { scroll: false });
+    }
   };
 
   const handlePrimaryAction = async () => {
@@ -182,13 +193,14 @@ export function ComponentDetailView({
     <div className="components-detail-page space-y-8">
       <section className="components-detail-hero rounded-2xl border border-white/5 bg-card/60 p-5 md:p-6">
         <p className="components-detail-hero__crumb text-xs font-medium text-muted-foreground">
-          <button
-            type="button"
+          <Link
+            href={returnHref}
+            scroll={false}
             onClick={handleReturnToComponents}
             className="components-detail-hero__crumb-link hover:text-foreground"
           >
             Components
-          </button>
+          </Link>
         </p>
         <div className="mt-3">
           <h1 className="components-detail-hero__title max-w-4xl text-3xl font-semibold leading-tight text-foreground md:text-5xl">
