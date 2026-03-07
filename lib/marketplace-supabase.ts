@@ -413,7 +413,7 @@ async function getLatestTemplateForProject(projectId: string, userId: string) {
     .order("updated_at", { ascending: false })
     .limit(1);
   if (error) throw error;
-  const rows = (data || []) as Record<string, unknown>[];
+  const rows = (data || []) as unknown as Record<string, unknown>[];
   return rows[0] || null;
 }
 
@@ -675,7 +675,7 @@ export async function listMarketplaceTemplates(args?: {
       throw error;
     }
   }
-  const rows = (data || []) as Record<string, unknown>[];
+  const rows = (data || []) as unknown as Record<string, unknown>[];
   const hasMore = rows.length > limit;
   const mappedItems = rows.slice(0, limit).map(toTemplateResponse);
   const items = categoryFilteredInMemory
@@ -746,7 +746,7 @@ export async function listMoreTemplatesByCreatorSupabase(args: {
     ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
   }
   if (error) return [];
-  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+  return ((data || []) as unknown as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
 export async function listTemplatesByCreatorSupabase(args: {
@@ -772,7 +772,7 @@ export async function listTemplatesByCreatorSupabase(args: {
     ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
   }
   if (error) return [];
-  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+  return ((data || []) as unknown as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
 export async function listPrivateTemplatesByCreatorSupabase(args: {
@@ -798,7 +798,7 @@ export async function listPrivateTemplatesByCreatorSupabase(args: {
     ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
   }
   if (error) return [];
-  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+  return ((data || []) as unknown as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
 export async function listRelatedTemplatesSupabase(args: {
@@ -844,7 +844,7 @@ export async function listRelatedTemplatesSupabase(args: {
     ({ data, error } = await runQuery(MARKETPLACE_LIST_SELECT_NO_CATEGORY_AND_PROFILE));
   }
   if (error) return [];
-  return ((data || []) as Record<string, unknown>[]).map(toTemplateResponse);
+  return ((data || []) as unknown as Record<string, unknown>[]).map(toTemplateResponse);
 }
 
 export async function getMarketplaceTemplateManifest(slug: string): Promise<TemplateManifest | null> {
