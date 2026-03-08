@@ -872,7 +872,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                         {/* Badger label - only on first assistant message */} 
                                         {showAetherLabel && ( 
                                             <div className="flex items-center gap-2 mb-2"> 
-                                                <span className="text-base font-semibold tracking-tight text-foreground">Badger</span> 
+                                                <span className="brand-wordmark text-[1.02rem] text-foreground">badger</span> 
                                             </div> 
                                         )} 
                                         {/* Thinking Time - only if available */} 

@@ -36,7 +36,7 @@ export default async function MarketplaceDetailPage({
   }
 
   const detail = resolveTemplateDetailSnapshot(template);
-  const authorName = template.author?.trim() || "Aether Creator";
+  const authorName = template.author?.trim() || "Badger Creator";
   const authorInitial = authorName.slice(0, 1).toUpperCase();
   const tags = detail.tags;
   const pages = detail.pages;
