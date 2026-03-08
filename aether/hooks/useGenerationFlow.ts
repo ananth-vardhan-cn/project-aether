@@ -4,13 +4,14 @@ import { MessageRole, ViewState } from '../types';
 import type { AIModel, ChatAttachment, File, GenerationStep, Message, Project } from '../types';
 import { generateAppCodeStream } from '../services/gemini-proxy';
 import { buildPendingPagePrompt } from '../lib/app-cms-helpers';
-import { computeFilesSignature, createNewProject, mergeFiles } from '../lib/app-content-helpers';
+import { computeFilesSignature, createNewProject, listHtmlPageFiles, mergeFiles } from '../lib/app-content-helpers';
 import { extractDesignEditInstruction, getGenerationFailureMessage, stripDesignEditTaskBlock } from '../lib/app-generation-helpers';
-import { upsertProjectPagesFromFiles } from '../lib/projectPagesSync';
+import { fileNameToPageSlug, upsertProjectPagesFromFiles } from '../lib/projectPagesSync';
 import { getPreviewHtml, removeFile, setFileContent } from '../lib/siteFiles';
 import { summarizeBuildPlan } from '@/lib/build-summary';
 import { getPromptLimits, sanitizePrompt } from '../lib/sanitize';
 import { withPerfSpan } from '../lib/perf';
+import { getClientAuthSession } from '../lib/clientAuthSession';
 
 type PendingPageGeneration = {
   fileName: string;
@@ -39,6 +40,7 @@ type UseGenerationFlowArgs = {
   pendingPageGeneration: PendingPageGeneration | null;
   createProject: (project: Partial<Project>) => Promise<Project>;
   updateProject: (id: string, updates: Partial<Project>) => Promise<void>;
+  refreshProjects: () => Promise<void>;
   saveVersion: (projectId: string, files: File[], previewCode: string, prompt: string) => Promise<unknown>;
   sessionTokenCountRef: MutableRefObject<number>;
   setShowAuthModal: Dispatch<SetStateAction<boolean>>;
@@ -70,6 +72,19 @@ type GenerateAndPersistArgs = {
   attachments?: ChatAttachment[];
   targetPageFileName?: string;
 };
+
+type ProjectCoverJobResponse = {
+  error?: string;
+  coverUrl?: string | null;
+  job?: {
+    id?: string;
+    status?: string;
+    errorMessage?: string | null;
+  };
+};
+
+const PROJECT_COVER_POLL_INTERVAL_MS = 1_500;
+const PROJECT_COVER_MAX_POLL_ATTEMPTS = 20;
 
 const buildAuraPrompt = (requestBody: string) => `
 You are generating a deployable static website (Badger-style), not a React/Vite app.
@@ -124,6 +139,7 @@ export function useGenerationFlow({
   pendingPageGeneration,
   createProject,
   updateProject,
+  refreshProjects,
   saveVersion,
   sessionTokenCountRef,
   setShowAuthModal,
@@ -146,6 +162,69 @@ export function useGenerationFlow({
 }: UseGenerationFlowArgs) {
   const [generationFailure, setGenerationFailure] = useState<GenerationFailureState | null>(null);
   const generationInFlightRef = useRef(false);
+
+  const refreshProjectThumbnail = useCallback(async (projectId: string, projectName: string, files: File[]) => {
+    if (!isAuthenticated || !projectId) return;
+
+    const htmlFiles = listHtmlPageFiles(files);
+    const pageSlug = fileNameToPageSlug(htmlFiles[0] || 'index.html') || 'home';
+    const { accessToken } = await getClientAuthSession();
+    if (!accessToken) return;
+
+    const startResponse = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cover/job`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pageSlug,
+        title: projectName,
+      }),
+    });
+    const startPayload = (await startResponse.json().catch(() => null)) as ProjectCoverJobResponse | null;
+    if (!startResponse.ok) {
+      throw new Error(startPayload?.error || 'Failed to start project preview capture.');
+    }
+
+    const initialStatus = String(startPayload?.job?.status || '').trim().toLowerCase();
+    if (initialStatus === 'completed') {
+      await refreshProjects();
+      return;
+    }
+
+    const jobId = String(startPayload?.job?.id || '').trim();
+    if (!jobId) return;
+
+    for (let attempt = 0; attempt < PROJECT_COVER_MAX_POLL_ATTEMPTS; attempt += 1) {
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, PROJECT_COVER_POLL_INTERVAL_MS);
+      });
+
+      const pollResponse = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/cover/job?jobId=${encodeURIComponent(jobId)}&page=${encodeURIComponent(pageSlug)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          cache: 'no-store',
+        }
+      );
+      const pollPayload = (await pollResponse.json().catch(() => null)) as ProjectCoverJobResponse | null;
+      if (!pollResponse.ok) {
+        throw new Error(pollPayload?.error || 'Failed to load project preview capture.');
+      }
+
+      const status = String(pollPayload?.job?.status || '').trim().toLowerCase();
+      if (status === 'completed') {
+        await refreshProjects();
+        return;
+      }
+      if (status === 'failed' || status === 'cancelled') {
+        throw new Error(pollPayload?.job?.errorMessage || 'Project preview capture failed.');
+      }
+    }
+  }, [isAuthenticated, refreshProjects]);
 
   const generateAndPersist = useCallback(async ({
     projectId,
@@ -277,6 +356,9 @@ export function useGenerationFlow({
           validatedHistoryPrompt.sanitizedPrompt
         );
       }
+      void refreshProjectThumbnail(projectId, project.name, finalFiles).catch((thumbnailError: unknown) => {
+        console.error('project thumbnail capture failed:', thumbnailError);
+      });
       return true;
     } catch (error: unknown) {
       const failure = getGenerationFailureMessage(error);
@@ -324,6 +406,7 @@ export function useGenerationFlow({
     setSavedSignature,
     updateProject,
     sessionTokenCountRef,
+    refreshProjectThumbnail,
   ]);
 
   const handleSendMessage = useCallback(async (content: string, attachments?: ChatAttachment[]) => {

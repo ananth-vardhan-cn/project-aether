@@ -90,11 +90,43 @@ export async function POST(request: Request) {
     const description = String(form.get("description") || "").trim();
     const category = normalizeComponentCategory(form.get("category"));
     const code = String(form.get("code") || "");
+    const backgroundMode = String(form.get("background_mode") || "").trim().toLowerCase() === "video"
+      ? "video"
+      : "code";
     const background = String(form.get("background") || "").trim() || undefined;
     const premium = String(form.get("premium") || "") === "true";
+    const isBackgroundVideoComponent = category === "background" && backgroundMode === "video";
 
     const tagsRaw = form.get("tags");
     const tags = typeof tagsRaw === "string" ? normalizeTagsFromString(tagsRaw) : [];
+
+    let backgroundVideo:
+      | { fileName: string; bytes: Buffer; contentType?: string }
+      | undefined;
+    if (isBackgroundVideoComponent) {
+      const videoFile = form.get("background_video");
+      if (!videoFile || typeof videoFile === "string" || !("arrayBuffer" in videoFile)) {
+        return done(NextResponse.json(
+          { error: "Background video file is required." },
+          { status: 400 }
+        ));
+      }
+      const vf = videoFile as File;
+      const videoBytes = await perf.measure("read_background_video_bytes", async () =>
+        Buffer.from(await vf.arrayBuffer())
+      );
+      if (!videoBytes.length) {
+        return done(NextResponse.json(
+          { error: "Background video file is required." },
+          { status: 400 }
+        ));
+      }
+      backgroundVideo = {
+        fileName: vf.name || "background.mp4",
+        bytes: videoBytes,
+        contentType: vf.type || undefined,
+      };
+    }
 
     const file = form.get("thumbnail");
     if (!file || typeof file === "string" || !("arrayBuffer" in file)) {
@@ -115,6 +147,13 @@ export async function POST(request: Request) {
       ));
     }
 
+    if (!code.trim() && !isBackgroundVideoComponent) {
+      return done(NextResponse.json(
+        { error: "Code is required." },
+        { status: 400 }
+      ));
+    }
+
     const created = await perf.measure("create_component", () =>
       createComponentSupabase({
         userId: user.id,
@@ -123,6 +162,8 @@ export async function POST(request: Request) {
         tags,
         category,
         code,
+        backgroundMode,
+        backgroundVideo,
         premium,
         background,
         thumbnail: { fileName: f.name || "thumb.png", bytes },
@@ -133,7 +174,7 @@ export async function POST(request: Request) {
     const message = err instanceof Error ? err.message : "Failed to create component.";
     const unauthorized = message.toLowerCase().includes("unauthorized");
     return done(NextResponse.json(
-      { error: unauthorized ? "Unauthorized." : "Failed to create component." },
+      { error: unauthorized ? "Unauthorized." : (message || "Failed to create component.") },
       { status: unauthorized ? 401 : 400 }
     ));
   }

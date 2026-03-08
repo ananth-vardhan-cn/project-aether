@@ -45,6 +45,104 @@ type SortKey = (typeof BROWSER_SORT_OPTIONS)[number]["value"];
 type TimeKey = (typeof BROWSER_TIME_OPTIONS)[number]["value"];
 const COMPONENTS_GRID_GAP_PX = 12; // gap-3
 
+function buildBackgroundVideoDraftDoc(videoUrl?: string | null) {
+  const safeVideoUrl = String(videoUrl || "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #05070b;
+        color: #f8fafc;
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      }
+      .shell {
+        position: relative;
+        min-height: 100vh;
+        overflow: hidden;
+        background: linear-gradient(180deg, #05070b 0%, #09111d 100%);
+      }
+      video, .empty {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      video { object-fit: cover; }
+      .empty {
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at 20% 20%, rgba(59,130,246,0.18), transparent 32%),
+          radial-gradient(circle at 72% 30%, rgba(148,163,184,0.16), transparent 28%),
+          linear-gradient(180deg, #07101a 0%, #05070b 100%);
+        color: rgba(226,232,240,0.72);
+        text-transform: uppercase;
+        letter-spacing: 0.22em;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .veil {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(5,7,11,0.08), rgba(5,7,11,0.58) 64%, rgba(5,7,11,0.92));
+      }
+      .copy {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        min-height: 100vh;
+        align-items: flex-end;
+        padding: 48px;
+      }
+      .eyebrow {
+        margin: 0 0 14px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: rgba(226,232,240,0.72);
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(2.6rem, 7vw, 5.2rem);
+        line-height: 0.98;
+      }
+      p {
+        margin: 18px 0 0;
+        max-width: 520px;
+        font-size: 16px;
+        line-height: 1.65;
+        color: rgba(226,232,240,0.78);
+      }
+    </style>
+  </head>
+  <body>
+    <section class="shell">
+      ${safeVideoUrl ? `<video autoplay muted loop playsinline preload="metadata" src="${safeVideoUrl}"></video>` : '<div class="empty">Upload a background video</div>'}
+      <div class="veil"></div>
+      <div class="copy">
+        <div>
+          <div class="eyebrow">Background Video</div>
+          <h1>Motion-ready backdrop preset</h1>
+          <p>This draft preview shows how the uploaded video will behave when someone applies it from the editor background picker.</p>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>`;
+}
+
 export function ComponentsBrowser({
   initialItems,
   initialHasMore,
@@ -72,6 +170,7 @@ export function ComponentsBrowser({
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [publishCategory, setPublishCategory] = useState<ComponentCategory>("other");
+  const [publishBackgroundMode, setPublishBackgroundMode] = useState<"code" | "video">("code");
   const [publishTagInput, setPublishTagInput] = useState("");
   const [publishTagList, setPublishTagList] = useState<string[]>([]);
   const [publishCode, setPublishCode] = useState("");
@@ -79,6 +178,7 @@ export function ComponentsBrowser({
   const [publishPreviewTheme, setPublishPreviewTheme] = useState<"white" | "black">("black");
   const [publishRemixName, setPublishRemixName] = useState("");
   const [publishRemixUrl, setPublishRemixUrl] = useState("");
+  const [publishBackgroundVideo, setPublishBackgroundVideo] = useState<File | null>(null);
   const [publishThumbnail, setPublishThumbnail] = useState<File | null>(null);
   const [publishThumbnailSource, setPublishThumbnailSource] = useState<"auto" | "manual" | null>(null);
   const [isGeneratingThumbnail, setIsGeneratingThumbnail] = useState(false);
@@ -86,6 +186,7 @@ export function ComponentsBrowser({
   const [publishing, setPublishing] = useState(false);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const publishBackgroundVideoRef = useRef<HTMLInputElement | null>(null);
   const publishThumbnailRef = useRef<HTMLInputElement | null>(null);
   const publishCaptureRequestIdRef = useRef(0);
   const publishGeneratedPreviewKeyRef = useRef<string | null>(null);
@@ -93,6 +194,7 @@ export function ComponentsBrowser({
   const mediaReadyCache = useMemo(() => new Set<string>(), []);
   const skipInitialFetchRef = useRef(true);
   const initialPrefetchDoneRef = useRef(false);
+  const isPublishBackgroundVideoMode = publishCategory === "background" && publishBackgroundMode === "video";
 
   useEffect(() => {
     setMounted(true);
@@ -334,6 +436,10 @@ export function ComponentsBrowser({
       setPublishError("Sign in to auto-fill component metadata.");
       return;
     }
+    if (isPublishBackgroundVideoMode) {
+      setPublishError("Video background uploads use the uploaded file instead of pasted code.");
+      return;
+    }
     if (!publishCode.trim()) {
       setPublishError("Paste component code first.");
       return;
@@ -391,8 +497,12 @@ export function ComponentsBrowser({
       setPublishError("Title is required.");
       return;
     }
-    if (!publishCode.trim()) {
+    if (!publishCode.trim() && !isPublishBackgroundVideoMode) {
       setPublishError("Code is required.");
+      return;
+    }
+    if (isPublishBackgroundVideoMode && !publishBackgroundVideo) {
+      setPublishError("Background video file is required.");
       return;
     }
     if (!publishThumbnail) {
@@ -408,6 +518,10 @@ export function ComponentsBrowser({
       form.set("category", publishCategory);
       form.set("tags", publishTagList.join(","));
       form.set("code", publishCode);
+      form.set("background_mode", isPublishBackgroundVideoMode ? "video" : "code");
+      if (isPublishBackgroundVideoMode && publishBackgroundVideo) {
+        form.set("background_video", publishBackgroundVideo);
+      }
       form.set("thumbnail", publishThumbnail);
 
       const res = await fetch("/api/components", {
@@ -425,6 +539,7 @@ export function ComponentsBrowser({
       setPublishTitle("");
       setPublishDescription("");
       setPublishCategory("other");
+      setPublishBackgroundMode("code");
       setPublishTagInput("");
       setPublishTagList([]);
       setPublishCode("");
@@ -432,6 +547,7 @@ export function ComponentsBrowser({
       setPublishPreviewTheme("black");
       setPublishRemixName("");
       setPublishRemixUrl("");
+      setPublishBackgroundVideo(null);
       setPublishThumbnail(null);
       setPublishThumbnailSource(null);
       setPublishThumbnailError(null);
@@ -445,13 +561,19 @@ export function ComponentsBrowser({
     }
   };
 
+  const publishBackgroundVideoPreviewUrl = useMemo(
+    () => (publishBackgroundVideo ? URL.createObjectURL(publishBackgroundVideo) : null),
+    [publishBackgroundVideo]
+  );
   const publishPreviewDoc = useMemo(
     () =>
-      buildComponentSrcDoc({
-        code: publishCode,
-        stage: publishPreviewTheme === "black" ? "dark" : "light",
-      }),
-    [publishCode, publishPreviewTheme]
+      isPublishBackgroundVideoMode
+        ? buildBackgroundVideoDraftDoc(publishBackgroundVideoPreviewUrl)
+        : buildComponentSrcDoc({
+            code: publishCode,
+            stage: publishPreviewTheme === "black" ? "dark" : "light",
+          }),
+    [isPublishBackgroundVideoMode, publishBackgroundVideoPreviewUrl, publishCode, publishPreviewTheme]
   );
   const publishThumbnailPreviewUrl = useMemo(
     () => (publishThumbnail ? URL.createObjectURL(publishThumbnail) : null),
@@ -469,9 +591,43 @@ export function ComponentsBrowser({
   const isAutoThumbnailCurrent =
     publishThumbnailSource !== "auto" ||
     publishGeneratedPreviewKeyRef.current === publishPreviewCaptureKey;
+  const publishDisabledReason = useMemo(() => {
+    if (publishing) return "Creating component...";
+    if (isGeneratingThumbnail) {
+      return isPublishBackgroundVideoMode
+        ? "Generating poster..."
+        : "Generating poster image automatically...";
+    }
+    if (!publishTitle.trim()) return "Add a title to continue.";
+    if (isPublishBackgroundVideoMode && !publishBackgroundVideo) {
+      return "Upload a background video to continue.";
+    }
+    if (!publishThumbnail) {
+      return isPublishBackgroundVideoMode
+        ? "Upload a poster image to continue."
+        : "Wait for the poster image to generate or upload one manually.";
+    }
+    if (!isPublishBackgroundVideoMode && !publishCode.trim()) {
+      return "Paste component code to continue.";
+    }
+    if (!isPublishBackgroundVideoMode && !isAutoThumbnailCurrent) {
+      return "Wait for the poster refresh to finish.";
+    }
+    return null;
+  }, [
+    isAutoThumbnailCurrent,
+    isGeneratingThumbnail,
+    isPublishBackgroundVideoMode,
+    publishBackgroundVideo,
+    publishThumbnail,
+    publishTitle,
+    publishCode,
+    publishing,
+  ]);
+  const isPublishDisabled = Boolean(publishDisabledReason);
 
   const captureComponentPreview = useCallback(async (options?: { force?: boolean }) => {
-    if (!publishOpen || !publishCode.trim()) return;
+    if (!publishOpen || !publishCode.trim() || isPublishBackgroundVideoMode) return;
     if (!session?.access_token) {
       setPublishError("Sign in to generate a component preview.");
       return;
@@ -524,18 +680,19 @@ export function ComponentsBrowser({
         setIsGeneratingThumbnail(false);
       }
     }
-  }, [publishCode, publishOpen, publishPreviewCaptureKey, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource, publishTitle, session?.access_token]);
+  }, [isPublishBackgroundVideoMode, publishCode, publishOpen, publishPreviewCaptureKey, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource, publishTitle, session?.access_token]);
 
   useEffect(() => {
     if (!publishOpen) return;
+    if (isPublishBackgroundVideoMode) return;
     if (publishThumbnailSource !== "auto") return;
     if (publishGeneratedPreviewKeyRef.current === publishPreviewCaptureKey) return;
     setPublishThumbnail(null);
     setPublishThumbnailError(null);
-  }, [publishOpen, publishPreviewCaptureKey, publishThumbnailSource]);
+  }, [isPublishBackgroundVideoMode, publishOpen, publishPreviewCaptureKey, publishThumbnailSource]);
 
   useEffect(() => {
-    if (!publishOpen || !publishCode.trim()) return;
+    if (!publishOpen || !publishCode.trim() || isPublishBackgroundVideoMode) return;
     if (publishThumbnailSource === "manual") return;
 
     const handle = window.setTimeout(() => {
@@ -543,24 +700,42 @@ export function ComponentsBrowser({
     }, 700);
 
     return () => window.clearTimeout(handle);
-  }, [captureComponentPreview, publishCode, publishOpen, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource]);
+  }, [captureComponentPreview, isPublishBackgroundVideoMode, publishCode, publishOpen, publishPreviewDoc, publishPreviewViewport, publishThumbnailSource]);
 
   useEffect(() => {
-    if (publishCode.trim()) return;
+    if (publishCode.trim() || isPublishBackgroundVideoMode) return;
     if (publishThumbnailSource !== "auto") return;
     setPublishThumbnail(null);
     setPublishThumbnailSource(null);
     setPublishThumbnailError(null);
     publishGeneratedPreviewKeyRef.current = null;
-  }, [publishCode, publishThumbnailSource]);
+  }, [isPublishBackgroundVideoMode, publishCode, publishThumbnailSource]);
+
+  useEffect(() => {
+    if (!isPublishBackgroundVideoMode) return;
+    if (publishThumbnailSource !== "auto") return;
+    setPublishThumbnail(null);
+    setPublishThumbnailSource(null);
+    setPublishThumbnailError(null);
+    publishGeneratedPreviewKeyRef.current = null;
+  }, [isPublishBackgroundVideoMode, publishThumbnailSource]);
+
+  useEffect(() => {
+    if (publishCategory === "background") return;
+    setPublishBackgroundMode("code");
+    setPublishBackgroundVideo(null);
+  }, [publishCategory]);
 
   useEffect(() => {
     return () => {
+      if (publishBackgroundVideoPreviewUrl) {
+        URL.revokeObjectURL(publishBackgroundVideoPreviewUrl);
+      }
       if (publishThumbnailPreviewUrl) {
         URL.revokeObjectURL(publishThumbnailPreviewUrl);
       }
     };
-  }, [publishThumbnailPreviewUrl]);
+  }, [publishBackgroundVideoPreviewUrl, publishThumbnailPreviewUrl]);
   const renderedComponentCards = useMemo(
     () =>
       items.map((entry, index) => (
@@ -820,6 +995,16 @@ export function ComponentsBrowser({
                 </div>
 
                 <input
+                  ref={publishBackgroundVideoRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/ogg,video/quicktime,video/x-m4v,video/*"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] || null;
+                    setPublishBackgroundVideo(file);
+                  }}
+                  className="hidden"
+                />
+                <input
                   ref={publishThumbnailRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
@@ -832,6 +1017,24 @@ export function ComponentsBrowser({
                   }}
                   className="hidden"
                 />
+                {isPublishBackgroundVideoMode ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => publishBackgroundVideoRef.current?.click()}
+                      className="h-8 rounded-full px-3 text-xs"
+                    >
+                      <Upload size={12} />
+                      {publishBackgroundVideo ? "Change Video" : "Upload Video"}
+                    </Button>
+                    {publishBackgroundVideo ? (
+                      <div className="inline-flex max-w-[280px] items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span className="truncate">{publishBackgroundVideo.name}</span>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -839,7 +1042,7 @@ export function ComponentsBrowser({
                   className="h-8 rounded-full px-3 text-xs"
                 >
                   <Upload size={12} />
-                  {publishThumbnail ? "Change Preview" : "Upload Preview"}
+                  {publishThumbnail ? "Change Poster" : "Upload Poster"}
                 </Button>
                 {publishThumbnailPreviewUrl ? (
                   <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background/70 px-2 py-1">
@@ -860,10 +1063,10 @@ export function ComponentsBrowser({
                   type="button"
                   variant="outline"
                   onClick={() => void captureComponentPreview({ force: true })}
-                  disabled={publishing || isGeneratingThumbnail || !publishCode.trim()}
+                  disabled={publishing || isGeneratingThumbnail || !publishCode.trim() || isPublishBackgroundVideoMode}
                   className="h-8 rounded-full px-3 text-xs"
                 >
-                  {isGeneratingThumbnail ? "Generating..." : "Regenerate Preview"}
+                  {isGeneratingThumbnail ? "Generating..." : "Regenerate Poster"}
                 </Button>
 
                 <Button
@@ -886,12 +1089,52 @@ export function ComponentsBrowser({
               <div className="grid min-h-0 lg:grid-cols-2">
                 <section className="min-h-0 overflow-hidden border-b border-border/70 bg-card lg:border-b-0 lg:border-r">
                   <div className="h-full">
-                    <textarea
-                      value={publishCode}
-                      onChange={(event) => setPublishCode(event.target.value)}
-                      placeholder="Paste your component code..."
-                      className="h-full w-full resize-none border-0 bg-background px-4 py-3 font-mono text-[13px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
-                    />
+                    {isPublishBackgroundVideoMode ? (
+                      <div className="flex h-full flex-col gap-4 bg-background px-4 py-4">
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                            Video Background
+                          </p>
+                          <h4 className="mt-1 text-base font-semibold text-foreground">
+                            Upload a background video preset
+                          </h4>
+                          <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+                            This mode stores a video file in the Components library and exposes it in the editor background picker like the current background presets.
+                          </p>
+                        </div>
+                        <div className="rounded-2xl border border-border bg-card/60 p-4">
+                          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Video file *
+                          </div>
+                          <div className="mt-3 flex flex-wrap items-center gap-3">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => publishBackgroundVideoRef.current?.click()}
+                              className="h-9 rounded-full px-3 text-xs"
+                            >
+                              <Upload size={12} />
+                              {publishBackgroundVideo ? "Replace Video" : "Choose Video"}
+                            </Button>
+                            <div className="text-xs text-muted-foreground">
+                              {publishBackgroundVideo
+                                ? publishBackgroundVideo.name
+                                : "Supports MP4, WebM, OGG, MOV, and M4V."}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="rounded-2xl border border-border bg-card/60 p-4 text-sm text-muted-foreground">
+                          Upload a poster image in the top bar. That poster is what users will see in the asset grid before applying the video background.
+                        </div>
+                      </div>
+                    ) : (
+                      <textarea
+                        value={publishCode}
+                        onChange={(event) => setPublishCode(event.target.value)}
+                        placeholder="Paste your component code..."
+                        className="h-full w-full resize-none border-0 bg-background px-4 py-3 font-mono text-[13px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+                      />
+                    )}
                   </div>
                 </section>
 
@@ -901,6 +1144,7 @@ export function ComponentsBrowser({
                       code={publishCode}
                       doc={publishPreviewDoc}
                       viewport={publishPreviewViewport}
+                      hasPreview={isPublishBackgroundVideoMode || Boolean(publishCode.trim())}
                     />
                   </div>
                 </section>
@@ -928,7 +1172,7 @@ export function ComponentsBrowser({
                           variant="ghost"
                           size="sm"
                           onClick={() => void handleAutoFill()}
-                          disabled={isAutoFilling || publishing || !publishCode.trim()}
+                          disabled={isAutoFilling || publishing || !publishCode.trim() || isPublishBackgroundVideoMode}
                           className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap"
                         >
                           {isAutoFilling ? (
@@ -969,14 +1213,45 @@ export function ComponentsBrowser({
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Category
                       </div>
-                      <DropdownSelect
-                        value={publishCategory}
-                        onChange={(value) => setPublishCategory(value)}
-                        options={COMPONENT_CATEGORY_OPTIONS}
-                        menuLabel="Component category"
-                        align="start"
-                        triggerClassName="h-9 w-full justify-between rounded-xl bg-background px-3 text-sm shadow-none"
-                      />
+                      <div className="space-y-3">
+                        <DropdownSelect
+                          value={publishCategory}
+                          onChange={(value) => setPublishCategory(value)}
+                          options={COMPONENT_CATEGORY_OPTIONS}
+                          menuLabel="Component category"
+                          align="start"
+                          triggerClassName="h-9 w-full justify-between rounded-xl bg-background px-3 text-sm shadow-none"
+                        />
+                        {publishCategory === "background" ? (
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Background Source
+                            </div>
+                            <div className="inline-flex rounded-xl border border-border bg-background p-1">
+                              {([
+                                { key: "code", label: "Embed / Code" },
+                                { key: "video", label: "Video Upload" },
+                              ] as const).map((option) => {
+                                const active = publishBackgroundMode === option.key;
+                                return (
+                                  <button
+                                    key={option.key}
+                                    type="button"
+                                    onClick={() => setPublishBackgroundMode(option.key)}
+                                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                                      active
+                                        ? "bg-foreground text-background"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                  >
+                                    {option.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
                     </label>
                     <label className="space-y-1.5">
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</div>
@@ -1046,16 +1321,34 @@ export function ComponentsBrowser({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3">
-                    <div className="text-xs text-muted-foreground">
-                      {publishThumbnail ? (
-                        <span>
-                          Preview image: {publishThumbnailSource === "auto" ? "Generated automatically" : publishThumbnail.name}
-                        </span>
-                      ) : (
-                        <span className="text-amber-300">
-                          {isGeneratingThumbnail ? "Generating a preview image automatically..." : "Preview image will be generated automatically."}
-                        </span>
-                      )}
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                      <div>
+                        {publishThumbnail ? (
+                          <span>
+                            Poster image: {publishThumbnailSource === "auto" ? "Generated automatically" : publishThumbnail.name}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300">
+                            {isPublishBackgroundVideoMode
+                              ? "Upload a poster image for the asset picker."
+                              : isGeneratingThumbnail
+                                ? "Generating a poster image automatically..."
+                                : "Poster image will be generated automatically."}
+                          </span>
+                        )}
+                      </div>
+                      {isPublishBackgroundVideoMode ? (
+                        <div className="text-[11px] text-amber-300/90">
+                          {publishBackgroundVideo
+                            ? "Video uploaded. Upload a poster image to enable publishing."
+                            : "Upload both a background video and a poster image to enable publishing."}
+                        </div>
+                      ) : null}
+                      {publishDisabledReason ? (
+                        <div className="text-[11px] text-amber-300/90">
+                          {publishDisabledReason}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-2">
                       <Button
@@ -1070,10 +1363,11 @@ export function ComponentsBrowser({
                       <Button
                         type="button"
                         onClick={handlePublish}
-                        disabled={publishing || isGeneratingThumbnail || !publishThumbnail || !isAutoThumbnailCurrent}
+                        disabled={isPublishDisabled}
+                        title={publishDisabledReason || "Create component"}
                         className="h-9 rounded-full px-3.5 text-xs"
                       >
-                        {publishing ? "Creating..." : isGeneratingThumbnail ? "Generating preview..." : "Create Component"}
+                        {publishing ? "Creating..." : isGeneratingThumbnail ? "Generating poster..." : "Create Component"}
                       </Button>
                     </div>
                   </div>
@@ -1094,10 +1388,12 @@ const PreviewCanvas = memo(function PreviewCanvas({
   code,
   doc,
   viewport,
+  hasPreview,
 }: {
   code: string;
   doc: string;
   viewport: "desktop" | "tablet" | "mobile";
+  hasPreview: boolean;
 }) {
   const isDesktop = viewport === "desktop";
   const frameWidth =
@@ -1109,7 +1405,7 @@ const PreviewCanvas = memo(function PreviewCanvas({
 
   return (
     <div className="relative h-full w-full min-h-0 bg-[#0c1216]">
-      {code.trim() ? (
+      {hasPreview ? (
         <div className={isDesktop ? "h-full w-full" : "flex h-full w-full items-center justify-center p-4"}>
           <div className={`${isDesktop ? "h-full w-full" : `h-full max-h-full ${frameWidth}`} overflow-hidden bg-white`}>
             <iframe
@@ -1124,7 +1420,7 @@ const PreviewCanvas = memo(function PreviewCanvas({
         <div className="grid h-full w-full place-items-center p-4 text-center">
           <div className="space-y-2 text-muted-foreground">
             <Monitor className="mx-auto size-8 opacity-40" />
-            <p className="text-sm">Enter component code to see preview</p>
+            <p className="text-sm">{code.trim() ? "Preview unavailable" : "Enter component code to see preview"}</p>
           </div>
         </div>
       )}

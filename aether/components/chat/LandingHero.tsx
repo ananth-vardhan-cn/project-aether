@@ -8,6 +8,7 @@ import { SiteFooter } from '@/components/site-footer';
 import type { MarketplaceTemplate } from '@/lib/marketplace-types';
 import type { ChatInterfaceProps } from './chatInterfaceTypes';
 import { CoverMedia } from '@/components/ui/cover-media';
+import { EngagementMetrics } from '@/components/ui/engagement-metrics';
 
 const LIMITS = getPromptLimits();
 const MAX_INPUT_CHARS = LIMITS.maxInputLength;
@@ -20,62 +21,6 @@ const PLACEHOLDER_PROMPTS = [
     "Create a crypto trading dashboard with dark mode...",
     "Design a portfolio website for a creative agency..."
 ];
-
-const PROJECT_PREVIEW_FRAME = { width: 1280, height: 720 } as const;
-
-function ProjectPreview({ srcDoc, title }: { srcDoc: string; title: string }) {
-    const [scale, setScale] = useState(0.25);
-    const hostRef = React.useRef<HTMLDivElement | null>(null);
-
-    useEffect(() => {
-        const el = hostRef.current;
-        if (!el) return;
-
-        const compute = () => {
-            const rect = el.getBoundingClientRect();
-            const w = Math.max(1, rect.width);
-            const h = Math.max(1, rect.height);
-            const next = Math.min(
-                1,
-                Math.max(
-                    w / PROJECT_PREVIEW_FRAME.width,
-                    h / PROJECT_PREVIEW_FRAME.height
-                )
-            );
-            setScale(Math.max(0.05, Math.min(1, next)));
-        };
-
-        compute();
-        if (typeof ResizeObserver === 'undefined') return;
-        const ro = new ResizeObserver(() => compute());
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
-
-    return (
-        <div ref={hostRef} className="absolute inset-0 overflow-hidden bg-white">
-            <div
-                className="absolute left-1/2 top-1/2"
-                style={{
-                    width: PROJECT_PREVIEW_FRAME.width,
-                    height: PROJECT_PREVIEW_FRAME.height,
-                    transform: `translate(-50%, -50%) scale(${scale})`,
-                    transformOrigin: 'center',
-                }}
-            >
-                <iframe
-                    srcDoc={srcDoc}
-                    sandbox="allow-scripts"
-                    className="border-none bg-white"
-                    style={{ width: PROJECT_PREVIEW_FRAME.width, height: PROJECT_PREVIEW_FRAME.height }}
-                    tabIndex={-1}
-                    loading="lazy"
-                    title={title}
-                />
-            </div>
-        </div>
-    );
-}
 
 type LandingTemplatesCachePayload = {
     updatedAt: number;
@@ -285,7 +230,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                 <div className="build-landing__ambient absolute inset-0 pointer-events-none select-none" />
 
 	                {/* HERO SECTION - Leave a small peek for projects below */}
-	                <div className="build-landing__hero min-h-[calc(100vh-140px)] flex flex-col items-center justify-center p-6 relative z-10">
+	                <div className="build-landing__hero min-h-[calc(100dvh-200px)] flex flex-col items-center justify-center p-6 relative z-10">
 
                     <div className="build-landing__hero-inner w-full max-w-3xl flex flex-col items-center gap-6 -mt-12">
                         <motion.div
@@ -294,7 +239,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                             transition={{ duration: 0.8, ease: "easeOut", delay: 0.2 }}
                             className="build-landing__hero-copy space-y-4 text-center"
                         >
-                            <h1 className="build-landing__title text-3xl md:text-[2.65rem] lg:text-[3.15rem] xl:text-[3.4rem] font-bold tracking-tight text-foreground lg:whitespace-nowrap">
+                            <h1 className="build-landing__title text-[2.3rem] md:text-[2.2rem] lg:text-[2.55rem] xl:text-[2.75rem] font-bold tracking-tight text-foreground lg:whitespace-nowrap">
                                 What will you <span className="build-landing__title-accent italic pl-1 pr-2">build</span> today?
                             </h1>
                             <p className="build-landing__subtitle text-lg text-muted-foreground max-w-xl mx-auto leading-relaxed font-medium">
@@ -358,79 +303,84 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                 </div>
 
 	                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-	                                    {visibleLandingProjects.map((project, index) => (
+                                    {visibleLandingProjects.map((project, index) => (
                                             <motion.div
                                                 key={project.id}
                                                 initial={{ opacity: 0, y: 20 }}
-                                                whileInView={{ opacity: 1, y: 0 }}
-                                            viewport={{ once: true, margin: "-50px" }}
-                                            transition={{ duration: 0.5, delay: index * 0.1 }}
-                                            className="group relative flex flex-col h-[320px] overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
-                                        >
+                                                animate={{ opacity: 1, y: 0 }}
+                                                transition={{ duration: 0.5, delay: index * 0.1 }}
+                                                onClick={() => onSelectProject && onSelectProject(project.id)}
+                                                onKeyDown={(event) => {
+                                                    if (!onSelectProject) return;
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.preventDefault();
+                                                        onSelectProject(project.id);
+                                                    }
+                                                }}
+                                                role="button"
+                                                tabIndex={0}
+                                                className="group block cursor-pointer space-y-3 focus-visible:outline-none"
+                                            >
                                             {/* Project Preview */}
                                             <div
-                                                onClick={() => onSelectProject && onSelectProject(project.id)}
-                                                className="relative h-[65%] w-full overflow-hidden bg-muted border-b border-border cursor-pointer"
+                                                className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg"
                                             >
-                                                {project.previewCode ? (
-                                                    <div className="w-full h-full relative pointer-events-none select-none">
-                                                        <ProjectPreview
-                                                            srcDoc={project.previewCode}
-                                                            title={`Preview of ${project.name}`}
-                                                        />
-                                                        {/* Overlay to ensure clicks go to parent */}
-                                                        <div className="absolute inset-0 bg-transparent"></div>
-                                                    </div>
+                                                {project.thumbnailUrl ? (
+                                                    <CoverMedia
+                                                        src={project.thumbnailUrl}
+                                                        alt={`Preview of ${project.name}`}
+                                                        className="bg-black"
+                                                        fit="cover"
+                                                    />
                                                 ) : (
-                                                    <div className="flex items-center justify-center h-full text-muted-foreground">
-                                                        <Icons.Layout size={48} />
+                                                    <div className="flex h-full items-center justify-center text-muted-foreground">
+                                                        <div className="flex flex-col items-center gap-2 text-center">
+                                                            <Icons.Layout size={40} />
+                                                            <span className="text-[11px] font-mono uppercase tracking-[0.18em] text-muted-foreground/80">
+                                                                Preview pending
+                                                            </span>
+                                                        </div>
                                                     </div>
                                                 )}
                                             </div>
 
                                             {/* Project Info */}
-                                            <div className="flex-1 p-5 flex flex-col justify-between">
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div onClick={() => onSelectProject && onSelectProject(project.id)} className="cursor-pointer">
-                                                        <h3 className="text-lg font-bold text-foreground leading-tight line-clamp-1 micro">
+                                            <div className="space-y-2 px-4">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="min-w-0">
+                                                        <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">
                                                             {project.name}
                                                         </h3>
-                                                        <p className="text-xs text-muted-foreground font-mono mt-1">
-                                                            {new Date(project.lastModified).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                                                        </p>
                                                     </div>
 
                                                     <div className="flex items-center gap-1">
-                                                        {/* Pin Button */}
                                                         {onPinProject && (
                                                             <button
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     onPinProject(project.id, !project.isPinned);
                                                                 }}
-                                                                className={`p-2 rounded-lg micro ${project.isPinned
-                                                                    ? 'text-foreground bg-muted'
-                                                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover:opacity-100'
+                                                                className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold shadow-sm transition ${project.isPinned
+                                                                    ? 'bg-lime-300 text-black'
+                                                                    : 'bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground'
                                                                     }`}
                                                                 title={project.isPinned ? 'Unpin Project' : 'Pin Project'}
                                                             >
-                                                                <Icons.Pin size={16} className={project.isPinned ? 'fill-current' : ''} />
+                                                                <span className="inline-flex items-center gap-1">
+                                                                    <Icons.Pin size={12} className={project.isPinned ? 'fill-current' : ''} />
+                                                                    {project.isPinned ? 'Pinned' : 'Pin'}
+                                                                </span>
                                                             </button>
                                                         )}
-
                                                     </div>
                                                 </div>
 
-                                                <div
-                                                    onClick={() => onSelectProject && onSelectProject(project.id)}
-                                                    className="flex items-center justify-between mt-2 cursor-pointer"
-                                                >
-                                                    <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground uppercase tracking-wider">
-                                                        <Icons.FileGeneric size={12} />
-                                                        <span>{project.files.length} Files</span>
-                                                    </div>
-                                                    <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center group-hover:bg-primary group-hover:text-primary-foreground text-muted-foreground micro">
-                                                        <Icons.ChevronRight size={14} />
+                                                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                                    <div className="flex min-w-0 items-center gap-2 text-xs">
+                                                        <span className="text-muted-foreground">updated</span>
+                                                        <span className="truncate text-sm font-normal text-muted-foreground">
+                                                            {new Date(project.lastModified).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -478,17 +428,26 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                         {visibleTrendingTemplates.map((template, index) => {
                                             const coverSrc = resolveTemplateCoverSrc(template);
+                                            const author = template.author?.trim() || 'Marketplace';
+                                            const authorInitial = author.slice(0, 1).toUpperCase();
                                             return (
                                                 <motion.div
                                                     key={`trending-${template.slug}`}
                                                     initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
+                                                    animate={{ opacity: 1, y: 0 }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group block cursor-pointer space-y-3 focus-visible:outline-none"
                                                     onClick={() => openTemplate(template.slug)}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key === 'Enter' || event.key === ' ') {
+                                                            event.preventDefault();
+                                                            openTemplate(template.slug);
+                                                        }
+                                                    }}
+                                                    role="button"
+                                                    tabIndex={0}
                                                 >
-                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
@@ -497,19 +456,42 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${template.premium ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
-                                                                    {template.premium ? 'PRO' : 'FREE'}
+                                                    <div className="space-y-2 px-4">
+                                                        <div className="flex items-start justify-between gap-3">
+                                                            <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">{template.name}</h3>
+                                                            {template.premium ? (
+                                                                <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
+                                                                    PRO
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+
+                                                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                                            <div className="flex min-w-0 items-center gap-2 text-xs">
+                                                                <span className="text-muted-foreground">by</span>
+                                                                {template.authorAvatarUrl ? (
+                                                                    <img
+                                                                        src={template.authorAvatarUrl}
+                                                                        alt={author}
+                                                                        className="h-5 w-5 rounded-full object-cover"
+                                                                        referrerPolicy="no-referrer"
+                                                                        loading="lazy"
+                                                                    />
+                                                                ) : (
+                                                                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                                                                        {authorInitial}
+                                                                    </span>
+                                                                )}
+                                                                <span className="truncate text-sm font-normal text-muted-foreground">
+                                                                    {author}
                                                                 </span>
                                                             </div>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
-                                                        </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>{typeof template.downloadsCount === 'number' ? `${template.downloadsCount} downloads` : `${template.fileCount} files`}</span>
+
+                                                            <EngagementMetrics
+                                                                views={template.viewsCount}
+                                                                remixes={template.remixesCount}
+                                                                tone="default"
+                                                            />
                                                         </div>
                                                     </div>
                                                 </motion.div>
@@ -545,17 +527,26 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                         {visibleFreeTemplates.map((template, index) => {
                                             const coverSrc = resolveTemplateCoverSrc(template);
+                                            const author = template.author?.trim() || 'Marketplace';
+                                            const authorInitial = author.slice(0, 1).toUpperCase();
                                             return (
                                                 <motion.div
                                                     key={`free-${template.slug}`}
                                                     initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
+                                                    animate={{ opacity: 1, y: 0 }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group block cursor-pointer space-y-3 focus-visible:outline-none"
                                                     onClick={() => openTemplate(template.slug)}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key === 'Enter' || event.key === ' ') {
+                                                            event.preventDefault();
+                                                            openTemplate(template.slug);
+                                                        }
+                                                    }}
+                                                    role="button"
+                                                    tabIndex={0}
                                                 >
-                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
@@ -564,14 +555,37 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
+                                                    <div className="space-y-2 px-4">
+                                                        <div className="flex items-start justify-between gap-3">
+                                                            <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">{template.name}</h3>
                                                         </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>{typeof template.viewsCount === 'number' ? `${template.viewsCount} views` : `${template.fileCount} files`}</span>
+
+                                                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                                            <div className="flex min-w-0 items-center gap-2 text-xs">
+                                                                <span className="text-muted-foreground">by</span>
+                                                                {template.authorAvatarUrl ? (
+                                                                    <img
+                                                                        src={template.authorAvatarUrl}
+                                                                        alt={author}
+                                                                        className="h-5 w-5 rounded-full object-cover"
+                                                                        referrerPolicy="no-referrer"
+                                                                        loading="lazy"
+                                                                    />
+                                                                ) : (
+                                                                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                                                                        {authorInitial}
+                                                                    </span>
+                                                                )}
+                                                                <span className="truncate text-sm font-normal text-muted-foreground">
+                                                                    {author}
+                                                                </span>
+                                                            </div>
+
+                                                            <EngagementMetrics
+                                                                views={template.viewsCount}
+                                                                remixes={template.remixesCount}
+                                                                tone="default"
+                                                            />
                                                         </div>
                                                     </div>
                                                 </motion.div>
@@ -607,17 +621,26 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                         {visibleProTemplates.map((template, index) => {
                                             const coverSrc = resolveTemplateCoverSrc(template);
+                                            const author = template.author?.trim() || 'Marketplace';
+                                            const authorInitial = author.slice(0, 1).toUpperCase();
                                             return (
                                                 <motion.div
                                                     key={`pro-${template.slug}`}
                                                     initial={{ opacity: 0, y: 20 }}
-                                                    whileInView={{ opacity: 1, y: 0 }}
-                                                    viewport={{ once: true, margin: "-50px" }}
+                                                    animate={{ opacity: 1, y: 0 }}
                                                     transition={{ duration: 0.5, delay: index * 0.1 }}
-                                                    className="group relative flex min-h-[320px] cursor-pointer flex-col overflow-hidden rounded-2xl glass-strong glass-border glass-shadow micro hover:-translate-y-0.5"
+                                                    className="group block cursor-pointer space-y-3 focus-visible:outline-none"
                                                     onClick={() => openTemplate(template.slug)}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key === 'Enter' || event.key === ' ') {
+                                                            event.preventDefault();
+                                                            openTemplate(template.slug);
+                                                        }
+                                                    }}
+                                                    role="button"
+                                                    tabIndex={0}
                                                 >
-                                                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted">
+                                                    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-sm transition duration-300 group-hover:-translate-y-0.5 group-hover:shadow-lg">
                                                         {coverSrc ? (
                                                             <CoverMedia src={coverSrc} alt={template.name} />
                                                         ) : (
@@ -626,19 +649,40 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <div className="flex flex-1 flex-col justify-between p-5">
-                                                        <div>
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <h3 className="line-clamp-1 text-lg font-bold leading-tight text-foreground micro">{template.name}</h3>
-                                                                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                                    <div className="space-y-2 px-4">
+                                                        <div className="flex items-start justify-between gap-3">
+                                                            <h3 className="min-w-0 line-clamp-1 text-xl font-semibold leading-tight tracking-tight">{template.name}</h3>
+                                                            <span className="inline-flex shrink-0 rounded-full bg-lime-300 px-2.5 py-0.5 text-xs font-semibold text-black shadow-sm">
                                                                     PRO
                                                                 </span>
-                                                            </div>
-                                                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description || 'Template'}</p>
                                                         </div>
-                                                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                                                            <span>{template.author || 'Marketplace'}</span>
-                                                            <span>PRO</span>
+
+                                                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                                            <div className="flex min-w-0 items-center gap-2 text-xs">
+                                                                <span className="text-muted-foreground">by</span>
+                                                                {template.authorAvatarUrl ? (
+                                                                    <img
+                                                                        src={template.authorAvatarUrl}
+                                                                        alt={author}
+                                                                        className="h-5 w-5 rounded-full object-cover"
+                                                                        referrerPolicy="no-referrer"
+                                                                        loading="lazy"
+                                                                    />
+                                                                ) : (
+                                                                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                                                                        {authorInitial}
+                                                                    </span>
+                                                                )}
+                                                                <span className="truncate text-sm font-normal text-muted-foreground">
+                                                                    {author}
+                                                                </span>
+                                                            </div>
+
+                                                            <EngagementMetrics
+                                                                views={template.viewsCount}
+                                                                remixes={template.remixesCount}
+                                                                tone="default"
+                                                            />
                                                         </div>
                                                     </div>
                                                 </motion.div>

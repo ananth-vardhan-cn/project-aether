@@ -62,6 +62,7 @@ function toSummary(row: Record<string, unknown>): ComponentSummary {
     viewsCount: asNullableNumber(row["views_count"]) ?? undefined,
     remixesCount: asNullableNumber(row["remixes_count"]) ?? undefined,
     downloadsCount: asNullableNumber(row["downloads_count"]) ?? undefined,
+    backgroundKind: (asNullableString(row["background_kind"]) as "unicornstudio" | "video" | null) ?? undefined,
     background: asString(row["background"]) || undefined,
     thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
     createdAt: asString(row["created_at"]),
@@ -210,7 +211,7 @@ export async function getComponentSummaryBySlugSupabase(slug: string): Promise<C
 
   const withProfile = await admin
     .from("components_library")
-    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at,profiles:created_by(full_name,avatar_url,subscription_tier,subscription_status)")
+    .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background_kind,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at,profiles:created_by(full_name,avatar_url,subscription_tier,subscription_status)")
     .eq("slug", slug)
     .eq("is_public", true)
     .maybeSingle();
@@ -222,10 +223,11 @@ export async function getComponentSummaryBySlugSupabase(slug: string): Promise<C
       || msg.includes("created_by")
       || msg.includes("subscription_tier")
       || msg.includes("subscription_status")
+      || msg.includes("background_kind")
     ) {
       const fallback = await admin
         .from("components_library")
-        .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at")
+        .select("id,created_by,slug,title,description,tags,category,premium,price_cents,purchase_url,background_kind,background,thumbnail_path,views_count,remixes_count,downloads_count,created_at,updated_at")
         .eq("slug", slug)
         .eq("is_public", true)
         .maybeSingle();
@@ -329,6 +331,8 @@ export async function createComponentSupabase(args: {
   tags?: string[];
   category?: ComponentCategory;
   code: string;
+  backgroundMode?: "code" | "video";
+  backgroundVideo?: { fileName: string; bytes: Buffer; contentType?: string };
   premium?: boolean;
   background?: string;
   thumbnail: { fileName: string; bytes: Buffer };
@@ -337,8 +341,11 @@ export async function createComponentSupabase(args: {
 
   const title = String(args.title || "").trim();
   if (!title) throw new Error("Title is required.");
-  const code = String(args.code || "");
-  if (!code.trim()) throw new Error("Code is required.");
+  const category = (args.category || "other") as ComponentCategory;
+  const backgroundMode = args.backgroundMode === "video" ? "video" : "code";
+  const isBackgroundVideoComponent = category === "background" && backgroundMode === "video";
+  let code = String(args.code || "");
+  if (!code.trim() && !isBackgroundVideoComponent) throw new Error("Code is required.");
 
   const slug = await createUniqueComponentSlug(title);
   const now = new Date().toISOString();
@@ -357,7 +364,6 @@ export async function createComponentSupabase(args: {
     if (error) throw error;
   };
 
-  await uploadBytes(paths.codePath, Buffer.from(code, "utf-8"), "text/html; charset=utf-8");
   let thumbBytes: Buffer = args.thumbnail.bytes;
   try {
     // Components thumbs are intentionally cropped for a consistent preview grid.
@@ -373,17 +379,45 @@ export async function createComponentSupabase(args: {
     ? args.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 20)
     : [];
 
+  let backgroundKind: "unicornstudio" | "video" | null = null;
+  let backgroundVideoPath: string | null = null;
+  let backgroundPosterPath: string | null = null;
+  let backgroundVideoMimeType: string | null = null;
+  let backgroundVideoFileName: string | null = null;
+
+  if (isBackgroundVideoComponent) {
+    const videoFile = args.backgroundVideo;
+    if (!videoFile?.bytes?.length) {
+      throw new Error("Background video file is required.");
+    }
+    backgroundVideoFileName = sanitizeBackgroundVideoName(videoFile.fileName);
+    backgroundVideoPath = `${paths.base}/${backgroundVideoFileName}`;
+    backgroundVideoMimeType = String(videoFile.contentType || "").trim() || guessVideoContentType(backgroundVideoFileName);
+    await uploadBytes(backgroundVideoPath, videoFile.bytes, backgroundVideoMimeType);
+    backgroundPosterPath = thumbPath;
+    backgroundKind = "video";
+
+    if (!code.trim()) {
+      code = buildBackgroundVideoComponentHtml(`/api/components/${encodeURIComponent(slug)}/video`);
+    }
+  }
+
   const unicornstudioProjectId =
-    (args.category || "other") === "background"
+    category === "background" && !isBackgroundVideoComponent
       ? extractUnicornStudioProjectId(code)
       : null;
+  if (unicornstudioProjectId) {
+    backgroundKind = "unicornstudio";
+  }
+
+  await uploadBytes(paths.codePath, Buffer.from(code, "utf-8"), "text/html; charset=utf-8");
 
   const baseInsert = {
     slug,
     title,
     description: String(args.description || "").trim() || null,
     tags,
-    category: (args.category || "other") as string,
+    category: category as string,
     background: String(args.background || "").replace(/^#/, "").trim().toLowerCase() || null,
     created_by: args.userId,
     is_public: true,
@@ -393,33 +427,59 @@ export async function createComponentSupabase(args: {
     updated_at: now,
   };
 
-  const insertPayload: Record<string, unknown> = {
-    ...baseInsert,
-    unicornstudio_project_id: unicornstudioProjectId,
-    premium: Boolean(args.premium),
-  };
+  let includePremium = true;
+  let includeUnicornProject = Boolean(unicornstudioProjectId);
+  let includeBackgroundMetadata = Boolean(backgroundKind || backgroundVideoPath || backgroundPosterPath);
+  let data: unknown = null;
+  let error: unknown = null;
 
-  let { data, error } = await admin
-    .from("components_library")
-    .insert(insertPayload)
-    .select("*")
-    .single();
-
-  if (error) {
-    const msg = String((error as { message?: unknown }).message || "");
-    if (msg.toLowerCase().includes("unicornstudio_project_id")) {
-      ({ data, error } = await admin
-        .from("components_library")
-        .insert(baseInsert)
-        .select("*")
-        .single());
-    } else if (msg.toLowerCase().includes("premium")) {
-      ({ data, error } = await admin
-        .from("components_library")
-        .insert({ ...baseInsert, unicornstudio_project_id: unicornstudioProjectId })
-        .select("*")
-        .single());
+  while (true) {
+    const insertPayload: Record<string, unknown> = { ...baseInsert };
+    if (includeUnicornProject) {
+      insertPayload["unicornstudio_project_id"] = unicornstudioProjectId;
     }
+    if (includePremium) {
+      insertPayload["premium"] = Boolean(args.premium);
+    }
+    if (includeBackgroundMetadata) {
+      insertPayload["background_kind"] = backgroundKind;
+      insertPayload["background_video_path"] = backgroundVideoPath;
+      insertPayload["background_poster_path"] = backgroundPosterPath;
+      insertPayload["background_video_mime_type"] = backgroundVideoMimeType;
+      insertPayload["background_video_file_name"] = backgroundVideoFileName;
+    }
+
+    ({ data, error } = await admin
+      .from("components_library")
+      .insert(insertPayload)
+      .select("*")
+      .single());
+
+    if (!error) break;
+
+    const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+    const missingBackgroundVideoMetadata =
+      msg.includes("background_kind")
+      || msg.includes("background_video_path")
+      || msg.includes("background_poster_path")
+      || msg.includes("background_video_mime_type")
+      || msg.includes("background_video_file_name");
+    if (missingBackgroundVideoMetadata && includeBackgroundMetadata) {
+      if (isBackgroundVideoComponent) {
+        throw new Error("Background video uploads require the latest database migration.");
+      }
+      includeBackgroundMetadata = false;
+      continue;
+    }
+    if (msg.includes("unicornstudio_project_id") && includeUnicornProject) {
+      includeUnicornProject = false;
+      continue;
+    }
+    if (msg.includes("premium") && includePremium) {
+      includePremium = false;
+      continue;
+    }
+    break;
   }
 
   if (error) throw error;
@@ -427,51 +487,110 @@ export async function createComponentSupabase(args: {
 }
 
 export async function listBackgroundComponentsForPresets(): Promise<
-  Array<{
-    slug: string;
-    title: string;
-    premium: boolean;
-    thumbnailFile?: string;
-    unicornstudioProjectId: string;
-  }>
+  Array<
+    | {
+        slug: string;
+        title: string;
+        premium: boolean;
+        thumbnailFile?: string;
+        kind: "unicornstudio";
+        unicornstudioProjectId: string;
+      }
+    | {
+        slug: string;
+        title: string;
+        premium: boolean;
+        thumbnailFile?: string;
+        kind: "video";
+      }
+  >
 > {
   const admin = getSupabaseAdminClient();
-  const { data, error } = await admin
-    .from("components_library")
-    .select("slug,title,thumbnail_path,unicornstudio_project_id,premium")
-    .eq("is_public", true)
-    .eq("category", "background")
-    .not("unicornstudio_project_id", "is", null)
-    .order("updated_at", { ascending: false })
-    .limit(50);
-  if (error) {
-    const msg = String((error as { message?: unknown }).message || "");
-    if (msg.toLowerCase().includes("unicornstudio_project_id")) {
-      return [];
-    }
-    if (msg.toLowerCase().includes("premium")) {
-      return [];
-    }
-    throw error;
-  }
+  let includePremium = true;
+  let includeBackgroundMetadata = true;
 
-  const rows = (data || []) as Record<string, unknown>[];
-  return rows
-    .map((row) => {
-      const slug = normalizeComponentStorageSlug(asString(row["slug"]));
-      const title = asString(row["title"]);
-      const unicornstudioProjectId = asNullableString(row["unicornstudio_project_id"]);
-      const thumbnailPath = coerceComponentThumbnailObjectPath(slug, row["thumbnail_path"]);
-      if (!slug || !unicornstudioProjectId) return null;
-      return {
-        slug,
-        title: title || slug,
-        premium: Boolean(row["premium"]),
-        thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
-        unicornstudioProjectId,
-      };
-    })
-    .filter((v): v is NonNullable<typeof v> => Boolean(v));
+  while (true) {
+    const selectFields = [
+      "slug",
+      "title",
+      "thumbnail_path",
+      "unicornstudio_project_id",
+      includeBackgroundMetadata
+        ? "background_kind,background_video_path"
+        : null,
+      includePremium ? "premium" : null,
+    ].filter(Boolean).join(",");
+
+    let query = admin
+      .from("components_library")
+      .select(selectFields)
+      .eq("is_public", true)
+      .eq("category", "background")
+      .order("updated_at", { ascending: false })
+      .limit(50);
+
+    if (includeBackgroundMetadata) {
+      query = query.or("unicornstudio_project_id.not.is.null,background_video_path.not.is.null");
+    } else {
+      query = query.not("unicornstudio_project_id", "is", null);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      const msg = String((error as { message?: unknown }).message || "").toLowerCase();
+      const missingBackgroundVideoMetadata =
+        msg.includes("background_kind") || msg.includes("background_video_path");
+      if (missingBackgroundVideoMetadata && includeBackgroundMetadata) {
+        includeBackgroundMetadata = false;
+        continue;
+      }
+      if (msg.includes("premium") && includePremium) {
+        includePremium = false;
+        continue;
+      }
+      if (msg.includes("unicornstudio_project_id")) {
+        return [];
+      }
+      throw error;
+    }
+
+    const rows = ((data || []) as unknown) as Record<string, unknown>[];
+    return rows
+      .map((row) => {
+        const slug = normalizeComponentStorageSlug(asString(row["slug"]));
+        const title = asString(row["title"]);
+        const thumbnailPath = coerceComponentThumbnailObjectPath(slug, row["thumbnail_path"]);
+        const backgroundKind = asNullableString(row["background_kind"]);
+        const backgroundVideoPath = asNullableString(row["background_video_path"]);
+        const unicornstudioProjectId = asNullableString(row["unicornstudio_project_id"]);
+        if (!slug) return null;
+
+        const base = {
+          slug,
+          title: title || slug,
+          premium: Boolean(row["premium"]),
+          thumbnailFile: thumbnailPath ? path.posix.basename(thumbnailPath) : undefined,
+        };
+
+        if (
+          (backgroundKind === "video" && backgroundVideoPath)
+          || (!backgroundKind && backgroundVideoPath && !unicornstudioProjectId)
+        ) {
+          return {
+            ...base,
+            kind: "video" as const,
+          };
+        }
+
+        if (!unicornstudioProjectId) return null;
+        return {
+          ...base,
+          kind: "unicornstudio" as const,
+          unicornstudioProjectId,
+        };
+      })
+      .filter((v): v is NonNullable<typeof v> => Boolean(v));
+  }
 }
 
 function sanitizeThumbName(name: string) {
@@ -481,6 +600,15 @@ function sanitizeThumbName(name: string) {
     return `thumb${ext === ".jpeg" ? ".jpg" : ext}`;
   }
   return "thumb.png";
+}
+
+function sanitizeBackgroundVideoName(name: string) {
+  const base = String(name || "background.mp4").trim() || "background.mp4";
+  const ext = path.extname(base).toLowerCase();
+  if ([".mp4", ".webm", ".ogg", ".mov", ".m4v"].includes(ext)) {
+    return `background${ext}`;
+  }
+  return "background.mp4";
 }
 
 function guessImageContentType(fileName: string) {
@@ -498,4 +626,68 @@ function guessImageContentType(fileName: string) {
     default:
       return "application/octet-stream";
   }
+}
+
+function guessVideoContentType(fileName: string) {
+  const ext = path.extname(fileName).toLowerCase();
+  switch (ext) {
+    case ".mp4":
+    case ".m4v":
+      return "video/mp4";
+    case ".webm":
+      return "video/webm";
+    case ".ogg":
+      return "video/ogg";
+    case ".mov":
+      return "video/quicktime";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function escapeHtmlAttribute(value: string) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function buildBackgroundVideoComponentHtml(videoUrl: string) {
+  const safeVideoUrl = escapeHtmlAttribute(videoUrl);
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Background Video</title>
+  </head>
+  <body style="margin:0;background:#05070b;color:#f8fafc;font-family:Inter,ui-sans-serif,system-ui,sans-serif;">
+    <section style="position:relative;min-height:100vh;overflow:hidden;background:#05070b;">
+      <video
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        src="${safeVideoUrl}"
+        style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"
+      ></video>
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,7,11,0.1),rgba(5,7,11,0.72) 78%,rgba(5,7,11,0.95));"></div>
+      <div style="position:relative;z-index:1;display:flex;min-height:100vh;align-items:flex-end;padding:48px;">
+        <div style="max-width:720px;">
+          <div style="margin-bottom:14px;font-size:12px;font-weight:700;letter-spacing:0.24em;text-transform:uppercase;opacity:0.76;">
+            Video Background
+          </div>
+          <h1 style="margin:0;font-size:clamp(2.6rem,7vw,5.6rem);line-height:0.98;">
+            Uploaded motion backdrop
+          </h1>
+          <p style="margin:18px 0 0;max-width:560px;font-size:16px;line-height:1.6;color:rgba(226,232,240,0.82);">
+            This background asset was published from the Components library and can be applied directly from the editor background picker.
+          </p>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>`;
 }

@@ -35,7 +35,9 @@ export function ComponentDetailView({
   const router = useRouter();
   const { session } = useAuth();
   const [returnHref, setReturnHref] = useState("/components");
-  const [activePane, setActivePane] = useState<"code" | "preview">("preview");
+  const [activePane, setActivePane] = useState<"code" | "preview" | "video">(
+    item.backgroundKind === "video" ? "video" : "preview"
+  );
   const [code, setCode] = useState<string>(item.code || "");
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeLocked, setCodeLocked] = useState(false);
@@ -113,6 +115,14 @@ export function ComponentDetailView({
   const previewSrc = useMemo(
     () => `/api/components/${encodeURIComponent(item.slug)}/preview?stage=dark`,
     [item.slug]
+  );
+  const videoSrc = useMemo(
+    () => `/api/components/${encodeURIComponent(item.slug)}/video`,
+    [item.slug]
+  );
+  const videoPosterSrc = useMemo(
+    () => (item.thumbnailFile ? `/api/components/${encodeURIComponent(item.slug)}/thumb` : undefined),
+    [item.slug, item.thumbnailFile]
   );
 
   const creatorName = item.author?.trim() || "Component creator";
@@ -278,13 +288,21 @@ export function ComponentDetailView({
             <div className="flex items-center gap-2">
               <SegmentedControl
                 value={activePane}
-                onValueChange={setActivePane}
+                onValueChange={(value) => setActivePane(value as "code" | "preview" | "video")}
                 className="components-detail-hero__segmented"
                 buttonClassName="components-detail-hero__segmented-btn"
-                options={[
-                  { value: "preview", label: "Preview" },
-                  { value: "code", label: "Code" },
-                ]}
+                options={
+                  item.backgroundKind === "video"
+                    ? [
+                        { value: "video", label: "Video" },
+                        { value: "preview", label: "Preview" },
+                        { value: "code", label: "Code" },
+                      ]
+                    : [
+                        { value: "preview", label: "Preview" },
+                        { value: "code", label: "Code" },
+                      ]
+                }
               />
               <button
                 type="button"
@@ -301,7 +319,44 @@ export function ComponentDetailView({
 
       <div className="components-detail-preview space-y-4">
         <div className="components-detail-panel rounded-2xl border border-border bg-card p-4">
-        {activePane === "preview" ? (
+        {activePane === "video" ? (
+          previewRestricted ? (
+            <div
+              className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
+              style={{ minHeight: DETAIL_PANEL_HEIGHT }}
+            >
+              <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+                <div className="text-xs font-semibold tracking-wide text-muted-foreground">
+                  GATED COMPONENT
+                </div>
+                <div className="mt-2 text-sm text-muted-foreground">
+                  Video preview is disabled for gated components to avoid exposing protected assets.
+                </div>
+                <Button
+                  type="button"
+                  className="mt-4 w-full rounded-full"
+                  onClick={() => (window.location.href = "/pricing")}
+                >
+                  Upgrade to Pro
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border bg-[#05070b]" style={{ height: DETAIL_PANEL_HEIGHT }}>
+              <video
+                controls
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                poster={videoPosterSrc}
+                src={videoSrc}
+                className="h-full w-full bg-[#05070b] object-contain"
+              />
+            </div>
+          )
+        ) : activePane === "preview" ? (
           previewRestricted ? (
             <div
               className="flex items-center justify-center rounded-xl border border-dashed border-border bg-muted p-6 text-center"
