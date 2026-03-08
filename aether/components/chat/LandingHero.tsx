@@ -226,11 +226,11 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
     if (viewState === ViewState.LANDING) {
         return (
             <div className="build-landing flex-1 flex flex-col h-full w-full overflow-y-scroll custom-scrollbar bg-transparent relative selection:bg-primary selection:text-primary-foreground">
-                <div className="build-landing__grid absolute inset-0 pointer-events-none select-none" />
-                <div className="build-landing__ambient absolute inset-0 pointer-events-none select-none" />
 
 	                {/* HERO SECTION - Leave a small peek for projects below */}
 	                <div className="build-landing__hero min-h-[calc(100dvh-200px)] flex flex-col items-center justify-center p-6 relative z-10">
+                        <div className="build-landing__grid absolute inset-0 pointer-events-none select-none" />
+                        <div className="build-landing__ambient absolute inset-0 pointer-events-none select-none" />
 
                     <div className="build-landing__hero-inner w-full max-w-3xl flex flex-col items-center gap-6 -mt-12">
                         <motion.div

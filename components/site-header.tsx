@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ApiKeysModal } from "@/aether/components/ApiKeysModal";
 import { AuthModal } from "@/aether/components/AuthModal";
-import { Logo } from "@/aether/components/ui/Logo";
 import { Icons } from "@/aether/components/ui/Icons";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
@@ -13,8 +12,8 @@ import { loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -535,7 +534,7 @@ export function SiteHeader() {
                 </Label>
                 <div className="site-header__profile-panel-slug flex h-10 items-center overflow-hidden rounded-lg border border-white/10 bg-black/25">
                   <span className="site-header__profile-panel-slug-prefix border-r border-white/10 px-3 text-sm text-muted-foreground">
-                    aether.build/
+                    badger.build/
                   </span>
                   <input
                     value={profileSlug}
@@ -633,16 +632,10 @@ export function SiteHeader() {
         }`}
       >
         <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center">
-              <Logo className="h-6 w-6" />
+          <Link href="/" className="flex items-center gap-0">
+            <span className="brand-wordmark text-foreground text-[1.1rem]">
+              {siteConfig.name.toLowerCase()}
             </span>
-            <span className="text-foreground text-sm font-semibold tracking-tight">
-              Aether
-            </span>
-            <Badge variant="secondary" className="rounded-full text-[10px]">
-              Beta
-            </Badge>
           </Link>
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
             {siteConfig.nav.map((item) => (

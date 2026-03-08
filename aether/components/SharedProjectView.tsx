@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Icons } from './ui/Icons';
-import { Logo } from './ui/Logo';
 import { File } from '../types';
 import { getPreviewHtml } from '../lib/siteFiles';
 import { exportProjectAsZip } from '../lib/exportProject';
@@ -189,9 +188,8 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                         </button>
                     )}
                     <div className="group relative flex items-center gap-2 px-4 py-2 bg-background rounded-full border border-border micro cursor-pointer shadow-sm hover:bg-muted" onClick={onBack}>
-                        <Logo className="w-4 h-4 relative z-10" />
                         <span className="text-xs font-medium text-muted-foreground relative z-10">Built with</span>
-                        <span className="font-semibold text-sm tracking-tight text-foreground relative z-10">Badger</span>
+                        <span className="brand-wordmark text-[1rem] text-foreground relative z-10">badger</span>
                         <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground relative z-10">Beta</span>
                     </div>
                 </div>

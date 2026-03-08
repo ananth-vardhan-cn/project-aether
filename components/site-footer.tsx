@@ -16,8 +16,8 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
     <footer className="bg-background border-t">
       <div className="mx-auto grid w-full max-w-[1200px] gap-8 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_1fr_1fr]">
         <div>
-          <p className="text-foreground text-sm font-semibold tracking-tight">
-            {siteConfig.name}
+          <p className="brand-wordmark text-foreground text-[1.05rem]">
+            {siteConfig.name.toLowerCase()}
           </p>
           <p className="text-muted-foreground mt-3 max-w-sm text-sm">
             {siteConfig.description}

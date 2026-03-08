@@ -1,6 +1,5 @@
 import React from 'react';
 import { Icons } from './ui/Icons';
-import { Logo } from './ui/Logo';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -70,8 +69,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 ) : (
                     <div className="px-2">
                         <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
-                            <Logo className="w-5 h-5" />
-                            <span className="text-foreground">Badger</span>
+                            <span className="brand-wordmark text-[1.02rem] text-foreground">badger</span>
                             <Badge variant="secondary" className="rounded-full text-[10px]">
                                 Beta
                             </Badge>
