@@ -60,6 +60,7 @@ export type ComponentSummary = {
   viewsCount?: number;
   remixesCount?: number;
   downloadsCount?: number;
+  backgroundKind?: "unicornstudio" | "video";
   background?: string; // hex without leading "#"
   thumbnailFile?: string; // stored alongside the component (e.g. thumb.png)
   createdAt: string;

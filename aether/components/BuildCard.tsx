@@ -62,14 +62,13 @@ export const LiveBuildProgressCard: React.FC<LiveBuildProgressCardProps> = ({
     );
 
     const completedFileCount = fileSteps.filter((step) => step.status === 'completed').length;
-    const currentStep = [...visibleSteps].reverse().find((step) => step.status === 'in-progress') ?? visibleSteps[0] ?? null;
-    const statusLabel = currentStep?.label || 'Analyzing requirements';
     const displayPlan = String(buildPlan || '').trim();
+    const hasOnlyInitStep = visibleSteps.length === 0 || (visibleSteps.length === 1 && visibleSteps[0].id === 'init');
 
     return (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
             {!isAutoFixing && (
-                <div className="flex items-center gap-2 mb-2">
+                <div className="flex items-center gap-2 mb-3">
                     <span className="text-base font-semibold tracking-tight text-foreground">Badger</span>
                 </div>
             )}
@@ -81,6 +80,13 @@ export const LiveBuildProgressCard: React.FC<LiveBuildProgressCardProps> = ({
                 </div>
             )}
 
+            {!isAutoFixing && !displayPlan && hasOnlyInitStep && (
+                <div className="flex items-center gap-3 mb-4">
+                    <div className="w-5 h-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                    <span className="text-sm text-muted-foreground animate-pulse">Thinking...</span>
+                </div>
+            )}
+
             {displayPlan ? (
                 <motion.div
                     initial={{ opacity: 0, y: 6 }}
@@ -89,65 +95,58 @@ export const LiveBuildProgressCard: React.FC<LiveBuildProgressCardProps> = ({
                 >
                     {displayPlan}
                 </motion.div>
-            ) : (
-                <div className="mb-4 text-sm leading-relaxed text-muted-foreground">
-                    Reviewing the request and laying out the first files.
-                </div>
-            )}
+            ) : null}
 
-            <div className="rounded-2xl border border-border/70 bg-card/40 px-4 py-3">
-                <div className="flex flex-wrap items-center gap-3 mb-3">
-                    <div className="relative flex items-center justify-center w-5 h-5">
-                        <div className="absolute h-2.5 w-2.5 rounded-full bg-primary animate-ping opacity-40" />
-                        <div className="h-2 w-2 rounded-full bg-primary" />
-                    </div>
-                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-primary">
-                        Live Updates
-                    </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                        {statusLabel}
-                    </span>
-                    {fileSteps.length > 0 && (
-                        <span className="rounded-full bg-muted px-2.5 py-1 text-[10px] font-mono text-muted-foreground">
-                            {completedFileCount}/{fileSteps.length} files
+            {visibleSteps.length > 0 && !hasOnlyInitStep && (
+                <div className="mt-3">
+                    <div className="flex items-center gap-3 mb-3">
+                        <div className="relative flex items-center justify-center w-5 h-5">
+                            <div className="absolute h-2.5 w-2.5 rounded-full bg-primary animate-ping opacity-75" />
+                            <div className="h-2 w-2 rounded-full bg-primary" />
+                        </div>
+                        <span className="font-mono text-xs uppercase tracking-wider text-primary font-bold">
+                            Building Project
                         </span>
-                    )}
-                </div>
+                        <span className="text-muted-foreground text-xs font-mono">
+                            {completedFileCount}/{visibleSteps.length} files
+                        </span>
+                    </div>
 
-                <div className="space-y-1.5 max-h-[320px] overflow-y-auto custom-scrollbar">
-                    {visibleSteps.map((step) => (
-                        <div key={step.id} className="flex items-center gap-3 py-2 text-xs font-mono">
-                            <div className="h-5 w-5 shrink-0 flex items-center justify-center">
-                                {step.status === 'completed' ? (
-                                    <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-                                        <Icons.Check size={12} strokeWidth={3} />
-                                    </div>
-                                ) : step.status === 'in-progress' ? (
-                                    <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                                ) : (
-                                    <div className="h-5 w-5 rounded-full border border-border bg-card" />
+                    <div className="space-y-1.5 max-h-[350px] overflow-y-auto custom-scrollbar">
+                        {visibleSteps.map((step) => (
+                            <div key={step.id} className="flex items-center gap-3 py-2 text-xs font-mono">
+                                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                                    {step.status === 'completed' ? (
+                                        <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                                            <Icons.Check size={12} strokeWidth={3} />
+                                        </div>
+                                    ) : step.status === 'in-progress' ? (
+                                        <div className="w-5 h-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                                    ) : (
+                                        <div className="w-5 h-5 rounded-full border border-border bg-card" />
+                                    )}
+                                </div>
+
+                                <span className={`flex-1 truncate ${step.status === 'completed' ? 'text-muted-foreground' : step.status === 'in-progress' ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                    {step.label}
+                                </span>
+
+                                {step.lineCount && step.lineCount > 0 && (
+                                    <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                                        {step.lineCount} lines
+                                    </span>
+                                )}
+
+                                {step.status === 'in-progress' && (
+                                    <span className="text-[10px] text-primary animate-pulse">
+                                        writing...
+                                    </span>
                                 )}
                             </div>
-
-                            <span className={`flex-1 truncate ${step.status === 'completed' ? 'text-muted-foreground' : step.status === 'in-progress' ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                {step.label}
-                            </span>
-
-                            {step.lineCount && step.lineCount > 0 && (
-                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                                    {step.lineCount} lines
-                                </span>
-                            )}
-
-                            {step.status === 'in-progress' && (
-                                <span className="text-[10px] text-primary animate-pulse">
-                                    live
-                                </span>
-                            )}
-                        </div>
-                    ))}
+                        ))}
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 };

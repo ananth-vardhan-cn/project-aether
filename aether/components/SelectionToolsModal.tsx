@@ -1805,9 +1805,14 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                                         <div className="grid grid-cols-2 gap-3">
                                             {backgroundPresets.map((preset) => {
                                                 const selected =
-                                                    preset.kind === 'unicornstudio' &&
-                                                    activeBackground?.kind === 'unicornstudio' &&
-                                                    activeBackground.projectId === preset.projectId;
+                                                    preset.kind === 'unicornstudio'
+                                                        ? activeBackground?.kind === 'unicornstudio' &&
+                                                          activeBackground.projectId === preset.projectId
+                                                        : preset.kind === 'video'
+                                                            ? activeBackground?.kind === 'video' &&
+                                                              activeBackground.url === preset.url
+                                                            : activeBackground?.kind === 'image' &&
+                                                              activeBackground.url === preset.url;
                                                 return (
                                                     <button
                                                         key={preset.id}
@@ -1849,7 +1854,11 @@ export function SelectionToolsModal(props: SelectionToolsModalProps) {
                                                                 {preset.title}
                                                             </div>
                                                             <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                                                {preset.kind === 'unicornstudio' ? 'UnicornStudio' : 'Background'}
+                                                                {preset.kind === 'unicornstudio'
+                                                                    ? 'UnicornStudio'
+                                                                    : preset.kind === 'video'
+                                                                        ? 'Uploaded Video'
+                                                                        : 'Background'}
                                                             </div>
                                                         </div>
                                                     </button>

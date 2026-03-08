@@ -33,13 +33,17 @@ export function coerceComponentCodeObjectPath(slug: string, pathValue: unknown) 
   return normalizedPath === getExpectedComponentCodePath(normalizedSlug) ? normalizedPath : null;
 }
 
-export function coerceComponentThumbnailObjectPath(slug: string, pathValue: unknown) {
+export function coerceComponentAssetObjectPath(slug: string, pathValue: unknown) {
   const normalizedSlug = normalizeComponentStorageSlug(slug);
   if (!normalizedSlug) return null;
   const normalizedPath = normalizeObjectPath(pathValue);
   if (!normalizedPath || hasUnsafeSegments(normalizedPath)) return null;
   const expectedPrefix = `${COMPONENTS_PREFIX}/${normalizedSlug}/`;
   return normalizedPath.startsWith(expectedPrefix) ? normalizedPath : null;
+}
+
+export function coerceComponentThumbnailObjectPath(slug: string, pathValue: unknown) {
+  return coerceComponentAssetObjectPath(slug, pathValue);
 }
 
 export function coerceTemplateFilePath(pathValue: unknown) {

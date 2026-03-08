@@ -1403,6 +1403,7 @@ export function BuildingWorkspace({
         pendingPageGeneration,
         createProject,
         updateProject,
+        refreshProjects,
         saveVersion,
         sessionTokenCountRef,
         setShowAuthModal,

@@ -7,6 +7,7 @@ type CoverMediaProps = {
   src: string;
   alt: string;
   className?: string;
+  fit?: "contain" | "cover";
   loading?: "eager" | "lazy";
   referrerPolicy?: React.ImgHTMLAttributes<HTMLImageElement>["referrerPolicy"];
 };
@@ -18,6 +19,7 @@ export function CoverMedia({
   src,
   alt,
   className,
+  fit = "contain",
   loading = "lazy",
   referrerPolicy,
 }: CoverMediaProps) {
@@ -34,7 +36,10 @@ export function CoverMedia({
         alt={alt}
         loading={loading}
         referrerPolicy={referrerPolicy}
-        className="absolute inset-0 h-full w-full object-contain"
+        className={cn(
+          "absolute inset-0 h-full w-full",
+          fit === "cover" ? "object-cover" : "object-contain"
+        )}
         decoding="async"
       />
     </div>

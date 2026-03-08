@@ -11,16 +11,32 @@ export async function GET() {
     ...preset,
   }));
 
-  const fromComponents = backgroundItems.map((entry) => ({
-    id: `component-${entry.slug}`,
-    title: entry.title,
-    kind: "unicornstudio" as const,
-    projectId: entry.unicornstudioProjectId,
-    pro: Boolean(entry.premium),
-    alphaMask: 80,
-    previewClassName: previewClassNameForSeed(entry.unicornstudioProjectId),
-    thumbnailUrl: entry.thumbnailFile ? `/api/components/${encodeURIComponent(entry.slug)}/thumb` : undefined,
-  }));
+  const fromComponents = backgroundItems.map((entry) => {
+    const thumbnailUrl = entry.thumbnailFile
+      ? `/api/components/${encodeURIComponent(entry.slug)}/thumb`
+      : undefined;
+    if (entry.kind === "video") {
+      return {
+        id: `component-${entry.slug}`,
+        title: entry.title,
+        kind: "video" as const,
+        url: `/api/components/${encodeURIComponent(entry.slug)}/video`,
+        pro: Boolean(entry.premium),
+        thumbnailUrl,
+      };
+    }
+
+    return {
+      id: `component-${entry.slug}`,
+      title: entry.title,
+      kind: "unicornstudio" as const,
+      projectId: entry.unicornstudioProjectId,
+      pro: Boolean(entry.premium),
+      alphaMask: 80,
+      previewClassName: previewClassNameForSeed(entry.unicornstudioProjectId),
+      thumbnailUrl,
+    };
+  });
 
   return NextResponse.json({
     items: [...base, ...fromComponents],

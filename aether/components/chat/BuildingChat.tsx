@@ -4,7 +4,6 @@ import { MessageRole, ViewState, AI_MODELS, type ChatAttachment } from '../../ty
 import { Icons } from '../ui/Icons';
 import { sanitizePrompt, getPromptLimits } from '../../lib/sanitize';
 import { getPreviewHtml } from '../../lib/siteFiles';
-import { summarizeBuildPlan } from '@/lib/build-summary';
 import { BuildSummaryCard, LiveBuildProgressCard, PersistedActionsCard } from '../BuildCard';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AssistantMessageActions } from './AssistantMessageActions';
@@ -15,6 +14,7 @@ import { EngagementMetrics } from '@/components/ui/engagement-metrics';
 import { BrowseCardSkeleton } from '@/components/ui/browse-card-skeleton';
 import { ImageWithSkeleton } from '@/components/ui/image-with-skeleton';
 import { Skeleton } from '@/components/ui/skeleton';
+import { summarizeBuildPlan } from '@/lib/build-summary';
 import type { MarketplaceTemplate } from '@/lib/marketplace-types';
 import type { ChatInterfaceProps } from './chatInterfaceTypes';
 import { Repeat2 } from 'lucide-react';
@@ -162,12 +162,11 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
     const canExpandTrendingTemplates = trendingTemplates.length > 3;
     const canExpandFreeTemplates = freeTemplates.length > 3;
     const canExpandProTemplates = proTemplates.length > 3;
+    const formattedBuildPlan = useMemo(() => summarizeBuildPlan(buildPlan), [buildPlan]);
     const hasProjectContext = currentFiles.length > 0;
     const emptyStateMessage = hasProjectContext
         ? 'What do you want to change on this page? I can update layout, copy, sections, and styling.'
         : 'What do you want to create? I can generate a live preview of your app.';
-    const formattedBuildPlan = useMemo(() => summarizeBuildPlan(buildPlan), [buildPlan]);
-
     useEffect(() => {
         if (landingProjects.length <= 3) setShowAllLandingProjects(false);
     }, [landingProjects.length]);

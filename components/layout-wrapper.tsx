@@ -11,7 +11,7 @@ export function LayoutWrapper({ children }: { children: ReactNode }) {
     <div
       className={
         isStudio
-          ? "bg-background text-foreground relative h-screen overflow-hidden"
+          ? "bg-[#0a0a0a] text-foreground relative h-screen overflow-hidden"
           : "bg-background text-foreground relative min-h-screen"
       }
     >

@@ -625,7 +625,13 @@ export function SiteHeader() {
           </div>
         </DialogContent>
       </Dialog>
-      <header className="site-header bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 border-b backdrop-blur">
+      <header
+        className={`site-header sticky top-0 z-50 border-b backdrop-blur ${
+          isStudioPage
+            ? "bg-[#0a0a0a]/95 supports-[backdrop-filter]:bg-[#0a0a0a]/92"
+            : "bg-background/80 supports-[backdrop-filter]:bg-background/60"
+        }`}
+      >
         <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center">
