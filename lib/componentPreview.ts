@@ -98,6 +98,17 @@ function shouldCenterSnippetPreview(html: string) {
   return source.length <= 6000;
 }
 
+function getReadableForeground(background: string) {
+  const normalized = background.replace(/^#/, "").trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) return "#ffffff";
+
+  const red = Number.parseInt(normalized.slice(0, 2), 16);
+  const green = Number.parseInt(normalized.slice(2, 4), 16);
+  const blue = Number.parseInt(normalized.slice(4, 6), 16);
+  const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+  return luminance > 0.55 ? "#111111" : "#ffffff";
+}
+
 export function buildComponentSrcDoc(
   component: Pick<ComponentDetail, "code" | "background"> & { stage?: PreviewStage }
 ) {
@@ -106,7 +117,7 @@ export function buildComponentSrcDoc(
   const background = String(component.background || "").replace(/^#/, "").trim();
   const customBg = /^[0-9a-fA-F]{6}$/.test(background) ? `#${background}` : "#0b0b0b";
   const bg = stage === "dark" ? "#0b0b0b" : customBg;
-  const fg = "#ffffff";
+  const fg = stage === "dark" ? "#ffffff" : getReadableForeground(customBg);
   const fontsHead = buildFontsHead(rawCode);
 
   // UnicornStudio embeds are typically used as backgrounds and often ship with `-z-10` classes.

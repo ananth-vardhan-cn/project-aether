@@ -30,7 +30,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     const admin = getSupabaseAdminClient();
     const { data, error } = await admin
       .from("components_library")
-      .select("slug,code_path,background,is_public")
+      .select("slug,code_path,is_public")
       .eq("slug", slug)
       .eq("is_public", true)
       .maybeSingle();
@@ -54,12 +54,8 @@ export async function GET(request: Request, { params }: RouteProps) {
     const buf = Buffer.from(await file.arrayBuffer());
     const code = buf.toString("utf-8");
 
-    const backgroundRaw = asString((data as Record<string, unknown>)["background"]).trim();
-    const background = backgroundRaw ? backgroundRaw.replace(/^#/, "").toLowerCase() : undefined;
-
     const html = buildComponentSrcDoc({
       code,
-      background,
       stage: "dark",
     });
 
