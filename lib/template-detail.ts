@@ -6,34 +6,34 @@ import type {
 
 export const TEMPLATE_DETAIL_FAQS = [
   {
-    question: "How do I use this template?",
+    question: "What happens when I use this template?",
     answer:
-      "Open the template, remix it into your workspace, and customize copy, visuals, and sections to match your brand before publishing.",
+      "Badger creates a new project in Studio from the template, then opens that copy so you can keep editing it.",
   },
   {
-    question: "Can I customize every section?",
+    question: "Do I need to sign in to remix it?",
     answer:
-      "Yes. You can edit layout, typography, colors, and content for each section after importing the template.",
+      "Yes. Free templates can be remixed after signing in. Pro templates also require active Pro access before the remix action is enabled.",
   },
   {
-    question: "What happens on mobile screens?",
+    question: "Can I customize the remixed site?",
     answer:
-      "Templates are built to be responsive. Always preview on multiple breakpoints and make final spacing tweaks before launch.",
+      "Yes. Once it opens in Studio, you can edit copy, layout, images, files, and page content before publishing or exporting.",
   },
   {
-    question: "Can I connect this with CMS content?",
+    question: "Will the original template be affected?",
     answer:
-      "Yes. Dynamic pages can bind to CMS collections so repeated content can be managed from a central collection.",
+      "No. Remixing creates your own project copy and leaves the marketplace listing and source template unchanged.",
   },
   {
-    question: "Can I publish with my own domain?",
+    question: "Why can some templates not be remixed?",
     answer:
-      "Yes, custom domains are supported where available in your plan and project publish settings.",
+      "Creators can disable source remixing, and Pro templates require plan access. If a template is private or source sharing is disabled, Badger blocks the remix.",
   },
   {
-    question: "How do I duplicate this project?",
+    question: "Can I publish or export the result?",
     answer:
-      "Use remix or duplicate to create a copy in your workspace, then edit and publish your own version.",
+      "Yes. After remixing, Studio gives you the available Publish and Export controls for that project, including HTML or ZIP export where available.",
   },
 ] as const;
 

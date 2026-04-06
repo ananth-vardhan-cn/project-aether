@@ -12,7 +12,6 @@ import type { PendingPrompt } from './BuildingWorkspace';
 import { timeToNextPaint } from './lib/perf';
 
 const AuthModal = dynamic(() => import('./components/AuthModal').then((mod) => mod.AuthModal), { ssr: false });
-const ApiKeysModal = dynamic(() => import('./components/ApiKeysModal').then((mod) => mod.ApiKeysModal), { ssr: false });
 const SharedProjectView = dynamic(() => import('./components/SharedProjectView').then((mod) => mod.SharedProjectView), { ssr: false });
 
 const BuildingWorkspace = dynamic(
@@ -23,7 +22,6 @@ const BuildingWorkspace = dynamic(
 export default function App() {
   const { user, session, loading: authLoading, signIn, signUp, signInWithGoogle, isAuthenticated } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showApiKeysModal, setShowApiKeysModal] = useState(false);
   const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
 
   const {
@@ -38,11 +36,7 @@ export default function App() {
     unpinProject,
   } = useProjectStore({ userId: user?.id, userEmail: user?.email, isAuthenticated });
 
-  const { configuredProviders, byokManagementEnabled } = useProviderAccess();
-  const handleOpenApiKeys = useCallback(() => {
-    if (!byokManagementEnabled) return;
-    setShowApiKeysModal(true);
-  }, [byokManagementEnabled]);
+  const { configuredProviders } = useProviderAccess();
 
   const [viewState, setViewState] = useState<ViewState>(ViewState.LANDING);
   const previousViewStateRef = useRef<ViewState>(ViewState.LANDING);
@@ -151,13 +145,6 @@ export default function App() {
         />
       ) : null}
 
-      {byokManagementEnabled && showApiKeysModal ? (
-        <ApiKeysModal
-          isOpen={showApiKeysModal}
-          onClose={() => setShowApiKeysModal(false)}
-        />
-      ) : null}
-
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         <div
           className="flex flex-col w-full h-full"
@@ -177,7 +164,6 @@ export default function App() {
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             configuredProviders={configuredProviders}
-            onApiKeysClick={byokManagementEnabled ? handleOpenApiKeys : undefined}
           />
         </div>
 
@@ -204,7 +190,6 @@ export default function App() {
             setSelectedModel={setSelectedModel}
             configuredProviders={configuredProviders}
             onAuthClick={() => setShowAuthModal(true)}
-            onApiKeysClick={byokManagementEnabled ? handleOpenApiKeys : undefined}
             pendingPrompt={pendingPrompt}
             consumePendingPrompt={() => setPendingPrompt(null)}
           />
