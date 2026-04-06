@@ -7,6 +7,8 @@ import {
 } from "@/lib/images-library";
 import { Suspense } from "react";
 
+export const dynamic = "force-dynamic";
+
 function toImageSet(item: ImageLibraryAsset): ImageSet | null {
   const id = String(item.id || "").trim();
   const src = String(item.url || "").trim();

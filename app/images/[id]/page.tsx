@@ -8,6 +8,8 @@ import {
 } from "@/lib/images-library";
 import { Suspense } from "react";
 
+export const dynamic = "force-dynamic";
+
 type ImageDetailPageProps = {
   params: Promise<{ id: string }>;
 };
