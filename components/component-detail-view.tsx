@@ -113,7 +113,7 @@ export function ComponentDetailView({
   }, [inlineCopyStatus]);
 
   const previewSrc = useMemo(
-    () => `/api/components/${encodeURIComponent(item.slug)}/preview?stage=dark`,
+    () => `/api/components/${encodeURIComponent(item.slug)}/preview`,
     [item.slug]
   );
   const videoSrc = useMemo(

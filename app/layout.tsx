@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
-import Script from "next/script";
+import { Suspense } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { siteConfig } from "@/lib/site-config";
@@ -17,46 +16,25 @@ export const metadata: Metadata = {
   description: siteConfig.description,
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
-  const cookieTheme = cookieStore.get("theme")?.value;
-  const initialTheme = cookieTheme === "light" || cookieTheme === "dark" ? cookieTheme : null;
-  const htmlClassName = initialTheme === "dark" ? "dark" : undefined;
-
-  const themeScript = `
-(() => {
-  try {
-    const stored = localStorage.getItem("theme");
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const theme = stored === "light" || stored === "dark" ? stored : (prefersDark ? "dark" : "light");
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.style.colorScheme = theme;
-    document.cookie = "theme=" + theme + "; path=/; max-age=31536000; samesite=lax";
-  } catch (_) {}
-})();
-`;
-
   return (
     <html
       lang="en"
-      className={htmlClassName}
-      style={initialTheme ? ({ colorScheme: initialTheme } as React.CSSProperties) : undefined}
+      className="dark"
+      style={{ colorScheme: "dark" } as React.CSSProperties}
       suppressHydrationWarning
     >
       <body
         className={`bg-background text-foreground font-sans antialiased ${fontVariables}`}
       >
-        <Script
-          id="theme-init"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{ __html: themeScript }}
-        />
         <LayoutWrapper>
-          <SiteHeader />
+          <Suspense fallback={null}>
+            <SiteHeader />
+          </Suspense>
           <MainShell>{children}</MainShell>
           <SiteFooter />
         </LayoutWrapper>

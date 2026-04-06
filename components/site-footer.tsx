@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/aether/hooks/useAuth";
+import { DiscordLinkButton } from "@/components/discord-link-button";
 import { siteConfig } from "@/lib/site-config";
 
 type SiteFooterProps = {
@@ -12,6 +14,7 @@ type FooterLink = {
   title: string;
   href?: string;
   note?: string;
+  kind?: "discord";
 };
 
 type FooterSection = {
@@ -21,6 +24,7 @@ type FooterSection = {
 
 export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
   const pathname = usePathname();
+  const { user, session } = useAuth();
   if (!forceVisible && (pathname.startsWith("/studio") || pathname.startsWith("/share"))) return null;
 
   const year = new Date().getFullYear();
@@ -51,9 +55,9 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
         { title: "Email support", href: supportHref },
         { title: "Report a bug", href: bugReportHref },
         { title: "Request a feature", href: featureRequestHref },
-        siteConfig.discordUrl
-          ? { title: "Discord", href: siteConfig.discordUrl }
-          : { title: "Discord", note: "soon" },
+        ...(user && session?.access_token
+          ? [{ title: "Discord", kind: "discord" as const }]
+          : []),
         { title: "Terms", note: "soon" },
         { title: "Privacy", note: "soon" },
       ],
@@ -85,7 +89,15 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
                 <p className="text-sm font-semibold text-foreground">{section.title}</p>
                 <div className="mt-3 flex flex-col gap-2.5">
                   {section.links.map((item) => (
-                    item.href ? (
+                    item.kind === "discord" ? (
+                      <DiscordLinkButton
+                        key={item.title}
+                        accessToken={session?.access_token}
+                        className="w-fit text-left text-muted-foreground transition-colors hover:text-primary"
+                      >
+                        {item.title}
+                      </DiscordLinkButton>
+                    ) : item.href ? (
                       <Link
                         key={item.title}
                         href={item.href}

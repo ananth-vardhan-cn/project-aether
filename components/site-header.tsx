@@ -9,8 +9,8 @@ import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
 import { loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
+import { DiscordLinkButton } from "@/components/discord-link-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -670,21 +670,18 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {siteConfig.discordUrl ? (
-              <Link
-                href={siteConfig.discordUrl}
-                target="_blank"
-                rel="noreferrer"
+            {user && session?.access_token ? (
+              <DiscordLinkButton
+                accessToken={session.access_token}
                 aria-label="Join the Badger Discord"
                 title="Join Discord"
                 className="site-header__discord-link inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98]"
               >
                 <DiscordIcon className="size-[17px] translate-y-[2px]" />
-              </Link>
+              </DiscordLinkButton>
             ) : null}
           </nav>
           <div className="flex items-center gap-1.5">
-            <ThemeToggle />
             <div ref={profileRef} className="site-header__profile relative flex items-center gap-2">
               <Button
                 type="button"
@@ -872,17 +869,15 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {siteConfig.discordUrl ? (
-              <Link
-                href={siteConfig.discordUrl}
-                target="_blank"
-                rel="noreferrer"
+            {user && session?.access_token ? (
+              <DiscordLinkButton
+                accessToken={session.access_token}
                 aria-label="Join the Badger Discord"
                 title="Join Discord"
                 className="inline-flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
               >
                 <DiscordIcon className="size-[17px] translate-y-[2px]" />
-              </Link>
+              </DiscordLinkButton>
             ) : null}
           </nav>
         </div>
