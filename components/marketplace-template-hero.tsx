@@ -7,6 +7,7 @@ import { Eye, Files, Repeat2 } from "lucide-react";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { ModelSelector } from "@/aether/components/ModelSelector";
 import { AI_MODELS, type AIModel } from "@/aether/types";
+import { getAppManagedProviderAvailability } from "@/aether/lib/provider-access";
 import { MarketplaceTemplateViewer } from "@/components/marketplace-template-viewer";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,6 +20,7 @@ type Entitlements = {
 
 const MARKETPLACE_RETURN_CONTEXT_KEY = "marketplace:return-context";
 const MARKETPLACE_RESTORE_SCROLL_KEY = "marketplace:restore-scroll";
+const APP_MANAGED_PROVIDER_AVAILABILITY = getAppManagedProviderAvailability();
 
 type MarketplaceTemplateHeroProps = {
   slug: string;
@@ -371,7 +373,7 @@ export function MarketplaceTemplateHero({
                   <ModelSelector
                     selectedModel={remixModel}
                     onSelectModel={setRemixModel}
-                    configuredProviders={{ gemini: true, anthropic: true, openai: true }}
+                    configuredProviders={APP_MANAGED_PROVIDER_AVAILABILITY}
                     disabled={isStartingRemix}
                     showDetailsPanel={false}
                   />

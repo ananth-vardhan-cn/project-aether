@@ -98,10 +98,7 @@ export default async function CreatorProfilePage({
             )}
 
             <div className="min-w-0 flex-1">
-              <p className="profile-page__eyebrow text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Creator Profile
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="profile-page__title truncate text-3xl font-semibold leading-tight text-foreground md:text-5xl">
                   {creatorName}
                 </h1>

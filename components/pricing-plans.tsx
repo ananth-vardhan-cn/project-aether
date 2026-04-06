@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type Billing = "monthly" | "annual";
 type BillingProvider = "razorpay" | "stripe";
+const DEFAULT_BILLING_PROVIDER: BillingProvider = "razorpay";
 
 type Plan = {
   key: "free" | "pro" | "plus" | "ultra";
@@ -94,12 +95,12 @@ export function PricingPlans(props: {
   isPro?: boolean;
 }) {
   const [billing, setBilling] = useState<Billing>("monthly");
-  const providerPickerEnabled = process.env.NEXT_PUBLIC_BILLING_PROVIDER_PICKER === "true" || process.env.NODE_ENV !== "production";
+  const providerPickerEnabled = process.env.NEXT_PUBLIC_BILLING_PROVIDER_PICKER === "true";
   const [providerPickerPlan, setProviderPickerPlan] = useState<Exclude<Plan["key"], "free"> | null>(null);
   const [providerSelection, setProviderSelection] = useState<BillingProvider>(() => {
-    if (typeof window === "undefined") return "stripe";
+    if (typeof window === "undefined" || !providerPickerEnabled) return DEFAULT_BILLING_PROVIDER;
     const stored = window.localStorage.getItem("aether:billing_provider_override");
-    return stored === "razorpay" || stored === "stripe" ? stored : "stripe";
+    return stored === "razorpay" || stored === "stripe" ? stored : DEFAULT_BILLING_PROVIDER;
   });
   const [activePlanRequest, setActivePlanRequest] = useState<Plan["key"] | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);

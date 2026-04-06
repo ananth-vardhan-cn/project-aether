@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { ApiKeysModal } from "@/aether/components/ApiKeysModal";
 import { AuthModal } from "@/aether/components/AuthModal";
 import { Icons } from "@/aether/components/ui/Icons";
 import { useAuth } from "@/aether/hooks/useAuth";
@@ -42,6 +41,17 @@ function formatPlanTierLabel(value: string) {
   return tier.toUpperCase();
 }
 
+function maskEmailForDisplay(value?: string | null) {
+  const email = String(value || "").trim();
+  const atIndex = email.indexOf("@");
+  if (atIndex <= 0) return email;
+
+  const local = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1);
+  const visibleLocalLength = Math.max(2, Math.ceil(local.length * 0.75));
+  return `${local.slice(0, visibleLocalLength)}•••@${domain}`;
+}
+
 function getUsageResetLabel(value?: string | null) {
   const parsed = value ? new Date(value) : null;
   const fallback = new Date();
@@ -53,6 +63,19 @@ function getUsageResetLabel(value?: string | null) {
     day: "numeric",
     year: "numeric",
   }).format(next);
+}
+
+function DiscordIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+      fill="currentColor"
+    >
+      <path d="M19.54 5.33A18.14 18.14 0 0 0 15.1 4c-.2.36-.42.84-.58 1.22a16.92 16.92 0 0 0-5.05 0A12.7 12.7 0 0 0 8.89 4a18.2 18.2 0 0 0-4.44 1.34C1.64 9.5.88 13.56 1.26 17.57A18.36 18.36 0 0 0 6.7 20.3c.44-.59.83-1.22 1.16-1.88-.64-.24-1.25-.54-1.82-.9.15-.11.3-.23.44-.35a13 13 0 0 0 11.04 0c.14.12.29.24.44.35-.57.36-1.18.66-1.82.9.33.66.72 1.29 1.16 1.88a18.3 18.3 0 0 0 5.45-2.73c.44-4.65-.74-8.67-3.21-12.24ZM8.52 15.12c-1.06 0-1.93-.96-1.93-2.14s.85-2.14 1.93-2.14 1.95.97 1.93 2.14c0 1.18-.86 2.14-1.93 2.14Zm6.96 0c-1.06 0-1.93-.96-1.93-2.14s.85-2.14 1.93-2.14 1.95.97 1.93 2.14c0 1.18-.85 2.14-1.93 2.14Z" />
+    </svg>
+  );
 }
 
 export function SiteHeader() {
@@ -83,7 +106,6 @@ export function SiteHeader() {
     signOut,
   } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showApiKeysModal, setShowApiKeysModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfilePanel, setShowProfilePanel] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -109,7 +131,9 @@ export function SiteHeader() {
     profile?.fullName?.trim() ||
     user?.email?.split("@")[0] ||
     "User";
-  const accountMainId = user?.email?.trim() || (user ? `user-${user.id.slice(0, 8)}` : "");
+  const accountMainId = user?.email?.trim()
+    ? maskEmailForDisplay(user.email)
+    : (user ? `user-${user.id.slice(0, 8)}` : "");
   const isLocationOverLimit = location.length > LOCATION_CHAR_LIMIT;
   const profileMenuItemClass =
     "site-header__profile-menu-item group flex h-10 w-full items-center justify-between rounded-lg px-2.5 text-left text-sm font-medium text-foreground transition hover:bg-white/5";
@@ -445,10 +469,6 @@ export function SiteHeader() {
         onGoogleSignIn={signInWithGoogle}
         context="site"
       />
-      <ApiKeysModal
-        isOpen={showApiKeysModal}
-        onClose={() => setShowApiKeysModal(false)}
-      />
       <Dialog open={showProfilePanel} onOpenChange={setShowProfilePanel}>
         <DialogContent
           className="site-header__profile-panel max-h-[88vh] w-[min(92vw,420px)] gap-0 overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 p-0 text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl"
@@ -650,6 +670,18 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
+            {siteConfig.discordUrl ? (
+              <Link
+                href={siteConfig.discordUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Join the Badger Discord"
+                title="Join Discord"
+                className="site-header__discord-link inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98]"
+              >
+                <DiscordIcon className="size-[17px] translate-y-[2px]" />
+              </Link>
+            ) : null}
           </nav>
           <div className="flex items-center gap-1.5">
             <ThemeToggle />
@@ -666,7 +698,7 @@ export function SiteHeader() {
                 variant="ghost"
                 size="icon"
                 className="site-header__profile-trigger size-8 rounded-full p-0"
-                title={user ? user.email || "Profile" : "Sign In"}
+                title={user ? accountMainId || "Profile" : "Sign In"}
               >
                 {user ? (
                   effectiveAvatarUrl ? (
@@ -807,20 +839,6 @@ export function SiteHeader() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setShowProfileMenu(false);
-                          setShowApiKeysModal(true);
-                        }}
-                        className={profileMenuItemClass}
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Icons.Key size={15} />
-                          API Keys
-                        </span>
-                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
-                      </button>
-                      <button
-                        type="button"
                         onClick={async () => {
                           await signOut();
                           setShowProfileMenu(false);
@@ -854,6 +872,18 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
+            {siteConfig.discordUrl ? (
+              <Link
+                href={siteConfig.discordUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Join the Badger Discord"
+                title="Join Discord"
+                className="inline-flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <DiscordIcon className="size-[17px] translate-y-[2px]" />
+              </Link>
+            ) : null}
           </nav>
         </div>
       </header>
