@@ -175,7 +175,6 @@ export function ComponentsBrowser({
   const [publishTagList, setPublishTagList] = useState<string[]>([]);
   const [publishCode, setPublishCode] = useState("");
   const [publishPreviewViewport, setPublishPreviewViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
-  const [publishPreviewTheme, setPublishPreviewTheme] = useState<"white" | "black">("black");
   const [publishRemixName, setPublishRemixName] = useState("");
   const [publishRemixUrl, setPublishRemixUrl] = useState("");
   const [publishBackgroundVideo, setPublishBackgroundVideo] = useState<File | null>(null);
@@ -544,7 +543,6 @@ export function ComponentsBrowser({
       setPublishTagList([]);
       setPublishCode("");
       setPublishPreviewViewport("desktop");
-      setPublishPreviewTheme("black");
       setPublishRemixName("");
       setPublishRemixUrl("");
       setPublishBackgroundVideo(null);
@@ -571,9 +569,9 @@ export function ComponentsBrowser({
         ? buildBackgroundVideoDraftDoc(publishBackgroundVideoPreviewUrl)
         : buildComponentSrcDoc({
             code: publishCode,
-            stage: publishPreviewTheme === "black" ? "dark" : "light",
+            stage: "dark",
           }),
-    [isPublishBackgroundVideoMode, publishBackgroundVideoPreviewUrl, publishCode, publishPreviewTheme]
+    [isPublishBackgroundVideoMode, publishBackgroundVideoPreviewUrl, publishCode]
   );
   const publishThumbnailPreviewUrl = useMemo(
     () => (publishThumbnail ? URL.createObjectURL(publishThumbnail) : null),
@@ -584,9 +582,8 @@ export function ComponentsBrowser({
       JSON.stringify({
         doc: publishPreviewDoc,
         viewport: publishPreviewViewport,
-        theme: publishPreviewTheme,
       }),
-    [publishPreviewDoc, publishPreviewTheme, publishPreviewViewport]
+    [publishPreviewDoc, publishPreviewViewport]
   );
   const isAutoThumbnailCurrent =
     publishThumbnailSource !== "auto" ||
@@ -969,26 +966,6 @@ export function ComponentsBrowser({
                         }`}
                       >
                         <Icon size={12} />
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="inline-flex items-center rounded-full border border-border bg-muted/50 p-1">
-                  {(["white", "black"] as const).map((theme) => {
-                    const active = publishPreviewTheme === theme;
-                    return (
-                      <button
-                        key={theme}
-                        type="button"
-                        onClick={() => setPublishPreviewTheme(theme)}
-                        className={`inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition ${
-                          active
-                            ? "bg-background text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {theme === "white" ? "White" : "Black"}
                       </button>
                     );
                   })}

@@ -19,9 +19,6 @@ function asString(value: unknown) {
 
 export async function GET(request: Request, { params }: RouteProps) {
   const { slug } = await params;
-  const url = new URL(request.url);
-  const stageParam = (url.searchParams.get("stage") || "").toLowerCase();
-  const stage = stageParam === "light" ? "light" : "dark";
 
   try {
     const gate = await getComponentGate(slug);
@@ -63,7 +60,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     const html = buildComponentSrcDoc({
       code,
       background,
-      stage,
+      stage: "dark",
     });
 
     return new NextResponse(html, {

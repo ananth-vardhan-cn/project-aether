@@ -1,6 +1,6 @@
 import type { ComponentDetail } from "@/lib/components-types";
 
-export type PreviewStage = "custom" | "light" | "dark";
+export type PreviewStage = "custom" | "dark";
 
 const FONT_MAP: Record<string, { family: string; google: string }> = {
   "font-geist": {
@@ -104,9 +104,9 @@ export function buildComponentSrcDoc(
   const rawCode = String(component.code || "");
   const stage = component.stage || "custom";
   const background = String(component.background || "").replace(/^#/, "").trim();
-  const customBg = /^[0-9a-fA-F]{6}$/.test(background) ? `#${background}` : "#ffffff";
-  const bg = stage === "dark" ? "#0b0b0b" : stage === "light" ? "#ffffff" : customBg;
-  const fg = stage === "dark" ? "#ffffff" : "#111111";
+  const customBg = /^[0-9a-fA-F]{6}$/.test(background) ? `#${background}` : "#0b0b0b";
+  const bg = stage === "dark" ? "#0b0b0b" : customBg;
+  const fg = "#ffffff";
   const fontsHead = buildFontsHead(rawCode);
 
   // UnicornStudio embeds are typically used as backgrounds and often ship with `-z-10` classes.

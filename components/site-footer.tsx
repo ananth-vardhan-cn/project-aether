@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
 
 type SiteFooterProps = {
@@ -21,6 +22,7 @@ type FooterSection = {
 
 export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
   const pathname = usePathname();
+  const { user } = useAuth();
   if (!forceVisible && (pathname.startsWith("/studio") || pathname.startsWith("/share"))) return null;
 
   const year = new Date().getFullYear();
@@ -51,9 +53,9 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
         { title: "Email support", href: supportHref },
         { title: "Report a bug", href: bugReportHref },
         { title: "Request a feature", href: featureRequestHref },
-        siteConfig.discordUrl
-          ? { title: "Discord", href: siteConfig.discordUrl }
-          : { title: "Discord", note: "soon" },
+        ...(user && siteConfig.discordUrl
+          ? [{ title: "Discord", href: siteConfig.discordUrl }]
+          : []),
         { title: "Terms", note: "soon" },
         { title: "Privacy", note: "soon" },
       ],

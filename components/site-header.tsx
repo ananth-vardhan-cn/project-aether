@@ -10,7 +10,6 @@ import { siteConfig } from "@/lib/site-config";
 import { loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -670,7 +669,7 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {siteConfig.discordUrl ? (
+            {user && siteConfig.discordUrl ? (
               <Link
                 href={siteConfig.discordUrl}
                 target="_blank"
@@ -684,7 +683,6 @@ export function SiteHeader() {
             ) : null}
           </nav>
           <div className="flex items-center gap-1.5">
-            <ThemeToggle />
             <div ref={profileRef} className="site-header__profile relative flex items-center gap-2">
               <Button
                 type="button"
@@ -872,7 +870,7 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {siteConfig.discordUrl ? (
+            {user && siteConfig.discordUrl ? (
               <Link
                 href={siteConfig.discordUrl}
                 target="_blank"
