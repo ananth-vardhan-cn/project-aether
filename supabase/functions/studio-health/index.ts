@@ -72,22 +72,7 @@ serve(async (req) => {
 
     const checks: CheckResult[] = [];
 
-    // 1) user_api_keys table + columns used by Studio
-    {
-      const { error } = await supabase
-        .from("user_api_keys")
-        .select("provider, user_id, encrypted_key, secret_id")
-        .eq("user_id", user.id)
-        .limit(1);
-
-      checks.push({
-        name: "db.user_api_keys.columns",
-        ok: !error,
-        detail: error?.message,
-      });
-    }
-
-    // 2) projects table columns used by Studio
+    // 1) projects table columns used by Studio
     {
       const { error } = await supabase
         .from("projects")
@@ -102,7 +87,7 @@ serve(async (req) => {
       });
     }
 
-    // 3) generation_sessions table presence (used by realtime mode)
+    // 2) generation_sessions table presence (used by realtime mode)
     {
       const { error } = await supabase
         .from("generation_sessions")
@@ -117,7 +102,7 @@ serve(async (req) => {
       });
     }
 
-    // 4) generation_jobs table presence (used by job orchestration mode)
+    // 3) generation_jobs table presence (used by job orchestration mode)
     {
       const { error } = await supabase
         .from("generation_jobs")
@@ -128,23 +113,6 @@ serve(async (req) => {
       checks.push({
         name: "db.generation_jobs.columns",
         ok: !error,
-        detail: error?.message,
-      });
-    }
-
-    // 5) Vault RPC wrapper exists (generate-app may use it when secret_id is set)
-    {
-      const { error } = await supabase.rpc("read_vault_secret", {
-        secret_id: crypto.randomUUID(),
-      });
-
-      // If wrapper exists, it should either return null/empty or error about missing row.
-      // If it doesn't exist, Postgres will return a "function ... does not exist" error.
-      const ok = !error || !String(error.message).includes("does not exist");
-
-      checks.push({
-        name: "rpc.read_vault_secret.exists",
-        ok,
         detail: error?.message,
       });
     }

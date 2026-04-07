@@ -33,9 +33,9 @@ const faqSections: FaqSection[] = [
           "Badger is a workspace for generating, editing, remixing, publishing, and exporting HTML-based website projects from one Studio environment.",
       },
       {
-        question: "Do I need to bring my own AI API key?",
+        question: "Do I need to configure an AI API key?",
         answer:
-          "No. Badger uses app-managed model access, so users do not need to configure separate Gemini, OpenAI, or Anthropic API keys in the product.",
+          "No. Badger uses app-managed Gemini access, so users do not need to configure a separate AI API key in the product.",
       },
       {
         question: "What can I build with Studio?",

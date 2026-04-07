@@ -46,6 +46,10 @@ function asNullableInt(value: unknown) {
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
 function normalizeImageLibraryRow(
   row: ImageLibraryRow,
   urlByStoragePath: Map<string, string | null>
@@ -123,13 +127,23 @@ export async function listImageLibraryAssets({
   limit?: number;
   id?: string | null;
 } = {}): Promise<ImageLibraryPage> {
-  const admin = getSupabaseAdminClient();
   const normalizedId = asString(id).trim();
   const normalizedPage = Math.max(1, Math.trunc(page || 1));
   const normalizedLimit = Math.min(
     IMAGE_LIBRARY_MAX_LIMIT,
     Math.max(1, Math.trunc(limit || IMAGE_LIBRARY_DEFAULT_LIMIT))
   );
+
+  if (normalizedId && !isUuid(normalizedId)) {
+    return {
+      items: [],
+      page: 1,
+      limit: 1,
+      hasMore: false,
+    };
+  }
+
+  const admin = getSupabaseAdminClient();
 
   let rows: ImageLibraryRow[] = [];
   let hasMore = false;

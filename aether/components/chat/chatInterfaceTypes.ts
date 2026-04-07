@@ -38,7 +38,6 @@ export interface ChatInterfaceProps {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
-    onApiKeysClick?: () => void;
     // Edit message
     onEditMessage?: (messageId: string, newContent: string) => void;
     inputPlaceholder?: string;

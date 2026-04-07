@@ -22,7 +22,6 @@ type Props = {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
-    onApiKeysClick?: () => void;
     variant?: 'default' | 'hero';
     projects?: Project[];
     currentFiles?: File[];
@@ -81,7 +80,6 @@ export function ChatInputBox({
     selectedModel,
     onSelectModel,
     configuredProviders,
-    onApiKeysClick,
     variant = 'default',
     projects = [],
     currentFiles = [],
@@ -451,7 +449,6 @@ export function ChatInputBox({
                             onSelectModel={(model) => onSelectModel(model)}
                             configuredProviders={configuredProviders}
                             disabled={disabled || isLoading}
-                            onApiKeysClick={onApiKeysClick}
                             showDetailsPanel={false}
                             triggerClassName={variant === 'hero' ? 'build-chat-input__model-trigger' : undefined}
                             geminiOrbInTrigger={variant === 'hero'}

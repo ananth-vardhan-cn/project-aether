@@ -7,21 +7,23 @@ export const PLAN_MODEL_ALLOWLIST: Record<string, string[]> = {
     "gemini-3.1-pro-preview",
     // Legacy alias kept for backward compatibility with older links/selections.
     "gemini-3-pro-preview",
-    "claude-sonnet-4-5-20250929",
-    "gpt-5.2",
   ],
   plus: [
     "gemini-3-flash-preview",
     "gemini-3.1-pro-preview",
     // Legacy alias kept for backward compatibility with older links/selections.
     "gemini-3-pro-preview",
-    "claude-sonnet-4-5-20250929",
-    "claude-opus-4-5-20251101",
-    "gpt-5.2",
-    "gpt-5.2-pro",
   ],
-  ultra: ["*"],
-  elite: ["*"],
+  ultra: [
+    "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
+    "gemini-3-pro-preview",
+  ],
+  elite: [
+    "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
+    "gemini-3-pro-preview",
+  ],
 };
 
 export function normalizePlanTier(value: unknown) {

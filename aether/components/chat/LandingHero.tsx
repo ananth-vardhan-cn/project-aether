@@ -68,8 +68,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
         currentFiles = [],
         selectedModel = AI_MODELS[0],
         onSelectModel,
-        configuredProviders = { gemini: true, anthropic: false, openai: false },
-        onApiKeysClick,
+        configuredProviders = { gemini: true },
         inputPlaceholder,
     } = props;
     const [input, setInput] = useState('');
@@ -267,7 +266,6 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                 selectedModel={selectedModel}
                                 onSelectModel={(model) => onSelectModel?.(model)}
                                 configuredProviders={configuredProviders}
-                                onApiKeysClick={onApiKeysClick}
                                 variant='hero'
                             />
                         </motion.div>
