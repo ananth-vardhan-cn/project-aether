@@ -58,8 +58,8 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
         ...(user && session?.access_token
           ? [{ title: "Discord", kind: "discord" as const }]
           : []),
-        { title: "Terms", note: "soon" },
-        { title: "Privacy", note: "soon" },
+        { title: "Terms", href: "/terms" },
+        { title: "Privacy", href: "/privacy" },
       ],
     },
   ];
