@@ -56,6 +56,18 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      generation_usage: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      project_cover_capture_jobs: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
       profiles: {
         Row: Record<string, unknown>;
         Insert: Record<string, unknown>;
@@ -75,7 +87,14 @@ export type SupabaseDatabase = {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      image_library_sets: {
+        Row: Record<string, unknown>;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+    };
     Functions: {
       increment_component_downloads: {
         Args: { p_slug: string };

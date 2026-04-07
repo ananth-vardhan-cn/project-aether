@@ -53,7 +53,7 @@ export default async function MarketplaceDetailPage({
     ? await listMoreTemplatesByCreatorSupabase({
         creatorId: template.createdBy,
         excludeSlug: template.slug,
-        limit: 5,
+        limit: 4,
       })
     : [];
   const relatedKeyword = tags[0] || category;
@@ -61,7 +61,7 @@ export default async function MarketplaceDetailPage({
     excludeSlug: template.slug,
     excludeCreatorId: template.createdBy,
     keyword: relatedKeyword,
-    limit: 5,
+    limit: 4,
   });
 
   return (
@@ -223,7 +223,7 @@ export default async function MarketplaceDetailPage({
               View all from {authorName} →
             </a>
           </div>
-          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {moreFromCreator.map((entry) => (
               <TemplateRelatedCard key={`more-${entry.slug}`} entry={entry} />
             ))}
@@ -244,7 +244,7 @@ export default async function MarketplaceDetailPage({
               Browse matching templates →
             </a>
           </div>
-          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="marketplace-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {relatedTemplates.map((entry) => (
               <TemplateRelatedCard key={`related-${entry.slug}`} entry={entry} />
             ))}

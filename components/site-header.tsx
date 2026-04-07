@@ -9,7 +9,6 @@ import { useAuth } from "@/aether/hooks/useAuth";
 import { siteConfig } from "@/lib/site-config";
 import { loadWithClientQueryCache } from "@/lib/client-query-cache";
 import { timeToNextPaint, withPerfSpan } from "@/aether/lib/perf";
-import { DiscordLinkButton } from "@/components/discord-link-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,19 +62,6 @@ function getUsageResetLabel(value?: string | null) {
     day: "numeric",
     year: "numeric",
   }).format(next);
-}
-
-function DiscordIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className={className}
-      fill="currentColor"
-    >
-      <path d="M19.54 5.33A18.14 18.14 0 0 0 15.1 4c-.2.36-.42.84-.58 1.22a16.92 16.92 0 0 0-5.05 0A12.7 12.7 0 0 0 8.89 4a18.2 18.2 0 0 0-4.44 1.34C1.64 9.5.88 13.56 1.26 17.57A18.36 18.36 0 0 0 6.7 20.3c.44-.59.83-1.22 1.16-1.88-.64-.24-1.25-.54-1.82-.9.15-.11.3-.23.44-.35a13 13 0 0 0 11.04 0c.14.12.29.24.44.35-.57.36-1.18.66-1.82.9.33.66.72 1.29 1.16 1.88a18.3 18.3 0 0 0 5.45-2.73c.44-4.65-.74-8.67-3.21-12.24ZM8.52 15.12c-1.06 0-1.93-.96-1.93-2.14s.85-2.14 1.93-2.14 1.95.97 1.93 2.14c0 1.18-.86 2.14-1.93 2.14Zm6.96 0c-1.06 0-1.93-.96-1.93-2.14s.85-2.14 1.93-2.14 1.95.97 1.93 2.14c0 1.18-.85 2.14-1.93 2.14Z" />
-    </svg>
-  );
 }
 
 export function SiteHeader() {
@@ -670,16 +656,6 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {user && session?.access_token ? (
-              <DiscordLinkButton
-                accessToken={session.access_token}
-                aria-label="Join the Badger Discord"
-                title="Join Discord"
-                className="site-header__discord-link inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98]"
-              >
-                <DiscordIcon className="size-[17px] translate-y-[2px]" />
-              </DiscordLinkButton>
-            ) : null}
           </nav>
           <div className="flex items-center gap-1.5">
             <div ref={profileRef} className="site-header__profile relative flex items-center gap-2">
@@ -869,16 +845,6 @@ export function SiteHeader() {
                 {item.title}
               </Link>
             ))}
-            {user && session?.access_token ? (
-              <DiscordLinkButton
-                accessToken={session.access_token}
-                aria-label="Join the Badger Discord"
-                title="Join Discord"
-                className="inline-flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <DiscordIcon className="size-[17px] translate-y-[2px]" />
-              </DiscordLinkButton>
-            ) : null}
           </nav>
         </div>
       </header>

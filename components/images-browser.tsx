@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ImageRatio, ImageSet, ImageVariant } from "@/lib/images-data";
-import { imageSets } from "@/lib/images-data";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { isAdminEmailClient } from "@/lib/admin-access";
 import { Button } from "@/components/ui/button";
@@ -64,6 +63,16 @@ type LibraryAsset = {
   height?: number | null;
   createdAt?: string | null;
   url?: string | null;
+  coverVariantId?: string | null;
+  variants?: Array<{
+    id: string;
+    ratio?: ImageRatio | null;
+    width?: number | null;
+    height?: number | null;
+    createdAt?: string | null;
+    url?: string | null;
+  }>;
+  variantCount?: number;
 };
 
 type ImagesBrowseState = {
@@ -131,7 +140,10 @@ const sortVariants = (variants: ImageVariant[]) =>
     (a, b) => ratioOrder.indexOf(a.ratio) - ratioOrder.indexOf(b.ratio)
   );
 
-const getDefaultVariant = (set: ImageSet) => sortVariants(set.variants)[0] ?? null;
+const getDefaultVariant = (set: ImageSet) =>
+  set.variants.find((variant) => variant.id === set.coverVariantId) ??
+  sortVariants(set.variants)[0] ??
+  null;
 
 const getVariantForRatio = (set: ImageSet, ratio: ImageRatio) =>
   set.variants.find((variant) => variant.ratio === ratio) ?? null;
@@ -280,8 +292,9 @@ export function ImagesBrowser({
     [searchParamsString]
   );
   const { user, session } = useAuth();
+  const [hasMounted, setHasMounted] = useState(false);
   const isAdmin = useMemo(() => isAdminEmailClient(user?.email), [user?.email]);
-  const canUploadImages = isAdmin;
+  const canUploadImages = hasMounted && isAdmin;
   const [query, setQuery] = useState(initialBrowseState.query);
   const [sort, setSort] = useState<SortMode>(initialBrowseState.sort);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>(initialBrowseState.timeFilter);
@@ -298,6 +311,7 @@ export function ImagesBrowser({
   const [isCheckingEntitlements, setIsCheckingEntitlements] = useState(false);
   const [hasProAccess, setHasProAccess] = useState(false);
   const [isDownloading4k, setIsDownloading4k] = useState(false);
+  const [isDeletingImageSet, setIsDeletingImageSet] = useState(false);
   const [detailActionMessage, setDetailActionMessage] = useState<string | null>(null);
   const [isSavingUploads, setIsSavingUploads] = useState(false);
   const [hasLoadedUploads, setHasLoadedUploads] = useState(
@@ -312,7 +326,11 @@ export function ImagesBrowser({
   const missingInitialAssetRequestRef = useRef<string | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
-  const allSets = useMemo(() => [...uploads, ...imageSets], [uploads]);
+  const allSets = uploads;
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -537,6 +555,14 @@ export function ImagesBrowser({
     if (!activeImage) return -1;
     return gallerySets.findIndex((set) => set.id === activeImage.set.id);
   }, [activeImage, gallerySets]);
+  const activeVariants = useMemo(
+    () => (activeImage ? sortVariants(activeImage.set.variants) : []),
+    [activeImage]
+  );
+  const activeVariantIndex = useMemo(() => {
+    if (!activeImage) return -1;
+    return activeVariants.findIndex((variant) => variant.id === activeImage.variant.id);
+  }, [activeImage, activeVariants]);
 
   useEffect(() => {
     return () => {
@@ -582,9 +608,10 @@ export function ImagesBrowser({
 
   useEffect(() => {
     if (!detailActionMessage) return;
+    if (pendingUploads.length) return;
     const timeout = window.setTimeout(() => setDetailActionMessage(null), 2600);
     return () => window.clearTimeout(timeout);
-  }, [detailActionMessage]);
+  }, [detailActionMessage, pendingUploads.length]);
 
   useEffect(() => {
     const parsed = parseBrowseState(searchParamsString);
@@ -628,10 +655,8 @@ export function ImagesBrowser({
   useEffect(() => {
     if (!initialAssetId) return;
     if (!routeTarget) return;
-    const isSameImage =
-      activeImage?.set.id === routeTarget.set.id &&
-      activeImage.variant.id === routeTarget.variant.id;
-    if (!isSameImage) {
+    const isSameSet = activeImage?.set.id === routeTarget.set.id;
+    if (!isSameSet) {
       setActiveImage(routeTarget);
       setViewsBySetId((prev) => {
         const nextViews = {
@@ -701,28 +726,46 @@ export function ImagesBrowser({
     user?.id,
   ]);
 
-  const handleUpload = async (file: File) => {
+  const handleUploads = async (files: File[]) => {
     if (!canUploadImages) return;
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (!imageFiles.length) return;
 
-    const objectUrl = URL.createObjectURL(file);
-    objectUrlsRef.current.push(objectUrl);
-    const dimensions = await getImageDimensions(objectUrl);
-    const ratio = getRatioFromDimensions(dimensions);
-    const baseName = file.name.replace(/\.[^/.]+$/, "");
-    const suggestedTitle = stripFormatHints(baseName) || baseName || "image";
+    const createdAt = Date.now();
+    const pending = await Promise.all(
+      imageFiles.map(async (file) => {
+        const objectUrl = URL.createObjectURL(file);
+        objectUrlsRef.current.push(objectUrl);
+        const dimensions = await getImageDimensions(objectUrl);
+        const ratio = getRatioFromDimensions(dimensions);
+        const baseName = file.name.replace(/\.[^/.]+$/, "");
+        const suggestedTitle = stripFormatHints(baseName) || baseName || "image";
 
-    const pending: PendingUpload = {
-      id: `pending-${Date.now()}-${uploadCounterRef.current++}`,
-      file,
-      url: objectUrl,
-      title: suggestedTitle,
-      description: "",
-      ratio,
-      width: dimensions?.width,
-      height: dimensions?.height,
-    };
+        return {
+          id: `pending-${createdAt}-${uploadCounterRef.current++}`,
+          file,
+          url: objectUrl,
+          title: suggestedTitle,
+          description: "",
+          ratio,
+          width: dimensions?.width,
+          height: dimensions?.height,
+        } satisfies PendingUpload;
+      })
+    );
 
-    setPendingUploads((prev) => [pending, ...prev]);
+    setPendingUploads((prev) => {
+      const setTitle = prev[0]?.title || pending[0]?.title || "image";
+      const setDescription = prev[0]?.description || "";
+      return [
+        ...prev,
+        ...pending.map((item) => ({
+          ...item,
+          title: setTitle,
+          description: setDescription,
+        })),
+      ];
+    });
   };
 
   const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -730,9 +773,9 @@ export function ImagesBrowser({
       event.target.value = "";
       return;
     }
-    const file = event.target.files?.[0];
-    if (!file) return;
-    void handleUpload(file);
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    void handleUploads(files);
     event.target.value = "";
   };
 
@@ -810,6 +853,20 @@ export function ImagesBrowser({
     [setActiveImageWithRoute]
   );
 
+  const replaceActiveVariant = useCallback(
+    (variant: ImageVariant) => {
+      if (!activeImage || activeImage.variant.id === variant.id) return;
+      const next = { set: activeImage.set, variant };
+      setActiveImage(next);
+
+      if (typeof window === "undefined") return;
+      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+      const target = `${getImageDetailHref(variant.id)}${listQuery}`;
+      window.history.replaceState(window.history.state, "", target);
+    },
+    [activeImage, searchParamsString]
+  );
+
   const closePreview = useCallback(() => {
     setActiveImage(null);
     if (!initialAssetId) return;
@@ -873,6 +930,60 @@ export function ImagesBrowser({
     setDetailActionMessage("Remove BG is coming soon.");
   }, []);
 
+  const handleDeleteImageSet = useCallback(async () => {
+    if (!activeImage || isDeletingImageSet) return;
+    if (!canUploadImages || !session?.access_token) {
+      setDetailActionMessage("Only admins can delete image sets.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Delete "${activeImage.set.title}" and all of its variants? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const setId = activeImage.set.id;
+    setIsDeletingImageSet(true);
+    setDetailActionMessage(null);
+    try {
+      const response = await fetch(`/api/images?id=${encodeURIComponent(setId)}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${session.access_token}` },
+      });
+      const json = (await response.json().catch(() => null)) as null | {
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(json?.error || "Failed to delete image set.");
+      }
+
+      setUploads((prev) => {
+        const next = prev.filter((item) => item.id !== setId);
+        writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
+        return next;
+      });
+      setActiveImage(null);
+      const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+      router.replace(`/images${listQuery}`, { scroll: false });
+    } catch (error: unknown) {
+      setDetailActionMessage(
+        error instanceof Error ? error.message : "Failed to delete image set."
+      );
+    } finally {
+      setIsDeletingImageSet(false);
+    }
+  }, [
+    activeImage,
+    canUploadImages,
+    hasMoreUploads,
+    isDeletingImageSet,
+    router,
+    searchParamsString,
+    session?.access_token,
+    uploadsPage,
+    user?.id,
+  ]);
+
   useEffect(() => {
     if (!activeImage || !initialAssetId) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -882,6 +993,20 @@ export function ImagesBrowser({
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "ArrowLeft" && activeVariantIndex > 0) {
+        event.preventDefault();
+        const variant = activeVariants[activeVariantIndex - 1];
+        if (!variant) return;
+        replaceActiveVariant(variant);
+        return;
+      }
+      if (event.key === "ArrowRight" && activeVariantIndex < activeVariants.length - 1) {
+        event.preventDefault();
+        const variant = activeVariants[activeVariantIndex + 1];
+        if (!variant) return;
+        replaceActiveVariant(variant);
+        return;
+      }
       if (event.key === "ArrowLeft" && activeIndex > 0) {
         event.preventDefault();
         const previousSet = gallerySets[activeIndex - 1];
@@ -904,21 +1029,24 @@ export function ImagesBrowser({
   }, [
     activeImage,
     activeIndex,
+    activeVariantIndex,
+    activeVariants,
     closePreview,
     gallerySets,
     initialAssetId,
+    replaceActiveVariant,
     setActiveImageWithRoute,
   ]);
 
-  const updatePendingTitle = (id: string, title: string) => {
+  const updatePendingSetTitle = (title: string) => {
     setPendingUploads((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, title } : item))
+      prev.map((item) => ({ ...item, title }))
     );
   };
 
-  const updatePendingDescription = (id: string, description: string) => {
+  const updatePendingSetDescription = (description: string) => {
     setPendingUploads((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, description } : item))
+      prev.map((item) => ({ ...item, description }))
     );
   };
 
@@ -958,59 +1086,39 @@ export function ImagesBrowser({
     setDetailActionMessage(null);
 
     try {
-      const created: ImageSet[] = [];
-      const failures: string[] = [];
+      const setTitle = pendingUploads[0]?.title?.trim() || "image";
+      const setDescription = pendingUploads[0]?.description?.trim() || "";
+      const fd = new FormData();
+      fd.set("title", setTitle);
+      fd.set("description", setDescription);
+      fd.set("tags", "uploaded");
 
-      for (const item of pendingUploads) {
-        const fd = new FormData();
-        fd.set("file", item.file);
-        fd.set("title", item.title);
-        fd.set("description", item.description);
-        fd.set("ratio", item.ratio);
-        if (typeof item.width === "number") fd.set("width", String(item.width));
-        if (typeof item.height === "number") fd.set("height", String(item.height));
-        fd.set("tags", "uploaded");
+      pendingUploads.forEach((item, index) => {
+        fd.append("files", item.file);
+        fd.set(`ratio_${index}`, item.ratio);
+        if (typeof item.width === "number") fd.set(`width_${index}`, String(item.width));
+        if (typeof item.height === "number") fd.set(`height_${index}`, String(item.height));
+      });
 
-        const res = await fetch("/api/images", {
-          method: "POST",
-          headers: { authorization: `Bearer ${session.access_token}` },
-          body: fd,
-        });
+      const res = await fetch("/api/images", {
+        method: "POST",
+        headers: { authorization: `Bearer ${session.access_token}` },
+        body: fd,
+      });
 
-        const json = (await res.json().catch(() => null)) as null | (LibraryAsset & { error?: string });
-        if (!res.ok || !json?.id || !json?.url) {
-          failures.push(json?.error || `Failed to upload ${item.file.name || "image"}.`);
-          continue;
-        }
-
-        created.push({
-          id: String(json.id),
-          title: String(json.title || "image"),
-          description: json.description || undefined,
-          tags: Array.isArray(json.tags) && json.tags.length ? json.tags : ["uploaded"],
-          createdAt: String(json.createdAt || new Date().toISOString()),
-          popularity: 0,
-          owner: "me" as const,
-          variants: [
-            {
-              id: String(json.id),
-              src: String(json.url),
-              ratio: (json.ratio as ImageRatio | null) || item.ratio,
-              width: typeof json.width === "number" ? json.width : item.width,
-              height: typeof json.height === "number" ? json.height : item.height,
-            },
-          ],
-        });
+      const json = (await res.json().catch(() => null)) as null | (LibraryAsset & { error?: string });
+      const createdSet = json ? mapLibraryAssetToImageSet(json) : null;
+      if (!res.ok || !createdSet) {
+        setDetailActionMessage(json?.error || "Failed to upload image set.");
+        return;
       }
 
-      if (created.length) {
-        setUploads((prev) => {
-          const next = mergeUploadSets(prev, created, false);
-          writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
-          return next;
-        });
-        setMineOnly(true);
-      }
+      setUploads((prev) => {
+        const next = mergeUploadSets(prev, [createdSet], false);
+        writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
+        return next;
+      });
+      setMineOnly(true);
 
       // Cleanup object URLs for pending previews.
       pendingUploads.forEach((item) => {
@@ -1022,10 +1130,6 @@ export function ImagesBrowser({
         (url) => !pendingUploads.some((item) => item.url === url)
       );
       setPendingUploads([]);
-
-      if (failures.length) {
-        setDetailActionMessage(failures[0]);
-      }
     } finally {
       setIsSavingUploads(false);
     }
@@ -1048,10 +1152,41 @@ export function ImagesBrowser({
                   alt={activeImage.set.title}
                   className="h-full w-full object-contain"
                 />
+                {activeVariants.length > 1 ? (
+                  <>
+                    <div className="absolute left-4 top-4 rounded-full border border-white/15 bg-[#0b0b0b]/80 px-3 py-1.5 text-xs font-semibold text-white/85 shadow-[0_8px_30px_rgba(0,0,0,0.35)] backdrop-blur-sm">
+                      {Math.max(activeVariantIndex + 1, 1)} / {activeVariants.length}
+                    </div>
+                    <div className="absolute inset-x-4 bottom-4 flex gap-2 overflow-x-auto rounded-xl border border-white/10 bg-[#0b0b0b]/70 p-2 shadow-[0_16px_50px_rgba(0,0,0,0.45)] backdrop-blur-sm lg:inset-x-auto lg:bottom-auto lg:right-4 lg:top-1/2 lg:max-h-[70%] lg:-translate-y-1/2 lg:flex-col lg:overflow-x-visible lg:overflow-y-auto">
+                      {activeVariants.map((variant, index) => {
+                        const isActive = variant.id === activeImage.variant.id;
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            onClick={() => replaceActiveVariant(variant)}
+                            className={
+                              isActive
+                                ? "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 border-white bg-white/10 shadow-sm"
+                                : "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-white/5 opacity-75 transition hover:opacity-100"
+                            }
+                            aria-label={`View variant ${index + 1}`}
+                          >
+                            <img
+                              src={variant.src}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : null}
               </div>
               <aside className="images-browser__detail flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <h2 className="images-browser__detail-title text-xl font-semibold leading-tight text-white">
+                  <h2 className="images-browser__detail-title break-words pr-12 text-xl font-semibold leading-tight text-white">
                     {activeImage.set.title}
                   </h2>
                   <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
@@ -1090,6 +1225,21 @@ export function ImagesBrowser({
                       badgeLabel="Soon"
                     />
                   </div>
+                  {canUploadImages ? (
+                    <div className="mt-4 rounded-lg border border-red-500/20 bg-red-500/[0.04] p-3">
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteImageSet()}
+                        disabled={isDeletingImageSet}
+                        className="rounded-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-100 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isDeletingImageSet ? "Deleting..." : "Delete image set"}
+                      </button>
+                      <p className="mt-2 text-[11px] leading-4 text-red-100/55">
+                        Removes this image set and all saved variants from the library.
+                      </p>
+                    </div>
+                  ) : null}
                   {isCheckingEntitlements ? (
                     <p className="mt-3 text-[11px] text-white/50">Checking your plan...</p>
                   ) : null}
@@ -1134,7 +1284,7 @@ export function ImagesBrowser({
               <button
                 type="button"
                 onClick={closePreview}
-                className="images-browser__modal-close absolute right-4 top-4 rounded-full border border-white/15 bg-black/45 p-2 text-white/80 transition hover:bg-black/60 hover:text-white"
+                className="images-browser__modal-close absolute right-4 top-4 z-[222] rounded-full border border-white/20 bg-[#0b0b0b]/85 p-2 text-white/90 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm transition hover:bg-[#141414] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
                 aria-label="Close"
               >
                 <XIcon className="size-4" />
@@ -1187,7 +1337,7 @@ export function ImagesBrowser({
           >
             Explore
           </Button>
-          {isAdmin ? (
+          {canUploadImages ? (
             <SegmentedControl
               value={mineOnly ? "mine" : "all"}
               onValueChange={(value) => setMineOnly(value === "mine")}
@@ -1217,7 +1367,7 @@ export function ImagesBrowser({
               {isSavingUploads ? "Saving..." : "Upload"}
             </Button>
           ) : null}
-          <input ref={inputRef} type="file" accept="image/*" onChange={onFileChange} className="hidden" />
+          <input ref={inputRef} type="file" accept="image/*" multiple onChange={onFileChange} className="hidden" />
         </div>
 
         {pendingUploads.length ? (
@@ -1227,7 +1377,12 @@ export function ImagesBrowser({
                 <p className="images-browser__pending-title text-sm font-semibold text-foreground">
                   Upload details
                 </p>
-                <p className="text-xs text-muted-foreground">Confirm names before adding to the library.</p>
+                <p className="text-xs text-muted-foreground">Confirm the set before adding it to the library.</p>
+                {detailActionMessage ? (
+                  <p className="mt-2 max-w-3xl text-xs font-medium text-destructive">
+                    {detailActionMessage}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -1244,58 +1399,61 @@ export function ImagesBrowser({
                   disabled={isSavingUploads}
                   className="images-browser__pending-add rounded-full shadow-sm"
                 >
-                  Add {pendingUploads.length}{" "}
-                  {pendingUploads.length === 1 ? "image" : "images"}
+                  Add image set
                 </Button>
               </div>
             </div>
-            <div className="mt-4 space-y-3">
-              {pendingUploads.map((item) => (
-                <div
-                  key={item.id}
-                  className="images-browser__pending-item flex flex-wrap items-center gap-3 rounded-xl border border-border bg-background p-3"
-                >
-                  <img
-                    src={item.url}
-                    alt={item.title}
-                    className="images-browser__pending-thumb h-16 w-16 rounded-lg object-cover"
-                  />
-                  <div className="min-w-[180px] flex-1">
-                    <Label className="text-xs font-medium text-muted-foreground">
-                      Name
-                    </Label>
-                    <Input
-                      value={item.title}
-                      onChange={(event) =>
-                        updatePendingTitle(item.id, event.target.value)
-                      }
-                      className="mt-2"
-                    />
-                    <Label className="mt-3 block text-xs font-medium text-muted-foreground">
-                      Description
-                    </Label>
-                    <Textarea
-                      value={item.description}
-                      onChange={(event) =>
-                        updatePendingDescription(item.id, event.target.value)
-                      }
-                      placeholder="Add a short description..."
-                      className="mt-2 min-h-[72px] resize-y"
-                    />
-                    <p className="mt-1 text-[10px] text-muted-foreground">
-                      {item.file.name}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={() => removePending(item.id)}
-                    variant="outline"
-                    className="images-browser__pending-remove rounded-full shadow-sm"
+            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
+              <div className="space-y-3 rounded-xl border border-border bg-background p-3">
+                <Label className="text-xs font-medium text-muted-foreground">
+                  Set name
+                </Label>
+                <Input
+                  value={pendingUploads[0]?.title || ""}
+                  onChange={(event) => updatePendingSetTitle(event.target.value)}
+                  className="mt-2"
+                />
+                <Label className="mt-3 block text-xs font-medium text-muted-foreground">
+                  Description
+                </Label>
+                <Textarea
+                  value={pendingUploads[0]?.description || ""}
+                  onChange={(event) => updatePendingSetDescription(event.target.value)}
+                  placeholder="Add a short description for this image set..."
+                  className="mt-2 min-h-[88px] resize-y"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {pendingUploads.length}{" "}
+                  {pendingUploads.length === 1 ? "variant" : "variants"} will share this detail page.
+                </p>
+              </div>
+              <div className="grid max-h-[340px] grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-border bg-background p-3 sm:grid-cols-3 lg:grid-cols-2">
+                {pendingUploads.map((item) => (
+                  <div
+                    key={item.id}
+                    className="images-browser__pending-item group relative overflow-hidden rounded-xl border border-border bg-card"
                   >
-                    Remove
-                  </Button>
-                </div>
-              ))}
+                    <img
+                      src={item.url}
+                      alt={item.title}
+                      className="images-browser__pending-thumb aspect-square w-full object-cover"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2">
+                      <p className="truncate text-[10px] font-medium text-white/85">
+                        {ratioLabel[item.ratio]} {item.width && item.height ? `${item.width} x ${item.height}` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => removePending(item.id)}
+                      variant="outline"
+                      className="images-browser__pending-remove absolute right-2 top-2 h-7 rounded-full bg-background/90 px-2 text-[11px] opacity-0 shadow-sm transition group-hover:opacity-100"
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         ) : null}
@@ -1317,7 +1475,7 @@ export function ImagesBrowser({
         )}
       </div>
 
-      <div className="columns-1 gap-1.5 sm:columns-2 lg:columns-3 xl:columns-4 2xl:columns-5">
+      <div className="columns-1 gap-1.5 sm:columns-2 lg:columns-3 xl:columns-4">
         {gallerySets.length ? (
           gallerySets.map((set) => {
             const variant =
@@ -1552,8 +1710,34 @@ const to4kImageSource = (src: string) => {
 const mapLibraryAssetToImageSet = (item: LibraryAsset): ImageSet | null => {
   const id = String(item.id || "").trim();
   const src = String(item.url || "").trim();
-  if (!id || !src) return null;
-  const ratio = (item.ratio as ImageRatio | null) || "landscape";
+  const variants: ImageVariant[] = Array.isArray(item.variants)
+    ? item.variants
+        .map((variant): ImageVariant | null => {
+          const variantId = String(variant.id || "").trim();
+          const variantSrc = String(variant.url || "").trim();
+          if (!variantId || !variantSrc) return null;
+          const next: ImageVariant = {
+            id: variantId,
+            src: variantSrc,
+            ratio: (variant.ratio as ImageRatio | null) || "landscape",
+          };
+          if (typeof variant.width === "number") next.width = variant.width;
+          if (typeof variant.height === "number") next.height = variant.height;
+          return next;
+        })
+        .filter((variant): variant is ImageVariant => Boolean(variant))
+    : [];
+  if (!variants.length && src) {
+    const fallbackVariant: ImageVariant = {
+      id,
+      src,
+      ratio: (item.ratio as ImageRatio | null) || "landscape",
+    };
+    if (typeof item.width === "number") fallbackVariant.width = item.width;
+    if (typeof item.height === "number") fallbackVariant.height = item.height;
+    variants.push(fallbackVariant);
+  }
+  if (!id || !variants.length) return null;
   return {
     id,
     title: String(item.title || "image"),
@@ -1562,15 +1746,8 @@ const mapLibraryAssetToImageSet = (item: LibraryAsset): ImageSet | null => {
     createdAt: String(item.createdAt || new Date().toISOString()),
     popularity: 0,
     owner: "me" as const,
-    variants: [
-      {
-        id,
-        src,
-        ratio,
-        width: typeof item.width === "number" ? item.width : undefined,
-        height: typeof item.height === "number" ? item.height : undefined,
-      },
-    ],
+    coverVariantId: item.coverVariantId || variants[0]?.id,
+    variants,
   } satisfies ImageSet;
 };
 

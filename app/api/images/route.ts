@@ -9,12 +9,16 @@ export const runtime = "nodejs";
 
 const BUCKET = "image-library";
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const MAX_IMAGES_PER_SET = 12;
 const MAX_TITLE_CHARS = 120;
 const MAX_DESC_CHARS = 500;
-const SIGNED_URL_TTL_SECONDS = 60 * 60;
 
 function asString(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function newUuid() {
@@ -70,6 +74,17 @@ function parseTags(raw: unknown) {
   );
 }
 
+function isImageSetSchemaMissing(message: string) {
+  return (
+    message.includes("set_id") ||
+    message.includes("set_title") ||
+    message.includes("set_description") ||
+    message.includes("set_position") ||
+    message.includes("image_library_sets") ||
+    message.includes("schema cache")
+  );
+}
+
 async function requireAdmin(request: Request) {
   const user = await requireSupabaseUser(request);
   if (!isAdminEmailServer(user.email)) {
@@ -102,18 +117,34 @@ export async function POST(request: Request) {
     const admin = getSupabaseAdminClient();
     const formData = await request.formData();
 
-    const file = formData.get("file");
-    if (!file || !(file instanceof File)) {
+    const fileValues = formData.getAll("files").filter((value): value is File => value instanceof File);
+    const singleFile = formData.get("file");
+    const files = fileValues.length
+      ? fileValues
+      : singleFile instanceof File
+        ? [singleFile]
+        : [];
+
+    if (!files.length) {
       return NextResponse.json({ error: "Missing image file." }, { status: 400 });
     }
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json({ error: "File must be an image." }, { status: 400 });
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
+    if (files.length > MAX_IMAGES_PER_SET) {
       return NextResponse.json(
-        { error: `Image is too large. Max ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB.` },
+        { error: `Upload up to ${MAX_IMAGES_PER_SET} variants per image set.` },
         { status: 400 }
       );
+    }
+
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) {
+        return NextResponse.json({ error: "Every file must be an image." }, { status: 400 });
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        return NextResponse.json(
+          { error: `Image is too large. Max ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB.` },
+          { status: 400 }
+        );
+      }
     }
 
     const titleRaw = asString(formData.get("title"));
@@ -132,58 +163,126 @@ export async function POST(request: Request) {
     const height = asNullableInt(formData.get("height"));
     const tags = parseTags(formData.get("tags"));
 
-    const ext = sanitizeExt(file.name || "", "png");
-    const imageId = newUuid();
-    const storagePath = `images/${imageId}.${ext}`;
-    const bytes = Buffer.from(await file.arrayBuffer());
+    const setId = newUuid();
+    const rows = [];
+    for (const [index, file] of files.entries()) {
+      const ext = sanitizeExt(file.name || "", "png");
+      const imageId = newUuid();
+      const storagePath = `images/${setId}/${imageId}.${ext}`;
+      const bytes = Buffer.from(await file.arrayBuffer());
 
-    const { error: uploadError } = await admin.storage.from(BUCKET).upload(storagePath, bytes, {
-      cacheControl: "3600",
-      upsert: false,
-      contentType: file.type || undefined,
-    });
-    if (uploadError) throw uploadError;
+      const { error: uploadError } = await admin.storage.from(BUCKET).upload(storagePath, bytes, {
+        cacheControl: "3600",
+        upsert: false,
+        contentType: file.type || undefined,
+      });
+      if (uploadError) throw uploadError;
 
-    const { data: inserted, error: insertError } = await admin
-      .from("image_library_assets")
-      .insert({
+      const fileRatio = asNullableString(formData.get(`ratio_${index}`)) || ratio;
+      const fileWidth = asNullableInt(formData.get(`width_${index}`)) ?? width;
+      const fileHeight = asNullableInt(formData.get(`height_${index}`)) ?? height;
+
+      rows.push({
         id: imageId,
+        set_id: setId,
+        set_title: title,
+        set_description: description,
+        set_position: index,
         created_by: user.id,
         title,
         description,
         tags,
-        ratio,
-        width,
-        height,
+        ratio: fileRatio,
+        width: fileWidth,
+        height: fileHeight,
         original_filename: file.name || null,
         mime_type: file.type || null,
         bytes: file.size,
         storage_path: storagePath,
-      })
-      .select("id,title,description,tags,ratio,width,height,storage_path,created_at")
-      .single();
+      });
+    }
+
+    const { error: insertError } = await admin
+      .from("image_library_assets")
+      .insert(rows);
 
     if (insertError) throw insertError;
 
-    const row = inserted as Record<string, unknown>;
-    const { data: signed, error: signedError } = await admin.storage
-      .from(BUCKET)
-      .createSignedUrl(asString(row["storage_path"]).trim(), SIGNED_URL_TTL_SECONDS);
-    if (signedError) throw signedError;
-
-    return NextResponse.json({
-      id: asString(row["id"]).trim(),
-      title: asString(row["title"]).trim(),
-      description: asNullableString(row["description"]),
-      tags: Array.isArray(row["tags"]) ? (row["tags"] as unknown[]).map((t) => asString(t)).filter(Boolean) : [],
-      ratio: asNullableString(row["ratio"]),
-      width: typeof row["width"] === "number" ? row["width"] : asNullableInt(row["width"]),
-      height: typeof row["height"] === "number" ? row["height"] : asNullableInt(row["height"]),
-      createdAt: asNullableString(row["created_at"]),
-      url: asNullableString((signed as Record<string, unknown> | null)?.["signedUrl"]),
-    });
+    const created = await listImageLibraryAssets({ id: setId, limit: 1 });
+    return NextResponse.json(created.items[0] ?? null);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Upload failed.";
+    const lowered = message.toLowerCase();
+    if (isImageSetSchemaMissing(lowered)) {
+      return NextResponse.json(
+        {
+          error:
+            "Image set uploads need the latest Supabase migration. Apply migrations, then refresh the Supabase schema cache.",
+        },
+        { status: 409 }
+      );
+    }
+    const status = lowered.includes("unauthorized") ? 401 : lowered.includes("forbidden") ? 403 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    await requireAdmin(request);
+    const admin = getSupabaseAdminClient();
+    const url = new URL(request.url);
+    const id = asString(url.searchParams.get("id")).trim();
+
+    if (!id || !isUuid(id)) {
+      return NextResponse.json({ error: "Image set id is required." }, { status: 400 });
+    }
+
+    const { data: matchedRows, error: matchError } = await admin
+      .from("image_library_assets")
+      .select("id,set_id,storage_path")
+      .or(`id.eq.${id},set_id.eq.${id}`);
+    if (matchError) throw matchError;
+
+    const firstRow = Array.isArray(matchedRows) ? (matchedRows[0] as Record<string, unknown> | undefined) : undefined;
+    const targetSetId = asString(firstRow?.["set_id"]).trim() || id;
+
+    if (!firstRow || !targetSetId) {
+      return NextResponse.json({ error: "Image set not found." }, { status: 404 });
+    }
+
+    const { data: setRows, error: setRowsError } = await admin
+      .from("image_library_assets")
+      .select("id,storage_path")
+      .eq("set_id", targetSetId);
+    if (setRowsError) throw setRowsError;
+
+    const rows = Array.isArray(setRows) && setRows.length
+      ? (setRows as Record<string, unknown>[])
+      : (matchedRows as Record<string, unknown>[]);
+    const storagePaths = rows
+      .map((row) => asString(row["storage_path"]).trim())
+      .filter(Boolean);
+
+    const { error: deleteError } = await admin
+      .from("image_library_assets")
+      .delete()
+      .eq("set_id", targetSetId);
+    if (deleteError) throw deleteError;
+
+    let storageError: string | null = null;
+    if (storagePaths.length) {
+      const { error } = await admin.storage.from(BUCKET).remove(storagePaths);
+      storageError = error?.message || null;
+    }
+
+    return NextResponse.json({
+      ok: true,
+      deletedCount: rows.length,
+      storageError,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Delete failed.";
     const lowered = message.toLowerCase();
     const status = lowered.includes("unauthorized") ? 401 : lowered.includes("forbidden") ? 403 : 500;
     return NextResponse.json({ error: message }, { status });

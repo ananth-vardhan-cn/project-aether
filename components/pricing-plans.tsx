@@ -381,7 +381,8 @@ export function PricingPlans(props: {
         {plans.map((plan) => {
           const price = isAnnual ? plan.annual : plan.monthly;
           const isCurrent = currentPlanKey != null && plan.key === currentPlanKey;
-          const showRecommended = Boolean(plan.highlight) && !isCurrent;
+          const showPopular = Boolean(plan.highlight);
+          const useHighlightedCta = showPopular && !isCurrent;
           const cardTone = isCurrent
             ? "border-primary/55 bg-card/70 ring-1 ring-primary/25 shadow-[0_30px_60px_-45px_rgba(0,0,0,0.55)]"
             : plan.highlight
@@ -394,7 +395,7 @@ export function PricingPlans(props: {
               : "";
 
           const shouldDisableCurrentCheckout = isCurrent && !plan.cta.href;
-          const ctaClassName = showRecommended
+          const ctaClassName = useHighlightedCta
             ? "!bg-foreground !text-background hover:!bg-foreground/90 hover:!text-background !border-transparent"
             : "";
           const ctaBaseClassName = "pricing-plan-card__cta w-full max-w-[220px] self-center rounded-full px-7";
@@ -402,9 +403,14 @@ export function PricingPlans(props: {
           return (
             <div
               key={plan.key}
-              className={`pricing-plan-card relative flex flex-col overflow-hidden rounded-2xl border p-7 micro ${cardTone} ${planToneClass}`}
+              className={`pricing-plan-card relative flex flex-col overflow-visible rounded-2xl border p-7 micro ${cardTone} ${planToneClass}`}
               aria-current={isCurrent ? "true" : undefined}
             >
+              {showPopular ? (
+                <div className="pricing-plan-card__popular absolute left-1/2 top-0 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/15 bg-zinc-950 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-400 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.8)]">
+                  Most Popular
+                </div>
+              ) : null}
               <div aria-hidden="true" className="pricing-plan-card__tone pointer-events-none absolute inset-0">
                 <div className="pricing-plan-card__tone-gradient absolute inset-0 bg-gradient-to-b from-white/6 via-white/2 to-transparent opacity-70" />
               </div>
@@ -414,11 +420,6 @@ export function PricingPlans(props: {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="pricing-plan-card__name text-2xl font-semibold tracking-tight text-foreground">{plan.name}</p>
-                      {showRecommended ? (
-                        <span className="pricing-plan-card__recommended text-xs font-semibold tracking-wide text-orange-400">
-                          Recommended
-                        </span>
-                      ) : null}
                     </div>
                     <p className="pricing-plan-card__price mt-1 text-2xl font-semibold tracking-tight text-foreground">{price.top}</p>
                     {price.bottom ? (

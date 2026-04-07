@@ -42,6 +42,17 @@ const fontWaldenburgHF = localFont({
   weight: "700",
 });
 
+const fontFlaviotte = localFont({
+  src: [
+    {
+      path: "../public/fonts/flaviotte/Flaviotte.woff2",
+      weight: "400",
+    },
+  ],
+  variable: "--font-flaviotte",
+  weight: "400",
+});
+
 const fontDisplay = Playfair_Display({
   subsets: ["latin"],
   variable: "--font-display",
@@ -67,6 +78,7 @@ export const fontVariables = [
   fontInter.variable,
   fontWaldenburg.variable,
   fontWaldenburgHF.variable,
+  fontFlaviotte.variable,
   fontDisplay.variable,
   fontUi.variable,
   fontMeta.variable,

@@ -113,7 +113,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="bg-[#0a0a0a] text-foreground flex h-screen w-full items-center justify-center">
+      <div className="bg-[#0a0a0a] text-foreground flex h-full w-full items-center justify-center">
         <div className="border-primary animate-spin h-8 w-8 rounded-full border-2 border-t-transparent"></div>
       </div>
     );
@@ -132,7 +132,7 @@ export default function App() {
   }
 
   return (
-    <div className="bg-[#0a0a0a] text-foreground flex h-screen w-full overflow-hidden font-sans selection:bg-primary selection:text-primary-foreground">
+    <div className="bg-[#0a0a0a] text-foreground flex h-full w-full overflow-hidden font-sans selection:bg-primary selection:text-primary-foreground">
       <PerfOverlay />
 
       {showAuthModal ? (
