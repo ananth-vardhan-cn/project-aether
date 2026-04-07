@@ -103,7 +103,6 @@ interface PreviewWindowProps {
     onToggleSidebar?: () => void;
     user?: User | null;
     onAuthClick?: () => void;
-    onApiKeysClick?: () => void;
     onSendPrompt?: (content: string) => void;
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
@@ -185,7 +184,6 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     onToggleSidebar,
     user,
     onAuthClick,
-    onApiKeysClick,
     onSendPrompt,
     selectedModel,
     onSelectModel,
@@ -2606,7 +2604,6 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                     selectedModel={selectedModel}
                                     onSelectModel={onSelectModel}
                                     configuredProviders={configuredProviders}
-                                    onApiKeysClick={onApiKeysClick}
                                     isLoading={isLoading}
                                     generationSteps={generationSteps}
                                     buildPlan={buildPlan}

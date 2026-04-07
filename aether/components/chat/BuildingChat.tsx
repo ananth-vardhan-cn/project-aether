@@ -102,8 +102,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
         onDismissGenerationError,
         selectedModel = AI_MODELS[0],
         onSelectModel,
-        configuredProviders = { gemini: true, anthropic: false, openai: false },
-        onApiKeysClick,
+        configuredProviders = { gemini: true },
         onEditMessage,
         inputPlaceholder,
         quickPrompts = [],
@@ -385,7 +384,6 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                 selectedModel={selectedModel}
                                 onSelectModel={(model) => onSelectModel?.(model)}
                                 configuredProviders={configuredProviders}
-                                onApiKeysClick={onApiKeysClick}
                                 variant='hero'
                             />
                         </motion.div>
@@ -1057,7 +1055,6 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                     selectedModel={selectedModel}
                     onSelectModel={(model) => onSelectModel?.(model)}
                     configuredProviders={configuredProviders}
-                    onApiKeysClick={onApiKeysClick}
                 />
             </div>
         </div>

@@ -79,8 +79,8 @@ export interface GeneratedProject {
   deduped?: boolean;       // True when joined an in-flight matching request
 }
 
-// AI Provider types for multi-model support
-export type AIProvider = 'gemini' | 'anthropic' | 'openai';
+// App-managed generation currently runs through Gemini.
+export type AIProvider = 'gemini';
 
 export interface AIModel {
   id: string;
@@ -123,56 +123,5 @@ export const AI_MODELS: AIModel[] = [
       'Balanced performance'
     ],
     metrics: { speed: 5, intelligence: 4, context: 4 }
-  },
-  // Claude
-  {
-    id: 'claude-sonnet-4-5-20250929',
-    name: 'Sonnet 4.5',
-    provider: 'anthropic',
-    description: 'Excellent coding performance',
-    capabilities: [
-      'High-level code generation',
-      'Strong logical debugging',
-      'Natural conversation flow'
-    ],
-    metrics: { speed: 4, intelligence: 5, context: 4 },
-    isNew: true
-  },
-  {
-    id: 'claude-opus-4-5-20251101',
-    name: 'Opus 4.5',
-    provider: 'anthropic',
-    description: 'Maximum intelligence',
-    capabilities: [
-      'Deepest reasoning capabilities',
-      'Best for nuance and creativity',
-      'Slower but more thorough'
-    ],
-    metrics: { speed: 2, intelligence: 5, context: 5 }
-  },
-  // OpenAI
-  {
-    id: 'gpt-5.2',
-    name: 'GPT-5.2',
-    provider: 'openai',
-    description: 'Latest flagship model',
-    capabilities: [
-      'General purpose powerhouse',
-      'Reliable instruction following',
-      'Broad knowledge base'
-    ],
-    metrics: { speed: 4, intelligence: 4, context: 4 }
-  },
-  {
-    id: 'gpt-5.2-pro',
-    name: 'GPT-5.2 Pro',
-    provider: 'openai',
-    description: 'Premium reasoning tier',
-    capabilities: [
-      'Enhanced reasoning steps',
-      'Superior math & logic',
-      'Extended output length'
-    ],
-    metrics: { speed: 3, intelligence: 5, context: 5 }
   },
 ];

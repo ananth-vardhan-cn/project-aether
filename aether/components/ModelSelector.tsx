@@ -37,8 +37,6 @@ export const ProviderLogo = ({
 }) => {
     const logoMap: Record<AIProvider, string> = {
         gemini: '/images/gemini.jpg',
-        anthropic: '/images/claude-logo-png_seeklogo-554534.png',
-        openai: '/images/chatgpt.png'
     };
 
     if (provider === 'gemini' && geminiVariant === 'orb') {
@@ -92,10 +90,7 @@ const ModelDetailsCard: React.FC<ModelDetailsCardProps> = ({ model, isConfigured
     >
         {/* Compact Header */}
         <div className="flex items-center gap-2">
-            <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${model.provider === 'gemini' ? 'bg-blue-500/10' :
-                model.provider === 'anthropic' ? 'bg-orange-500/10' :
-                    'bg-muted'
-                }`}>
+            <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 bg-blue-500/10">
                 <ProviderLogo provider={model.provider} size={14} />
             </div>
             <h3 className="text-sm font-bold">{model.name}</h3>
@@ -160,9 +155,7 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
         {/* Provider Name Header */}
         <div className="px-3 py-2 bg-muted border-b border-border">
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                {selectedModel?.provider === 'gemini' ? 'Google Gemini' :
-                    selectedModel?.provider === 'anthropic' ? 'Claude' :
-                        selectedModel?.provider === 'openai' ? 'OpenAI' : 'Select Provider'}
+                {selectedModel?.provider === 'gemini' ? 'Google Gemini' : 'Select Provider'}
             </span>
         </div>
         <div className="max-h-[400px] overflow-y-auto custom-scrollbar p-1">
@@ -231,7 +224,6 @@ interface ModelSelectorProps {
     onSelectModel: (model: AIModel) => void;
     configuredProviders: Record<AIProvider, boolean>;
     disabled?: boolean;
-    onApiKeysClick?: () => void;
     showDetailsPanel?: boolean; // Show explanation card on hover
     triggerClassName?: string;
     geminiOrbInTrigger?: boolean;

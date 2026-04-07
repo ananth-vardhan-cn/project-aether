@@ -124,8 +124,6 @@ function getCorsHeaders(req: Request): Record<string, string> {
 
 type AIProvider = "gemini";
 
-type CredentialMode = "auto" | "hosted" | "byok";
-
 type ChatAttachment = {
   id: string;
   name: string;
@@ -145,7 +143,6 @@ type GenerateAppRequest = {
   bypassCache?: boolean;
   attachments?: ChatAttachment[];
   taskType?: "app_generation" | "seo_suggestions";
-  credentialMode?: CredentialMode;
   quotaConsumed?: boolean;
 };
 
@@ -326,10 +323,6 @@ function parseGenerateRequest(value: unknown): GenerateAppRequest | null {
 
   const sessionId = String(row.sessionId || "").trim();
   const taskType = String(row.taskType || "app_generation").trim() as "app_generation" | "seo_suggestions";
-  const credentialModeRaw = String(row.credentialMode || "").trim().toLowerCase();
-  const credentialMode = (credentialModeRaw === "auto" || credentialModeRaw === "hosted" || credentialModeRaw === "byok")
-    ? (credentialModeRaw as CredentialMode)
-    : undefined;
 
   return {
     prompt,
@@ -341,7 +334,6 @@ function parseGenerateRequest(value: unknown): GenerateAppRequest | null {
     sessionId: sessionId || undefined,
     bypassCache: Boolean(row.bypassCache),
     taskType,
-    credentialMode,
   };
 }
 

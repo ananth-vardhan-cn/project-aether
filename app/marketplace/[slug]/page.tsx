@@ -150,12 +150,12 @@ export default async function MarketplaceDetailPage({
                 {template.createdBy ? (
                   <Link
                     href={`/profile/${encodeURIComponent(template.createdBy)}`}
-                    className="text-sm text-primary/90"
+                    className="text-sm text-blue-400 transition hover:text-blue-300"
                   >
                     View profile
                   </Link>
                 ) : (
-                  <p className="text-sm text-primary/90">View profile</p>
+                  <p className="text-sm text-blue-400">View profile</p>
                 )}
               </div>
             </div>

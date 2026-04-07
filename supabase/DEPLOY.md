@@ -22,50 +22,24 @@ From repo root:
 supabase functions deploy generate-app
 ```
 
-## Configure Provider Credentials (Supabase secrets)
+## Configure Gemini Credentials (Supabase secrets)
 
-Set the provider keys you want to serve from your app account:
+Set the app-managed Gemini key used by `generate-app`:
 ```bash
-supabase secrets set GEMINI_API_KEY=your-gemini-key
-supabase secrets set ANTHROPIC_API_KEY=your-anthropic-key
-supabase secrets set OPENAI_API_KEY=your-openai-key
+supabase secrets set AETHER_GEMINI_API_KEY=your-gemini-key
 ```
 
-## Provider Mode Rollout
+Legacy env names still accepted by the function are `AETHER_HOSTED_GEMINI_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`.
 
-`generate-app` supports 3 backend modes via function secrets:
+## Provider Rollout
 
-- `AETHER_PROVIDER_MODE=byok`
-- `AETHER_PROVIDER_MODE=hybrid`
-- `AETHER_PROVIDER_MODE=app`
+Badger generation is app-managed and Gemini-only. Users do not configure separate model credentials in the product.
 
-Optional backend flags:
-
-- `AETHER_BYOK_FALLBACK_ENABLED=true|false` (default `true`)
-- `AETHER_PLAN_MODEL_ENFORCEMENT=true|false` (default `true`)
-
-Set them with:
-```bash
-supabase secrets set AETHER_PROVIDER_MODE=hybrid
-supabase secrets set AETHER_BYOK_FALLBACK_ENABLED=true
-supabase secrets set AETHER_PLAN_MODEL_ENFORCEMENT=true
-```
-
-## Frontend Environment Flags
-
-Set in `.env.local` (or your hosting env):
+Optional frontend env:
 
 ```bash
-NEXT_PUBLIC_AETHER_PROVIDER_MODE=hybrid
-NEXT_PUBLIC_AETHER_APP_MANAGED_PROVIDERS=gemini,anthropic,openai
-NEXT_PUBLIC_AETHER_BYOK_MANAGEMENT_ENABLED=true
+NEXT_PUBLIC_AETHER_USE_GENERATION_JOBS=true
 ```
-
-Notes:
-
-- Default mode is `hybrid` when flags are not set.
-- Set `NEXT_PUBLIC_AETHER_BYOK_MANAGEMENT_ENABLED=false` to hide API key management UI.
-- Keep frontend/backend mode aligned to avoid confusing model availability in the UI.
 
 ## Billing (Razorpay Primary, Stripe Fallback)
 
@@ -130,10 +104,11 @@ Both require `Authorization: Bearer <supabase_access_token>`.
 1. Restart app dev server.
 2. Sign in and run a generation.
 3. Verify edge logs in Supabase Dashboard.
-4. (Optional) Send `dryRun: true` to `generate-app` and confirm response includes `credentialSource`.
+4. (Optional) Send `dryRun: true` to `generate-app` and confirm the response includes `hasApiKey: true`.
 
 ## Troubleshooting
 
 - `AUTH_REQUIRED`: user must be signed in for `app_generation`.
-- `PROVIDER_CREDENTIALS_MISSING`: selected provider has no usable credential for current mode.
+- `API_KEY_MISSING`: app-managed Gemini credential is not configured on the server.
+- `INVALID_API_KEY`: app-managed Gemini credential was rejected by Gemini.
 - `MODEL_NOT_ALLOWED`: enable/update plan model policy or pick an allowed model.

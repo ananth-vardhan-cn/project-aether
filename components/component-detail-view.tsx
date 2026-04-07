@@ -531,12 +531,12 @@ export function ComponentDetailView({
                 {item.createdBy ? (
                   <Link
                     href={`/profile/${encodeURIComponent(item.createdBy)}`}
-                    className="components-detail-profile-link mt-1 block text-sm"
+                    className="components-detail-profile-link mt-1 block text-sm text-blue-400 transition hover:text-blue-300"
                   >
                     View profile
                   </Link>
                 ) : (
-                  <p className="components-detail-profile-link mt-1 block text-sm">View profile</p>
+                  <p className="components-detail-profile-link mt-1 block text-sm text-blue-400">View profile</p>
                 )}
               </div>
             </div>

@@ -129,7 +129,7 @@ Removed entirely:
 - Authentication must be configured (Studio requires user to be signed in to generate).
 - `generation_sessions` table is used for realtime progress updates.
   - If session creation fails, client falls back to “non-realtime mode” (still calls `generate-app`).
-- Edge Function `generate-app` must have valid provider credentials and must tolerate transient model errors (503 overloads, 429 quotas, etc).
+- Edge Function `generate-app` must have a valid app-managed Gemini credential and must tolerate transient model errors (503 overloads, 429 quotas, etc).
 
 ---
 

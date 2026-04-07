@@ -63,7 +63,6 @@ type Props = {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
-    onApiKeysClick?: () => void;
     isLoading?: boolean;
     generationSteps?: GenerationStep[];
     buildPlan?: string;
@@ -108,7 +107,6 @@ export function DesignPanel({
     selectedModel,
     onSelectModel,
     configuredProviders,
-    onApiKeysClick,
     isLoading = false,
     generationSteps = [],
     buildPlan = '',
@@ -635,7 +633,6 @@ export function DesignPanel({
                                     selectedModel={selectedModel}
                                     onSelectModel={onSelectModel}
                                     configuredProviders={configuredProviders}
-                                    onApiKeysClick={onApiKeysClick}
                                 />
 
                                 {liveUpdatesCard('prompt')}

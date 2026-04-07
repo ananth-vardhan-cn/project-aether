@@ -122,7 +122,6 @@ export type BuildingWorkspaceProps = {
     configuredProviders: Record<AIProvider, boolean>;
 
     onAuthClick: () => void;
-    onApiKeysClick?: () => void;
 
     pendingPrompt: PendingPrompt | null;
     consumePendingPrompt: () => void;
@@ -150,7 +149,6 @@ export function BuildingWorkspace({
     setSelectedModel,
     configuredProviders,
     onAuthClick,
-    onApiKeysClick,
     pendingPrompt,
     consumePendingPrompt,
 }: BuildingWorkspaceProps) {
@@ -256,7 +254,6 @@ export function BuildingWorkspace({
         return () => media.removeListener(handleChange);
     }, []);
 
-    // API Keys management
     const {
         collections: cmsCollections,
         loading: cmsLoading,
@@ -1583,7 +1580,6 @@ export function BuildingWorkspace({
         selectedModel,
         onSelectModel: setSelectedModel,
         configuredProviders,
-        onApiKeysClick,
         onEditMessage: handleEditMessage,
     }), [
         configuredProviders,
@@ -1607,7 +1603,6 @@ export function BuildingWorkspace({
         handleSendMessage,
         isAutoFixing,
         isLoading,
-        onApiKeysClick,
         pendingError,
         pendingPageInputPlaceholder,
         pendingPageQuickPrompts,
@@ -3023,7 +3018,6 @@ export function BuildingWorkspace({
                                 onToggleSidebar={() => setIsSidebarHidden(!isSidebarHidden)}
                                 user={user}
                                 onAuthClick={onAuthClick}
-                                onApiKeysClick={onApiKeysClick}
                                 activePageName={selectedPageName}
                                 onActivePageChange={handleActivePageChange}
                                 pageTransitions={pageTransitionsByFileName}

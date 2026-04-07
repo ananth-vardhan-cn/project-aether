@@ -1,4 +1,4 @@
-// Supabase Edge Function: Gemini code generation (Hosted + BYOK fallback)
+// Supabase Edge Function: Gemini code generation (app-managed)
 // Deploy with: npx supabase functions deploy generate-app
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -157,8 +157,6 @@ Only include files that exist. Always close every XML tag. Always close </projec
 
 type AIProvider = 'gemini';
 
-type CredentialMode = "auto" | "hosted" | "byok";
-
 interface RequestBody {
   prompt: string;
   currentFiles: Array<{ name: string; content: string; type: string }>;
@@ -167,7 +165,6 @@ interface RequestBody {
   modelId: string;
   dryRun?: boolean;
   attachments?: ChatAttachment[];
-  credentialMode?: CredentialMode;
   /**
    * Internal-only hint set by generate-app-job to avoid double quota consumption.
    * Ignored unless the caller also provides a valid internal job token header.
@@ -196,15 +193,6 @@ interface GenerationStep {
   lineCount?: number;
 }
 
-function parseBooleanEnv(value: string | undefined): boolean | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim().toLowerCase();
-  if (!normalized) return null;
-  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
-  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
-  return null;
-}
-
 function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -228,7 +216,7 @@ function isAllowedGeminiModelForPlan(planTier: string, modelId: string): boolean
   return normalizedModel === 'gemini-3-flash-preview' || normalizedModel === 'gemini-3.1-pro-preview';
 }
 
-function getHostedGeminiApiKey(): string | null {
+function getAppManagedGeminiApiKey(): string | null {
   return (
     Deno.env.get('AETHER_GEMINI_API_KEY') ||
     Deno.env.get('AETHER_HOSTED_GEMINI_API_KEY') ||
@@ -296,7 +284,7 @@ function getErrorPayload(error: unknown) {
     return {
       status: 401,
       body: {
-        error: "Invalid API key. Please check your API key in Settings -> API Keys.",
+        error: "The app-managed Gemini key was rejected. Check the server Gemini credential.",
         code: "INVALID_API_KEY",
       },
     };
@@ -333,57 +321,6 @@ function getErrorPayload(error: unknown) {
       ...(errorCode ? { code: errorCode } : {}),
     },
   };
-}
-
-/**
- * Get user's API key from database (direct storage, no Vault)
- */
-async function getUserApiKey(
-  supabase: ReturnType<typeof createClient>,
-  userId: string,
-  provider: AIProvider
-): Promise<string | null> {
-  try {
-    // Get the API key from user_api_keys table (prefer encrypted_key).
-    // Note: most schemas do NOT have `api_key` column, so don't select it (would 400).
-    const { data: keyRecord, error: keyError } = await supabase
-      .from('user_api_keys')
-      .select('encrypted_key, secret_id')
-      .eq('user_id', userId)
-      .eq('provider', provider)
-      .maybeSingle();
-
-    if (keyError) {
-      throw new Error(`Failed to read user_api_keys: ${keyError.message}`);
-    }
-    if (!keyRecord) return null;
-
-    // 1) New storage: encrypted_key (base64)
-    if (keyRecord.encrypted_key) {
-      try {
-        return atob(keyRecord.encrypted_key);
-      } catch {
-        return keyRecord.encrypted_key;
-      }
-    }
-
-    // 2) Legacy storage: Vault secret_id
-    if (keyRecord.secret_id) {
-      const { data: decrypted, error: vaultError } = await supabase.rpc('read_vault_secret', {
-        secret_id: keyRecord.secret_id,
-      });
-      if (vaultError) {
-        console.error('Vault read error:', vaultError);
-        return null;
-      }
-      if (typeof decrypted === 'string' && decrypted.trim()) return decrypted;
-    }
-  } catch (err) {
-    console.error('Error getting API key:', err);
-    return null;
-  }
-
-  return null;
 }
 
 /**
@@ -478,7 +415,7 @@ serve(async (req) => {
   }
 
   try {
-    // Initialize Supabase client with service role for vault access
+    // Initialize Supabase client with service role for billing/quota checks and persistence.
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
@@ -528,7 +465,6 @@ serve(async (req) => {
       modelId = 'gemini-3-flash-preview',
       dryRun = false,
       attachments = [],
-      credentialMode = "auto",
       quotaConsumed = false,
     } = await req.json() as RequestBody;
 
@@ -547,35 +483,12 @@ serve(async (req) => {
       );
     }
 
-    const hostedEnabled = parseBooleanEnv(Deno.env.get("AETHER_HOSTED_GEMINI_ENABLED")) ?? false;
-
-    // ========== API KEY RESOLUTION (Hosted vs BYOK) ==========
-    // - auto: use BYOK if present, else hosted (if enabled)
-    // - hosted: force hosted (if enabled)
-    // - byok: force BYOK
-    const envKey = hostedEnabled ? getHostedGeminiApiKey() : null;
-    const userKey = await getUserApiKey(supabase, userId, provider);
-
-    const resolved = (() => {
-      const mode = String(credentialMode || "auto").trim().toLowerCase() as CredentialMode;
-      if (mode === "byok") return { apiKey: userKey, source: "byok" as const };
-      if (mode === "hosted") return { apiKey: envKey, source: "hosted" as const };
-
-      // auto:
-      // Hosted should be the primary path (paid product UX). BYOK is the fallback.
-      if (hostedEnabled && envKey) return { apiKey: envKey, source: "hosted" as const };
-      return { apiKey: userKey, source: "byok" as const };
-    })();
-
-    const apiKey = resolved.apiKey;
-    const credentialSource = resolved.source;
-
+    // ========== APP-MANAGED API KEY RESOLUTION ==========
+    const apiKey = getAppManagedGeminiApiKey();
     if (!apiKey) {
       return new Response(
         JSON.stringify({
-          error: hostedEnabled
-            ? "No hosted Gemini key configured on the server, and no BYOK key found. Please add your API key in Settings -> API Keys."
-            : "No Gemini API key configured. Please add your API key in Settings -> API Keys.",
+          error: "No app-managed Gemini key configured on the server.",
           code: "API_KEY_MISSING"
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -645,7 +558,7 @@ serve(async (req) => {
       }
     }
 
-    // Dry-run mode: validate auth + key retrieval + model selection without calling external providers.
+    // Dry-run mode: validate auth + server key retrieval + model selection without calling Gemini.
     if (dryRun) {
       return new Response(
         JSON.stringify({
@@ -653,9 +566,7 @@ serve(async (req) => {
           dryRun: true,
           provider,
           modelId,
-          credentialSource,
           hasApiKey: true,
-          hostedEnabled,
           planTier,
           quotaAlreadyConsumed,
         }),
@@ -821,7 +732,7 @@ serve(async (req) => {
       let buildPlanBecameReady = false;
       const SESSION_WRITE_THROTTLE_MS = 3000; // Throttle DB writes to every 3 seconds
 
-      // Chunk handler for all providers
+      // Chunk handler for Gemini streaming output.
       const handleChunk = async (chunkText: string, usageMetadata?: { candidatesTokenCount?: number }) => {
         fullText += chunkText;
 

@@ -1,7 +1,5 @@
 export type AIProvider = "gemini";
 
-export type CredentialMode = "auto" | "hosted" | "byok";
-
 export type ChatAttachment = {
   id: string;
   name: string;
@@ -21,7 +19,6 @@ export type GenerateAppRequest = {
   bypassCache?: boolean;
   attachments?: ChatAttachment[];
   taskType?: "app_generation" | "seo_suggestions";
-  credentialMode?: CredentialMode;
   quotaConsumed?: boolean;
 };
 

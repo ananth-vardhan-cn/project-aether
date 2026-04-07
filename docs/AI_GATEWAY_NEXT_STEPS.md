@@ -1,7 +1,7 @@
 # AI Gateway: Next Steps (Defer Until Beta)
 
 This repo's AI generation is currently stabilized on:
-- `supabase/functions/generate-app` (BYOK multi-provider generation)
+- `supabase/functions/generate-app` (app-managed Gemini generation)
 - `supabase/functions/generate-app-job` (job orchestration with realtime + polling fallback in client)
 
 This file captures the **non-urgent hardening work** we intentionally deferred during active development so we can return later without re-discovering decisions.
@@ -31,10 +31,9 @@ This file captures the **non-urgent hardening work** we intentionally deferred d
   - frontend always sends `Authorization: Bearer <access_token>`
   - no unauthenticated clients rely on the endpoints
 
-### 5) Reduce surface area (optional)
-- If product is Gemini-only:
-  - Hide Claude/OpenAI in UI.
-  - Reject non-gemini providers server-side.
+### 5) Provider surface area
+- Product generation is app-managed and Gemini-only.
+- Keep UI model listings, frontend provider gates, and server-side provider validation aligned on Gemini.
 
 ## Notes / recent fixes worth keeping
 - `generate-app` now requires auth (401 `AUTH_REQUIRED` when missing/invalid).
@@ -44,4 +43,3 @@ This file captures the **non-urgent hardening work** we intentionally deferred d
   - idempotency for identical active requests
   - stale pending/running cleanup to avoid phantom in-progress blocks
 - `generate-app-job` has a heartbeat bumping `generation_jobs.updated_at` while running.
-
