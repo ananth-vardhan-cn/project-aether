@@ -575,7 +575,7 @@ export function ComponentDetailView({
               View all from {creatorName} {"->"}
             </Link>
           </div>
-          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {moreFromCreator.map((entry) => (
               <ComponentRelatedCard key={`more-${entry.slug}`} entry={entry} />
             ))}
@@ -596,7 +596,7 @@ export function ComponentDetailView({
               Browse all components →
             </Link>
           </div>
-          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="components-detail-related-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {relatedComponents.map((entry) => (
               <ComponentRelatedCard key={`related-${entry.slug}`} entry={entry} />
             ))}

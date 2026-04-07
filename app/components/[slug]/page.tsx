@@ -22,14 +22,14 @@ export default async function ComponentDetailPage({ params }: ComponentDetailPag
     ? await listMoreComponentsByCreatorSupabase({
         creatorId: item.createdBy,
         excludeSlug: item.slug,
-        limit: 5,
+        limit: 4,
       })
     : [];
   const relatedComponents = await listRelatedComponentsSupabase({
     tags: item.tags,
     excludeSlug: item.slug,
     excludeCreatorId: item.createdBy,
-    limit: 5,
+    limit: 4,
   });
 
   return (

@@ -1,5 +1,5 @@
 import { ImagesBrowser } from "@/components/images-browser";
-import type { ImageRatio, ImageSet } from "@/lib/images-data";
+import type { ImageRatio, ImageSet, ImageVariant } from "@/lib/images-data";
 import {
   getImageLibraryAssetById,
   IMAGE_LIBRARY_DEFAULT_LIMIT,
@@ -17,7 +17,34 @@ type ImageDetailPageProps = {
 function toImageSet(item: ImageLibraryAsset): ImageSet | null {
   const id = String(item.id || "").trim();
   const src = String(item.url || "").trim();
-  if (!id || !src) return null;
+  const variants: ImageVariant[] = Array.isArray(item.variants)
+    ? item.variants
+        .map((variant): ImageVariant | null => {
+          const variantId = String(variant.id || "").trim();
+          const variantSrc = String(variant.url || "").trim();
+          if (!variantId || !variantSrc) return null;
+          const next: ImageVariant = {
+            id: variantId,
+            src: variantSrc,
+            ratio: (variant.ratio as ImageRatio | null) || "landscape",
+          };
+          if (typeof variant.width === "number") next.width = variant.width;
+          if (typeof variant.height === "number") next.height = variant.height;
+          return next;
+        })
+        .filter((variant): variant is ImageVariant => Boolean(variant))
+    : [];
+  if (!variants.length && src) {
+    const fallbackVariant: ImageVariant = {
+      id,
+      src,
+      ratio: (item.ratio as ImageRatio | null) || "landscape",
+    };
+    if (typeof item.width === "number") fallbackVariant.width = item.width;
+    if (typeof item.height === "number") fallbackVariant.height = item.height;
+    variants.push(fallbackVariant);
+  }
+  if (!id || !variants.length) return null;
   return {
     id,
     title: String(item.title || "image"),
@@ -26,15 +53,8 @@ function toImageSet(item: ImageLibraryAsset): ImageSet | null {
     createdAt: String(item.createdAt || new Date().toISOString()),
     popularity: 0,
     owner: "me",
-    variants: [
-      {
-        id,
-        src,
-        ratio: (item.ratio as ImageRatio | null) || "landscape",
-        width: typeof item.width === "number" ? item.width : undefined,
-        height: typeof item.height === "number" ? item.height : undefined,
-      },
-    ],
+    coverVariantId: item.coverVariantId || variants[0]?.id,
+    variants,
   };
 }
 

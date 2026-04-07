@@ -179,12 +179,11 @@ body {
 }
 
 .brand-wordmark {
-  font-family: var(--font-inter), "Inter", "Helvetica Neue", "Arial Nova", Arial, sans-serif;
-  font-weight: 900;
-  letter-spacing: -0.065em;
-  line-height: 0.92;
+  font-family: var(--font-flaviotte), var(--font-inter), "Inter", "Helvetica Neue", "Arial Nova", Arial, sans-serif;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1;
   text-transform: lowercase;
-  font-feature-settings: "ss01" 1;
 }
 
 code,
