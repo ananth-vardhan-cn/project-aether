@@ -509,3 +509,10 @@ html.dark .pricing-page__ambient {
 .animate-blink {
   animation: blink 1s step-end infinite;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blink {
+    animation: none;
+    opacity: 1;
+  }
+}
