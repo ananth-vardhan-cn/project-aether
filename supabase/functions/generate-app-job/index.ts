@@ -10,15 +10,14 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://127.0.0.1:5173",
 ];
 
-const MAX_JOB_ATTEMPTS = 3;
+const MAX_JOB_ATTEMPTS = 1;
 const RUNNING_JOB_STALE_MS = (() => {
   const raw = Number(Deno.env.get("AETHER_GENERATION_JOB_STALE_MS") || "");
   if (Number.isFinite(raw) && raw > 0) {
     return Math.min(Math.max(Math.round(raw), 60_000), 60 * 60_000);
   }
-  // Generations can take minutes (especially large prompts/models). Stale detection should
-  // only re-dispatch genuinely stuck jobs.
-  return 15 * 60_000;
+  // 2.5 minutes — long enough for a normal generation but short enough to detect stuck jobs fast.
+  return 150_000;
 })();
 
 const JOB_HEARTBEAT_MS = (() => {
@@ -245,7 +244,7 @@ function sleep(ms: number) {
 }
 
 function getRetryDelayMs(attempt: number) {
-  const base = Math.min(8000, 1200 * Math.pow(2, Math.max(0, attempt - 1)));
+  const base = Math.min(4000, 1200 * Math.pow(2, Math.max(0, attempt - 1)));
   return Math.round(base + (Math.random() * 250));
 }
 

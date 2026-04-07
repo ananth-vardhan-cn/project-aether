@@ -3,19 +3,19 @@ import { getClientAuthSession } from '../lib/clientAuthSession';
 import { File, GenerationStep, GeneratedProject, AIModel, type ChatAttachment } from '../types';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
-const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_MAX_ATTEMPTS = 2;
 const DEFAULT_BASE_DELAY_MS = 1200;
-const DEFAULT_MAX_DELAY_MS = 12000;
-const MAX_CONTEXT_FILE_COUNT = 24;
-const MAX_CONTEXT_FILE_CHARS = 12000;
-const MAX_CONTEXT_TOTAL_CHARS = 140000;
+const DEFAULT_MAX_DELAY_MS = 6000;
+const MAX_CONTEXT_FILE_COUNT = 12;
+const MAX_CONTEXT_FILE_CHARS = 8000;
+const MAX_CONTEXT_TOTAL_CHARS = 60000;
 const GENERATION_JOB_STATUS_POLL_INTERVAL_MS = 1500;
 const GENERATION_JOB_STATUS_TIMEOUT_MS = (() => {
     const raw = Number(process.env.NEXT_PUBLIC_AETHER_JOB_STATUS_TIMEOUT_MS || '');
     if (Number.isFinite(raw) && raw > 0) {
         return Math.min(Math.max(Math.round(raw), 30_000), 30 * 60_000);
     }
-    return 8 * 60_000;
+    return 5 * 60_000;
 })();
 const GENERATION_JOB_REALTIME_ENABLED = (() => {
     const enabled = parseBooleanEnv(process.env.NEXT_PUBLIC_AETHER_GENERATION_JOBS_REALTIME);

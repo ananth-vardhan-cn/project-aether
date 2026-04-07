@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment, GenerateAppRequest, GenerateAppResponse } from "./types.js";
-import { parseXmlResponse } from "./parse-response.js";
+import { parseXmlResponse, validateParsedProject } from "./parse-response.js";
 import { sanitizePrompt } from "./sanitize.js";
 import { promises as dns } from "node:dns";
 import { isIP } from "node:net";
@@ -212,7 +212,8 @@ function resolveMaxOutputTokens(modelId: string) {
   const isPro = String(modelId || "").includes("3.1-pro");
   const raw = parseNumberEnv(isPro ? "AETHER_GEMINI_MAX_OUTPUT_TOKENS_PRO" : "AETHER_GEMINI_MAX_OUTPUT_TOKENS_FLASH");
   if (raw != null) return Math.min(Math.max(raw, 2048), 65536);
-  return isPro ? 24576 : 65536;
+  // Match Edge Function default: 65536 for both Pro and Flash.
+  return 65536;
 }
 
 function resolveVertexModel(modelId: string) {
@@ -225,23 +226,53 @@ function resolveVertexModel(modelId: string) {
 }
 
 const DEFAULT_SYSTEM_INSTRUCTION = `
-You are Badger, an elite frontend engineer.
+You are Badger, an elite frontend engineer generating deployable STATIC websites.
 
-You are generating a deployable static website (HTML/CSS/JS), not a React/Next/Vite app.
+=== OUTPUT CONTRACT ===
+- Generate static HTML, not React/Vite/Next apps.
+- Always include \`index.html\`. Prefer a single file with inline <style> and <script>.
+- If you create extra files (\`styles.css\`, \`app.js\`), reference them correctly from \`index.html\`.
+- No JSX, no imports, no framework code. Use Tailwind via CDN: https://cdn.tailwindcss.com
 
-Output requirements:
-- Always include an \`index.html\` file.
-- Always include Tailwind via CDN in \`index.html\` (https://cdn.tailwindcss.com).
-- Use Tailwind utility classes for layout, spacing, sizing, typography, and colors.
-- Prefer a single-page site: put CSS in a <style> tag and JS in a <script> tag inside \`index.html\`.
-- Avoid framework-specific code (no React, no imports).
+=== SCOPE ===
+Build what the user asked for — no more, no less.
+Pick the 3–5 most impactful sections for the request and execute them well.
+Do NOT pad the page with filler sections the user did not ask for.
+Navigation and footer are always expected.
 
-Output format:
+For dashboards/apps: include working nav, relevant data cards or tables, and realistic mock data.
+
+=== LAYOUT & SPACING ===
+- Use consistent section padding: py-16 sm:py-20 or py-20 sm:py-24. Never use py-32 or larger.
+- Use max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 for content containers.
+- Grid gaps: use gap-6 to gap-8 for cards, gap-4 for smaller elements. Never use gap-16 or larger.
+- Avoid excessive margin/padding. Sections should flow naturally without huge empty spaces.
+- Use Tailwind grid (grid-cols-1 md:grid-cols-2 lg:grid-cols-3) for card layouts.
+- Use flexbox (flex items-center justify-between) for navbars and inline layouts.
+- Keep vertical rhythm consistent — don't mix py-8 and py-32 on adjacent sections.
+
+=== QUALITY ===
+- All buttons, menus, accordions, tabs, forms, and nav must work with vanilla JS.
+- Premium, polished design. Strong visual hierarchy, consistent spacing.
+- High-contrast text and CTAs. No washed-out or unreadable designs.
+- Mobile responsive by default.
+- Realistic product copy — no lorem ipsum.
+
+=== OUTPUT FORMAT ===
+Return valid XML:
 <project>
-  <build_plan>...</build_plan>
+  <build_plan>
+    Building: [type of site/app]
+    Sections: [list the 3-5 sections you will create]
+    Features: [key interactive features]
+    Style: [design approach - colors, aesthetic]
+  </build_plan>
   <file name="index.html">...</file>
-  <build_summary>Start with "Done!" then list key sections as bullet points.</build_summary>
+  <build_summary>Start with "Done!" then summarize what was built in 1-2 sentences.</build_summary>
 </project>
+
+The build_plan MUST appear first, before any files. It should be detailed enough for the user to understand what's coming.
+Only include files that exist. Always close every XML tag. Always close </project>.
 `.trim();
 
 const SYSTEM_INSTRUCTION = String(process.env.AETHER_SYSTEM_INSTRUCTION || DEFAULT_SYSTEM_INSTRUCTION).trim();
@@ -349,7 +380,7 @@ INSTRUCTIONS:
   const maybeWriteSession = async (force = false) => {
     if (!supabaseAdmin) return;
     const now = Date.now();
-    if (!force && now - lastSessionWriteAt < 1500) return; // throttle
+    if (!force && now - lastSessionWriteAt < 3000) return; // throttle to every 3 seconds
     lastSessionWriteAt = now;
     await updateSessionProgress({
       supabase: supabaseAdmin,
@@ -382,6 +413,7 @@ INSTRUCTIONS:
     }
 
     let dirty = false;
+    let buildPlanBecameReady = false;
     if (steps[0].status === "in-progress" && fullText.length > 50) {
       steps[0].status = "completed";
       dirty = true;
@@ -404,6 +436,7 @@ INSTRUCTIONS:
           streamedBuildPlan = fullText.slice(buildPlanStartPos, absoluteIndex).trim();
           buildPlanStartPos = null;
           dirty = true;
+          buildPlanBecameReady = true;
         }
         continue;
       }
@@ -443,11 +476,22 @@ INSTRUCTIONS:
     }
 
     lastTokenScanIndex = Math.max(0, fullText.length - 512);
-    if (dirty) await maybeWriteSession(false);
+    if (dirty) await maybeWriteSession(buildPlanBecameReady);
     if (sawProjectClose) break;
   }
 
   const parsed = parseXmlResponse(fullText);
+  try {
+    validateParsedProject(parsed, fullText);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    const code =
+      err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string"
+        ? (err as { code: string }).code
+        : "";
+    return { error: code ? `${message} (${code})` : message, status: 502 };
+  }
+
   if (parsed.previewCode) {
     steps = steps.concat([{ id: "preview", label: "Generating live preview", status: "completed" }]);
   }
