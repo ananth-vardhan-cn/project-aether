@@ -495,3 +495,24 @@ html.dark .pricing-page__ambient {
 .sidebar-scroll:hover::-webkit-scrollbar-thumb {
   background-color: var(--line);
 }
+
+/* Changelog blinking cursor animation */
+@keyframes blink {
+  0%, 50% {
+    opacity: 1;
+  }
+  51%, 100% {
+    opacity: 0;
+  }
+}
+
+.animate-blink {
+  animation: blink 1s step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blink {
+    animation: none;
+    opacity: 1;
+  }
+}

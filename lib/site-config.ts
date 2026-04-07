@@ -10,5 +10,6 @@ export const siteConfig = {
     { title: "Templates", href: "/marketplace" },
     { title: "Components", href: "/components" },
     { title: "Pricing", href: "/pricing" },
+    { title: "Changelog", href: "/changelog" },
   ],
 };
