@@ -1,6 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
+import type { CSSProperties } from "react";
 import { useEffect } from "react";
 
 import { fontVariables } from "@/lib/fonts";
@@ -20,7 +21,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
     <html
       lang="en"
       className="dark"
-      style={{ colorScheme: "dark" } as React.CSSProperties}
+      style={{ colorScheme: "dark" } as CSSProperties}
       suppressHydrationWarning
     >
       <body

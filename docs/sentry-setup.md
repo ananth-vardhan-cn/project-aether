@@ -9,10 +9,19 @@ This repo now includes the Sentry SDK for Next.js App Router across:
 
 ## Required environment variables
 
+For the minimum runtime setup:
+
 Set these in Vercel for `Production`, `Preview`, and `Development` as needed:
 
 ```bash
 NEXT_PUBLIC_SENTRY_DSN=
+```
+
+## Required for source map upload
+
+These are needed if you want readable source-mapped stack traces from build uploads:
+
+```bash
 SENTRY_ORG=
 SENTRY_PROJECT=
 SENTRY_AUTH_TOKEN=
@@ -33,8 +42,8 @@ NEXT_PUBLIC_SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE=1
 
 Notes:
 
-- `NEXT_PUBLIC_SENTRY_DSN` is enough for the initial setup. `SENTRY_DSN` is optional server-side override.
-- `SENTRY_AUTH_TOKEN` is only needed for source map upload during build.
+- `NEXT_PUBLIC_SENTRY_DSN` is enough for the initial runtime setup. `SENTRY_DSN` is an optional server-side override.
+- `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN` are used for source map upload during build.
 - The current defaults are conservative: tracing is `1.0` in development and `0.1` in production, full-session replay is off by default, and replay-on-error is on.
 
 ## Files added for the integration
