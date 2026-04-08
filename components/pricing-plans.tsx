@@ -6,12 +6,9 @@ import { useMemo, useState } from "react";
 
 import { getClientAuthSession } from "@/aether/lib/clientAuthSession";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type Billing = "monthly" | "annual";
-type BillingProvider = "razorpay" | "stripe";
-const DEFAULT_BILLING_PROVIDER: BillingProvider = "razorpay";
 
 type Plan = {
   key: "free" | "pro" | "plus" | "ultra";
@@ -26,7 +23,7 @@ type Plan = {
 };
 
 type BillingCheckoutResponse = {
-  provider?: "razorpay" | "stripe";
+  provider?: "razorpay";
   checkoutUrl?: string;
   sessionId?: string;
   razorpay?: {
@@ -95,13 +92,6 @@ export function PricingPlans(props: {
   isPro?: boolean;
 }) {
   const [billing, setBilling] = useState<Billing>("monthly");
-  const providerPickerEnabled = process.env.NEXT_PUBLIC_BILLING_PROVIDER_PICKER === "true";
-  const [providerPickerPlan, setProviderPickerPlan] = useState<Exclude<Plan["key"], "free"> | null>(null);
-  const [providerSelection, setProviderSelection] = useState<BillingProvider>(() => {
-    if (typeof window === "undefined" || !providerPickerEnabled) return DEFAULT_BILLING_PROVIDER;
-    const stored = window.localStorage.getItem("aether:billing_provider_override");
-    return stored === "razorpay" || stored === "stripe" ? stored : DEFAULT_BILLING_PROVIDER;
-  });
   const [activePlanRequest, setActivePlanRequest] = useState<Plan["key"] | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);
   const isAnnual = billing === "annual";
@@ -214,16 +204,7 @@ export function PricingPlans(props: {
     return (payload || {}) as T;
   };
 
-  const persistProviderSelection = (value: BillingProvider) => {
-    setProviderSelection(value);
-    try {
-      window.localStorage.setItem("aether:billing_provider_override", value);
-    } catch {
-      // Ignore storage failures (e.g. private mode).
-    }
-  };
-
-  const startCheckout = async (planKey: Plan["key"], providerOverride?: BillingProvider) => {
+  const startCheckout = async (planKey: Plan["key"]) => {
     if (planKey === "free") {
       window.location.href = "/studio";
       return;
@@ -235,40 +216,37 @@ export function PricingPlans(props: {
       const response = await requestWithSession<BillingCheckoutResponse>("/api/billing/checkout", {
         plan: paidPlan,
         interval: billing,
-        provider: providerOverride,
       });
 
-      if (response.provider === "razorpay") {
-        const keyId = typeof response.razorpay?.keyId === "string" ? response.razorpay.keyId : "";
-        const subscriptionId = typeof response.razorpay?.subscriptionId === "string" ? response.razorpay.subscriptionId : "";
-        if (!keyId || !subscriptionId) {
-          throw new Error("Razorpay checkout configuration is incomplete.");
-        }
+      const keyId = typeof response.razorpay?.keyId === "string" ? response.razorpay.keyId : "";
+      const subscriptionId = typeof response.razorpay?.subscriptionId === "string" ? response.razorpay.subscriptionId : "";
+      if (!keyId || !subscriptionId) {
+        throw new Error("Razorpay checkout configuration is incomplete.");
+      }
 
-        try {
-          await ensureRazorpayCheckoutScript();
-          const RazorpayCtor = window.Razorpay;
-          if (!RazorpayCtor) throw new Error("Razorpay checkout is unavailable.");
+      try {
+        await ensureRazorpayCheckoutScript();
+        const RazorpayCtor = window.Razorpay;
+        if (!RazorpayCtor) throw new Error("Razorpay checkout is unavailable.");
 
-          const checkout = new RazorpayCtor({
-            key: keyId,
-            subscription_id: subscriptionId,
-            name: "Badger",
-            description: `${paidPlan.toUpperCase()} (${billing})`,
-            handler: () => {
-              window.location.assign("/pricing?status=processing&provider=razorpay");
+        const checkout = new RazorpayCtor({
+          key: keyId,
+          subscription_id: subscriptionId,
+          name: "Foryn",
+          description: `${paidPlan.toUpperCase()} (${billing})`,
+          handler: () => {
+            window.location.assign("/pricing?status=processing&provider=razorpay");
+          },
+          modal: {
+            ondismiss: () => {
+              setBillingError("Payment window closed before completion.");
             },
-            modal: {
-              ondismiss: () => {
-                setBillingError("Payment window closed before completion.");
-              },
-            },
-          });
-          checkout.open();
-          return;
-        } catch {
-          // Fall back to hosted page if script load/open fails.
-        }
+          },
+        });
+        checkout.open();
+        return;
+      } catch {
+        // Fall back to hosted page if script load/open fails.
       }
 
       const checkoutUrl = typeof response.checkoutUrl === "string" ? response.checkoutUrl : "";
@@ -283,80 +261,6 @@ export function PricingPlans(props: {
 
   return (
     <div className="pricing-plans space-y-8">
-      <Dialog open={providerPickerPlan !== null} onOpenChange={(open) => {
-        if (!open) setProviderPickerPlan(null);
-      }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Choose payment provider</DialogTitle>
-            <DialogDescription>
-              Select a provider for this checkout. This is useful while testing Stripe before fully switching from Razorpay.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              className={`rounded-xl border p-4 text-left transition-colors ${
-                providerSelection === "stripe" ? "border-primary/60 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
-              }`}
-              onClick={() => persistProviderSelection("stripe")}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold">Stripe</span>
-                {providerSelection === "stripe" ? <Check className="h-4 w-4 text-primary" /> : null}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Card / wallets (test keys supported).</p>
-            </button>
-
-            <button
-              type="button"
-              className={`rounded-xl border p-4 text-left transition-colors ${
-                providerSelection === "razorpay" ? "border-primary/60 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
-              }`}
-              onClick={() => persistProviderSelection("razorpay")}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold">Razorpay</span>
-                {providerSelection === "razorpay" ? <Check className="h-4 w-4 text-primary" /> : null}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">UPI / cards (current default).</p>
-            </button>
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" className="rounded-full" onClick={() => setProviderPickerPlan(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-full"
-              disabled={!providerPickerPlan || activePlanRequest !== null}
-              onClick={() => {
-                const planKey = providerPickerPlan;
-                setProviderPickerPlan(null);
-                if (planKey) void startCheckout(planKey);
-              }}
-            >
-              Use default
-            </Button>
-            <Button
-              type="button"
-              className="rounded-full"
-              disabled={!providerPickerPlan || activePlanRequest !== null}
-              onClick={() => {
-                const planKey = providerPickerPlan;
-                setProviderPickerPlan(null);
-                if (planKey) void startCheckout(planKey, providerSelection);
-              }}
-            >
-              Continue
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <div className="pricing-plans__billing flex flex-col items-center gap-3">
         <SegmentedControl
           value={billing}
@@ -420,6 +324,11 @@ export function PricingPlans(props: {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="pricing-plan-card__name text-2xl font-semibold tracking-tight text-foreground">{plan.name}</p>
+                      {showPopular ? (
+                        <span className="pricing-plan-card__recommended text-sm font-semibold text-[#ff8a00]">
+                          Recommended
+                        </span>
+                      ) : null}
                     </div>
                     <p className="pricing-plan-card__price mt-1 text-2xl font-semibold tracking-tight text-foreground">{price.top}</p>
                     {price.bottom ? (
@@ -468,10 +377,6 @@ export function PricingPlans(props: {
                     disabled={activePlanRequest !== null || shouldDisableCurrentCheckout}
                     onClick={() => {
                       if (shouldDisableCurrentCheckout) return;
-                      if (providerPickerEnabled) {
-                        setProviderPickerPlan(plan.key as Exclude<Plan["key"], "free">);
-                        return;
-                      }
                       void startCheckout(plan.key);
                     }}
                   >

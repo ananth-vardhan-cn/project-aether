@@ -24,7 +24,6 @@
     "quality:sg:sarif": "node scripts/run-capture.mjs --out reports/ast-grep.sarif -- sg scan --format sarif --report-style short --globs \"!**/.marketplace/**\" --globs \"!**/.next/**\" --globs \"!**/cloud-run/**\" --globs \"!**/node_modules/**\" --globs \"!**/public/**\" --globs \"!**/supabase/**\" --globs \"!**/reports/**\"",
     "quality:reports": "npm run quality:knip:report && npm run quality:jscpd:report && npm run quality:sg:review",
     "gateway:check": "node scripts/gateway-check.mjs",
-    "stripe:bootstrap": "node scripts/stripe-bootstrap-prices.mjs",
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {

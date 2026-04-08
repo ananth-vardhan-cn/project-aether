@@ -87,7 +87,7 @@ const PROJECT_COVER_POLL_INTERVAL_MS = 1_500;
 const PROJECT_COVER_MAX_POLL_ATTEMPTS = 20;
 
 const buildAuraPrompt = (requestBody: string) => `
-You are generating a deployable static website (Badger-style), not a React/Vite app.
+You are generating a deployable static website (Foryn-style), not a React/Vite app.
 
 Output requirements:
 - Always include an \`index.html\` file.

@@ -725,7 +725,7 @@ export function PublishPanel({
                             <button type="button" onClick={() => void checkSlugAvailability()} disabled={slugCheckState === 'checking'} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted/80 disabled:opacity-50">
                                 {slugCheckState === 'checking' ? 'Checking...' : 'Check'}
                             </button>
-                            <span className="text-xs text-muted-foreground">.badger.build</span>
+                            <span className="text-xs text-muted-foreground">.foryn.app</span>
                         </div>
                         {slugCheckMessage ? <p className={`text-xs ${slugCheckState === 'available' ? 'text-emerald-400' : slugCheckState === 'taken' ? 'text-amber-400' : 'text-red-300'}`}>{slugCheckMessage}</p> : null}
                     </div>
@@ -834,7 +834,7 @@ export function PublishPanel({
                         </label>
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={includeWatermark} onChange={(e) => setIncludeWatermark(e.target.checked)} />
-                            <span>Include Badger watermark</span>
+                            <span>Include Foryn watermark</span>
                         </label>
                         <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={shareSourceCode} disabled={!canUsePrivate} onChange={(e) => setShareSourceCode(e.target.checked)} />

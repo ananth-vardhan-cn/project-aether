@@ -106,7 +106,7 @@ function getCorsHeaders(req: Request): Record<string, string> {
 }
 
 const SYSTEM_INSTRUCTION = `
-You are Badger, an elite frontend engineer generating deployable STATIC websites.
+You are Foryn, an elite frontend engineer generating deployable STATIC websites.
 
 === OUTPUT CONTRACT ===
 - Generate static HTML, not React/Vite/Next apps.

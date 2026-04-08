@@ -69,7 +69,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 ) : (
                     <div className="px-2">
                         <span className="flex items-center gap-2 font-semibold text-sm tracking-tight">
-                            <span className="brand-wordmark text-[1.02rem] text-foreground">badger</span>
+                            <span className="brand-wordmark text-[1.02rem] text-foreground">foryn</span>
                             <Badge variant="secondary" className="rounded-full text-[10px]">
                                 Beta
                             </Badge>

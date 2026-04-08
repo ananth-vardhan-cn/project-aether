@@ -5,7 +5,7 @@ import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "FAQ",
-  description: "Answers to common questions about Badger, Studio, templates, plans, publishing, and support.",
+  description: "Answers to common questions about Foryn, Studio, templates, plans, publishing, and support.",
 };
 
 type FaqItem = {
@@ -28,14 +28,14 @@ const faqSections: FaqSection[] = [
     eyebrow: "Start here",
     items: [
       {
-        question: "What is Badger?",
+        question: "What is Foryn?",
         answer:
-          "Badger is a workspace for generating, editing, remixing, publishing, and exporting HTML-based website projects from one Studio environment.",
+          "Foryn is a workspace for generating, editing, remixing, publishing, and exporting HTML-based website projects from one Studio environment.",
       },
       {
         question: "Do I need to configure an AI API key?",
         answer:
-          "No. Badger uses app-managed Gemini access, so users do not need to configure a separate AI API key in the product.",
+          "No. Foryn uses app-managed Gemini access, so users do not need to configure a separate AI API key in the product.",
       },
       {
         question: "What can I build with Studio?",
@@ -56,7 +56,7 @@ const faqSections: FaqSection[] = [
       {
         question: "Why can some templates not be remixed?",
         answer:
-          "Some templates are private, Pro-only, or have source remixing disabled by the creator. In those cases Badger blocks the remix action instead of exposing the source.",
+          "Some templates are private, Pro-only, or have source remixing disabled by the creator. In those cases Foryn blocks the remix action instead of exposing the source.",
       },
       {
         question: "What are components for?",
@@ -77,10 +77,10 @@ const faqSections: FaqSection[] = [
       {
         question: "How are payments handled right now?",
         answer:
-          "Checkout currently uses Razorpay by default. If a billing request fails, sign in again and retry from the Pricing page.",
+          "Checkout currently uses Razorpay. If a billing request fails, sign in again and retry from the Pricing page.",
       },
       {
-        question: "Can I keep using Badger for free?",
+        question: "Can I keep using Foryn for free?",
         answer:
           "Yes. The Hobby plan is free and has lower prompt and project limits. Upgrade when you need higher limits or Pro access.",
       },
@@ -126,7 +126,7 @@ export default function FaqPage() {
             Practical answers before you build.
           </h1>
           <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-            A broader product-level FAQ for Badger. Template-specific questions still live on each template detail page.
+            A broader product-level FAQ for Foryn. Template-specific questions still live on each template detail page.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">

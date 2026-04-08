@@ -19,99 +19,17 @@ type ChangelogEntry = {
   patches?: ChangelogItem[];
 };
 
-// Add your changelog entries here (newest first)
 const changelogEntries: ChangelogEntry[] = [
   {
-    version: "1.9.0",
-    date: "Apr 7, 2025",
-    title: "Major Performance Optimization",
-    description: "Generation speed improved by 60-75%. Apps now generate in ~2-3 minutes instead of 4-10 minutes.",
+    version: "1.0",
+    date: "Apr 8, 2026",
+    title: "Foryn Launch",
+    description: "Foryn is now live with everything you need to generate, refine, and publish polished web experiences from one workspace.",
     improvements: [
-      { text: "Cloud Run integration for faster processing" },
-      { text: "Reduced context size from 140K to 60K characters" },
-      { text: "DB write throttling (60-70% fewer writes)" },
-      { text: "Pro plan token limit increased to 65K" },
-    ],
-    fixes: [
-      { text: "Fixed stale job detection timing" },
-    ],
-    patches: [],
-  },
-  {
-    version: "1.8.5",
-    date: "Apr 7, 2025",
-    title: "Layout & Spacing Improvements",
-    description: "Fixed inconsistent gaps and spacing issues in generated apps.",
-    improvements: [
-      { text: "Added layout rules for consistent padding (py-16 to py-24)" },
-      { text: "Enforced grid gap limits (gap-6 to gap-8)" },
-    ],
-    fixes: [
-      { text: "Fixed weird large gaps between sections" },
-      { text: "Fixed broken grid layouts" },
-    ],
-    patches: [],
-  },
-  {
-    version: "1.8.4",
-    date: "Apr 7, 2025",
-    title: "Build Plan Enhancements",
-    description: "Build plans now appear immediately and include more detailed information.",
-    improvements: [
-      { text: "Build plan shows immediately when generation starts" },
-      { text: "Structured build plan format with sections, features, and style info" },
-    ],
-    fixes: [],
-    patches: [
-      { text: "Fixed build plan not appearing until end of generation" },
-    ],
-  },
-  {
-    version: "1.8.3",
-    date: "Apr 7, 2025",
-    title: "Terms & Privacy Pages",
-    description: "Added comprehensive legal pages with Badger-specific content.",
-    improvements: [
-      { text: "Added Terms of Service page" },
-      { text: "Added Privacy Policy page with 'Privacy at a Glance' summary" },
-      { text: "Updated footer links" },
-    ],
-    fixes: [],
-    patches: [],
-  },
-  {
-    version: "1.8.0",
-    date: "Apr 1, 2025",
-    title: "Pro Plan Token Limit Increase",
-    description: "Increased maximum output tokens for Pro users.",
-    improvements: [
-      { text: "Pro plan token limit increased from 24K to 65K" },
-      { text: "Allows for larger and more detailed generated apps" },
-    ],
-    fixes: [],
-    patches: [],
-  },
-  {
-    version: "1.7.5",
-    date: "Mar 28, 2025",
-    title: "Marketplace Templates",
-    description: "Browse and remix community templates from the marketplace.",
-    improvements: [
-      { text: "Template browsing and discovery" },
-      { text: "One-click remix to your workspace" },
-      { text: "Publish your own templates" },
-    ],
-    fixes: [],
-    patches: [],
-  },
-  {
-    version: "1.7.0",
-    date: "Mar 20, 2025",
-    title: "Image Generation",
-    description: "Generate and browse curated image packs for your projects.",
-    improvements: [
-      { text: "Curated image pack generation" },
-      { text: "Unsplash integration for stock photos" },
+      { text: "Generate full web experiences from a single prompt" },
+      { text: "Edit layouts, content, and styling inside the studio workspace" },
+      { text: "Browse marketplace templates and remix them into your own projects" },
+      { text: "Use curated image libraries and publishing tools in one flow" },
     ],
     fixes: [],
     patches: [],
@@ -132,20 +50,7 @@ function AccordionSection({
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   if (count === 0) {
-    return (
-      <div className="flex items-center justify-between border-b border-border/50 py-3 text-sm text-muted-foreground/60">
-        <span>{title} ({count})</span>
-        <svg
-          className="h-5 w-5 opacity-30"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.5}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </div>
-    );
+    return null;
   }
 
   return (
@@ -260,23 +165,25 @@ export default function ChangelogPage() {
                 </div>
 
                 {/* Accordion sections */}
-                <div className="border-t border-border/50 pt-2">
-                  <AccordionSection
-                    title="Improvements"
-                    count={entry.improvements?.length || 0}
-                    items={entry.improvements || []}
-                  />
-                  <AccordionSection
-                    title="Fixes"
-                    count={entry.fixes?.length || 0}
-                    items={entry.fixes || []}
-                  />
-                  <AccordionSection
-                    title="Patches"
-                    count={entry.patches?.length || 0}
-                    items={entry.patches || []}
-                  />
-                </div>
+                {(entry.improvements?.length || entry.fixes?.length || entry.patches?.length) ? (
+                  <div className="border-t border-border/50 pt-2">
+                    <AccordionSection
+                      title="Improvements"
+                      count={entry.improvements?.length || 0}
+                      items={entry.improvements || []}
+                    />
+                    <AccordionSection
+                      title="Fixes"
+                      count={entry.fixes?.length || 0}
+                      items={entry.fixes || []}
+                    />
+                    <AccordionSection
+                      title="Patches"
+                      count={entry.patches?.length || 0}
+                      items={entry.patches || []}
+                    />
+                  </div>
+                ) : null}
               </div>
             </article>
           ))}

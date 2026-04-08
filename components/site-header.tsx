@@ -540,7 +540,7 @@ export function SiteHeader() {
                 </Label>
                 <div className="site-header__profile-panel-slug flex h-10 items-center overflow-hidden rounded-lg border border-white/10 bg-black/25">
                   <span className="site-header__profile-panel-slug-prefix border-r border-white/10 px-3 text-sm text-muted-foreground">
-                    badger.build/
+                    foryn.app/
                   </span>
                   <input
                     value={profileSlug}

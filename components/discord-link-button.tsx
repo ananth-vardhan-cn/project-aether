@@ -20,7 +20,7 @@ export function DiscordLinkButton({
   children,
   className,
   title,
-  ariaLabel = "Join the Badger Discord",
+  ariaLabel = "Join the Foryn Discord",
 }: DiscordLinkButtonProps) {
   const [isOpening, setIsOpening] = useState(false);
 

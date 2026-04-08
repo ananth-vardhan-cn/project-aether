@@ -226,7 +226,7 @@ function resolveVertexModel(modelId: string) {
 }
 
 const DEFAULT_SYSTEM_INSTRUCTION = `
-You are Badger, an elite frontend engineer generating deployable STATIC websites.
+You are Foryn, an elite frontend engineer generating deployable STATIC websites.
 
 === OUTPUT CONTRACT ===
 - Generate static HTML, not React/Vite/Next apps.

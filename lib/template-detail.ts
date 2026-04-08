@@ -8,7 +8,7 @@ export const TEMPLATE_DETAIL_FAQS = [
   {
     question: "What happens when I use this template?",
     answer:
-      "Badger creates a new project in Studio from the template, then opens that copy so you can keep editing it.",
+      "Foryn creates a new project in Studio from the template, then opens that copy so you can keep editing it.",
   },
   {
     question: "Do I need to sign in to remix it?",
@@ -28,7 +28,7 @@ export const TEMPLATE_DETAIL_FAQS = [
   {
     question: "Why can some templates not be remixed?",
     answer:
-      "Creators can disable source remixing, and Pro templates require plan access. If a template is private or source sharing is disabled, Badger blocks the remix.",
+      "Creators can disable source remixing, and Pro templates require plan access. If a template is private or source sharing is disabled, Foryn blocks the remix.",
   },
   {
     question: "Can I publish or export the result?",
@@ -255,8 +255,8 @@ export function buildTemplateDetailSnapshot(args: BuildTemplateDetailArgs): Temp
 
   const creatorNote =
     keyFeatures.length > 0
-      ? `Built in Badger Studio with emphasis on ${keyFeatures[0].toLowerCase()}.`
-      : `Built in Badger Studio for teams that need a production-ready starting point with ${pages.length > 1 ? "multi-page coverage" : "focused page structure"}.`;
+      ? `Built in Foryn Studio with emphasis on ${keyFeatures[0].toLowerCase()}.`
+      : `Built in Foryn Studio for teams that need a production-ready starting point with ${pages.length > 1 ? "multi-page coverage" : "focused page structure"}.`;
 
   return {
     summary,

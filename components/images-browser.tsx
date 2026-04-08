@@ -158,7 +158,7 @@ const getSetDescription = (asset: ImageSet) => {
   const source =
     asset.owner === "me"
       ? "Curated from your uploaded library."
-      : "Curated from Badger's marketplace collection.";
+      : "Curated from Foryn's marketplace collection.";
   return `${asset.title} is a high-impact visual for landing pages, hero banners, and marketing blocks. ${source} Tags: ${tags}.`;
 };
 
@@ -1260,7 +1260,7 @@ export function ImagesBrowser({
                       onClick={(event) => event.preventDefault()}
                       className="images-browser__detail-author text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
                     >
-                      by {activeImage.set.owner === "me" ? "You" : "Badger"}
+                      by {activeImage.set.owner === "me" ? "You" : "Foryn"}
                     </a>
                     <div className="images-browser__detail-stats mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
                       <span className="inline-flex items-center gap-1.5">
@@ -1485,8 +1485,8 @@ export function ImagesBrowser({
             if (!variant) return null;
             const views = getSetViews(set) + (viewsBySetId[set.id] ?? 0);
             const ownerLabel = set.owner === "me"
-              ? (isAdmin ? "You" : "Badger")
-              : "Badger";
+              ? (isAdmin ? "You" : "Foryn")
+              : "Foryn";
 
             return (
               <ImageSetCard
@@ -1547,7 +1547,7 @@ function ImageSetCard({
   onOpen: () => void;
   ownerLabel: string;
 }) {
-  const ownerLabelSafe = String(ownerLabel || "Badger");
+  const ownerLabelSafe = String(ownerLabel || "Foryn");
   return (
     <figure className="images-card group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative">
