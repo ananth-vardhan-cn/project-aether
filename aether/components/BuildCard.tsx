@@ -69,7 +69,7 @@ export const LiveBuildProgressCard: React.FC<LiveBuildProgressCardProps> = ({
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
             {!isAutoFixing && (
                 <div className="flex items-center gap-2 mb-3">
-                    <span className="brand-wordmark text-[1.02rem] text-foreground">badger</span>
+                    <span className="brand-wordmark text-[1.02rem] text-foreground">foryn</span>
                 </div>
             )}
 

@@ -90,7 +90,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
         if (!project || !typedFiles.length || isDownloading) return;
         setIsDownloading(true);
         try {
-            await exportProjectAsZip(project.name || 'badger-project', typedFiles);
+            await exportProjectAsZip(project.name || 'foryn-project', typedFiles);
         } finally {
             setIsDownloading(false);
         }
@@ -139,7 +139,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                         onClick={onBack}
                         className="px-6 py-3 bg-primary text-primary-foreground font-medium rounded-full shadow-sm micro hover:bg-primary/90"
                     >
-                        Go to Badger
+                        Go to Foryn
                     </button>
                 </div>
             </div>
@@ -189,7 +189,7 @@ export const SharedProjectView: React.FC<SharedProjectViewProps> = ({ shareId, i
                     )}
                     <div className="group relative flex items-center gap-2 px-4 py-2 bg-background rounded-full border border-border micro cursor-pointer shadow-sm hover:bg-muted" onClick={onBack}>
                         <span className="text-xs font-medium text-muted-foreground relative z-10">Built with</span>
-                        <span className="brand-wordmark text-[1rem] text-foreground relative z-10">badger</span>
+                        <span className="brand-wordmark text-[1rem] text-foreground relative z-10">foryn</span>
                         <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground relative z-10">Beta</span>
                     </div>
                 </div>

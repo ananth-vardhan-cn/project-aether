@@ -103,7 +103,7 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
                       <DiscordLinkButton
                         key={item.title}
                         accessToken={session?.access_token}
-                        ariaLabel="Join the Badger Discord"
+                        ariaLabel="Join the Foryn Discord"
                         title="Join Discord"
                         className="inline-flex w-fit items-center justify-center gap-2 text-center text-muted-foreground transition-colors hover:text-primary"
                       >
@@ -144,7 +144,7 @@ export function SiteFooter({ forceVisible = false }: SiteFooterProps) {
             {user && session?.access_token ? (
               <DiscordLinkButton
                 accessToken={session.access_token}
-                ariaLabel="Join the Badger Discord"
+                ariaLabel="Join the Foryn Discord"
                 title="Join Discord"
                 className="inline-flex items-center justify-center gap-2 text-center transition-colors hover:text-primary"
               >

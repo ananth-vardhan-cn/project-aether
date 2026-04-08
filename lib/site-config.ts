@@ -1,5 +1,5 @@
 export const siteConfig = {
-  name: "Badger",
+  name: "Foryn",
   description:
     "Generate and ship deployable HTML apps, plus curated image packs and template uploads.",
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",

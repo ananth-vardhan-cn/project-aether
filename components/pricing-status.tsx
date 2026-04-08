@@ -37,10 +37,7 @@ export function PricingStatus({
   const { session, user } = useAuth();
   const searchParams = useSearchParams();
   const checkoutStatus = String(searchParams.get("status") || "").trim().toLowerCase();
-  const checkoutProvider = String(searchParams.get("provider") || "").trim().toLowerCase();
-  const checkoutSessionId = String(searchParams.get("session_id") || "").trim();
   const shouldPollForActivation = checkoutStatus === "processing" || checkoutStatus === "success";
-  const shouldAttemptStripeSync = shouldPollForActivation && checkoutProvider === "stripe" && Boolean(checkoutSessionId);
 
   const [status, setStatus] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,30 +70,8 @@ export function PricingStatus({
       try {
         if (shouldPollForActivation) {
           setSyncState("processing");
-          let stripeSyncAttempts = 0;
-          const maxStripeSyncAttempts = 3;
           const maxAttempts = 12;
           for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            if (shouldAttemptStripeSync && stripeSyncAttempts < maxStripeSyncAttempts) {
-              stripeSyncAttempts += 1;
-              try {
-                await fetch("/api/billing/sync", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${session.access_token}`,
-                  },
-                  body: JSON.stringify({
-                    provider: "stripe",
-                    sessionId: checkoutSessionId,
-                  }),
-                  cache: "no-store",
-                });
-              } catch {
-                // Ignore sync failures and fall back to polling entitlements (webhook-driven).
-              }
-            }
-
             const entitlements = await loadEntitlements();
             if (!active) return;
 
@@ -136,7 +111,7 @@ export function PricingStatus({
     return () => {
       active = false;
     };
-  }, [checkoutStatus, session?.access_token, shouldPollForActivation, shouldAttemptStripeSync, checkoutSessionId, onEntitlements]);
+  }, [checkoutStatus, session?.access_token, shouldPollForActivation, onEntitlements]);
 
   if (hideUI) return null;
 

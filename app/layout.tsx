@@ -14,6 +14,10 @@ export const metadata: Metadata = {
     template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,
+  icons: {
+    icon: "/foryn-icon.svg",
+    shortcut: "/foryn-icon.svg",
+  },
 };
 
 export default function RootLayout({

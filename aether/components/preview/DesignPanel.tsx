@@ -619,7 +619,7 @@ export function DesignPanel({
                                     onChange={setPromptDraft}
                                     onSend={(value) => {
                                         onApplyPrompt(value);
-                                        bumpPanelStatus('Sent prompt to Badger…');
+                                        bumpPanelStatus('Sent prompt to Foryn…');
                                         setPromptDraft('');
                                     }}
                                     placeholder='Describe a change...'

@@ -41,16 +41,11 @@ Optional frontend env:
 NEXT_PUBLIC_AETHER_USE_GENERATION_JOBS=true
 ```
 
-## Billing (Razorpay Primary, Stripe Fallback)
+## Billing (Razorpay)
 
-The app supports provider-switched subscription billing with webhook sync to `profiles.subscription_*`.
-Set preferred provider:
+The app uses Razorpay subscription billing with webhook sync to `profiles.subscription_*`.
 
-```bash
-BILLING_PROVIDER=razorpay
-```
-
-Razorpay env vars (primary):
+Required Razorpay env vars:
 
 ```bash
 RAZORPAY_KEY_ID=rzp_test_...
@@ -65,19 +60,6 @@ RAZORPAY_PLAN_ULTRA_ANNUAL=plan_...
 NEXT_PUBLIC_APP_URL=https://your-domain.example
 ```
 
-Stripe fallback env vars (optional but recommended):
-
-```bash
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRICE_PRO_MONTHLY=price_...
-STRIPE_PRICE_PRO_ANNUAL=price_...
-STRIPE_PRICE_MAX_MONTHLY=price_...
-STRIPE_PRICE_MAX_ANNUAL=price_...
-STRIPE_PRICE_ULTRA_MONTHLY=price_...
-STRIPE_PRICE_ULTRA_ANNUAL=price_...
-```
-
 Webhook endpoint:
 
 ```bash
@@ -87,7 +69,7 @@ POST /api/billing/webhook
 Recommended local test relay:
 
 ```bash
-stripe listen --forward-to localhost:3000/api/billing/webhook
+ngrok http 3000
 ```
 
 Checkout and billing management endpoints:
@@ -97,7 +79,10 @@ POST /api/billing/checkout
 POST /api/billing/portal
 ```
 
-Both require `Authorization: Bearer <supabase_access_token>`.
+`/api/billing/portal` currently returns a contact-support response because Razorpay self-serve billing management is not implemented yet.
+
+`/api/billing/checkout` requires `Authorization: Bearer <supabase_access_token>`.
+`/api/billing/portal` currently returns a static contact-support response without auth.
 
 ## Smoke Test
 
