@@ -44,11 +44,6 @@ NEXT_PUBLIC_AETHER_USE_GENERATION_JOBS=true
 ## Billing (Razorpay)
 
 The app uses Razorpay subscription billing with webhook sync to `profiles.subscription_*`.
-Set the billing provider:
-
-```bash
-BILLING_PROVIDER=razorpay
-```
 
 Required Razorpay env vars:
 
@@ -86,7 +81,8 @@ POST /api/billing/portal
 
 `/api/billing/portal` currently returns a contact-support response because Razorpay self-serve billing management is not implemented yet.
 
-Both endpoints require `Authorization: Bearer <supabase_access_token>`.
+`/api/billing/checkout` requires `Authorization: Bearer <supabase_access_token>`.
+`/api/billing/portal` currently returns a static contact-support response without auth.
 
 ## Smoke Test
 
