@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getClientAuthSession } from '../lib/clientAuthSession';
 import type { User, Session } from '@supabase/supabase-js';
@@ -141,6 +142,8 @@ function applySession(session: Session | null) {
     activeUserId = nextUserId;
     profileRequestId += 1;
     const requestId = profileRequestId;
+
+    Sentry.setUser(nextUserId ? { id: nextUserId } : null);
 
     setAuthStateSnapshot((prev) => ({
         ...prev,
