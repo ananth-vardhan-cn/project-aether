@@ -1,5 +1,11 @@
-@import "tailwindcss";
-@import "tw-animate-css";
+@import "tailwindcss" source(none);
+@import "../node_modules/tw-animate-css/dist/tw-animate.css";
+
+@source "../app";
+@source "../components";
+@source "../aether";
+@source "../lib";
+@source "../shared";
 
 @custom-variant dark (&:is(.dark *));
 

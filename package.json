@@ -7,7 +7,7 @@
     "dev": "next dev --webpack",
     "predev:turbo": "node scripts/clean-next.mjs",
     "dev:turbo": "next dev --turbo",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",

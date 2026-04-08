@@ -1,5 +1,5 @@
 type DocsPageProps = {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 };
 
 const docTitles: Record<string, string> = {
@@ -8,8 +8,9 @@ const docTitles: Record<string, string> = {
   "add-utilities": "Add utilities",
 };
 
-export default function DocsPage({ params }: DocsPageProps) {
-  const title = docTitles[params.slug] ?? "Docs";
+export default async function DocsPage({ params }: DocsPageProps) {
+  const { slug } = await params;
+  const title = docTitles[slug] ?? "Docs";
 
   return (
     <div className="space-y-4">
