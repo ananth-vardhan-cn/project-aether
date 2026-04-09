@@ -6,14 +6,29 @@ if [ "${SKIP_PREPUSH_CHECKS:-}" = "1" ]; then
   exit 0
 fi
 
+PACKAGE_MANAGER="$(node -p "require('./package.json').packageManager || ''")"
+
+case "$PACKAGE_MANAGER" in
+  npm@*)
+    ;;
+  "")
+    echo "Missing packageManager in package.json"
+    exit 1
+    ;;
+  *)
+    echo "Unsupported packageManager in package.json: $PACKAGE_MANAGER"
+    exit 1
+    ;;
+esac
+
 echo "Running pre-push checks..."
-echo "1/3 npm@10.9.4 ci"
-npx -y npm@10.9.4 ci
+echo "1/3 $PACKAGE_MANAGER ci"
+npx -y "$PACKAGE_MANAGER" ci
 
-echo "2/3 npm run quality:reports"
-npm run quality:reports
+echo "2/3 $PACKAGE_MANAGER run quality:reports"
+npx -y "$PACKAGE_MANAGER" run quality:reports
 
-echo "3/3 npm run build"
-npm run build
+echo "3/3 $PACKAGE_MANAGER run build"
+npx -y "$PACKAGE_MANAGER" run build
 
 echo "Pre-push checks passed."

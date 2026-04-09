@@ -2,7 +2,13 @@
   "name": "marketplace-ui",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@10.9.4",
+  "engines": {
+    "node": ">=22 <23",
+    "npm": "10.9.4"
+  },
   "scripts": {
+    "preinstall": "node scripts/enforce-package-manager.mjs",
     "predev": "node scripts/clean-next.mjs",
     "dev": "next dev --webpack",
     "predev:turbo": "node scripts/clean-next.mjs",
