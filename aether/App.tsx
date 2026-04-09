@@ -20,7 +20,18 @@ const BuildingWorkspace = dynamic(
 );
 
 export default function App() {
-  const { user, session, loading: authLoading, signIn, signUp, signInWithGoogle, isAuthenticated } = useAuth();
+  const {
+    user,
+    session,
+    loading: authLoading,
+    authRedirectFeedback,
+    signIn,
+    signUp,
+    signInWithGoogle,
+    resendConfirmationEmail,
+    isAuthenticated,
+    clearAuthRedirectFeedback,
+  } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
 
@@ -83,6 +94,11 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!authRedirectFeedback || isAuthenticated) return;
+    setShowAuthModal(true);
+  }, [authRedirectFeedback, isAuthenticated]);
+
   const handleLandingSendMessage = useCallback((content: string, attachments?: ChatAttachment[]) => {
     // Preserve prior behavior: unauthenticated users see auth modal without switching views.
     if (!isAuthenticated) {
@@ -142,6 +158,9 @@ export default function App() {
           onSignIn={signIn}
           onSignUp={signUp}
           onGoogleSignIn={signInWithGoogle}
+          onResendConfirmationEmail={resendConfirmationEmail}
+          authRedirectFeedback={authRedirectFeedback}
+          onClearAuthRedirectFeedback={clearAuthRedirectFeedback}
         />
       ) : null}
 

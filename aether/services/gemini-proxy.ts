@@ -2,6 +2,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getClientAuthSession } from '../lib/clientAuthSession';
 import { File, GenerationStep, GeneratedProject, AIModel, type ChatAttachment } from '../types';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { capturePostHogEvent } from '@/lib/posthog-client';
 
 const DEFAULT_MAX_ATTEMPTS = 2;
 const DEFAULT_BASE_DELAY_MS = 1200;
@@ -136,7 +137,13 @@ function isRetryableGenerationError(err: unknown) {
     if (typeof errCode === 'string') {
         const normalizedCode = errCode.trim().toUpperCase();
         // Our own gateway limits should fail fast (retrying just burns more rate-limit budget).
-        if (normalizedCode === 'RATE_LIMITED' || normalizedCode === 'CONCURRENCY_LIMIT') return false;
+        if (
+            normalizedCode === 'RATE_LIMITED'
+            || normalizedCode === 'CONCURRENCY_LIMIT'
+            || normalizedCode === 'EMAIL_NOT_VERIFIED'
+        ) {
+            return false;
+        }
     }
     const message = getErrorMessage(err).toLowerCase();
     if (message.includes('worker_limit')) return false;
@@ -161,6 +168,18 @@ function isRetryableGenerationError(err: unknown) {
     if (message.includes('networkerror')) return true;
     if (message.includes('timeout') || message.includes('timed out')) return true;
     return false;
+}
+
+function isEmailNotVerifiedError(err: unknown) {
+    const errCode = String((err as { code?: unknown })?.code || '').trim().toUpperCase();
+    if (errCode === 'EMAIL_NOT_VERIFIED') return true;
+    const message = getErrorMessage(err).toLowerCase();
+    return message.includes('email_not_verified') || message.includes('verify your email to unlock free credits');
+}
+
+function captureGenerationBlockedEvent(err: unknown) {
+    if (!isEmailNotVerifiedError(err)) return;
+    capturePostHogEvent('generation_blocked_unverified_email');
 }
 
 function shouldFallbackFromGeminiPro(err: unknown, provider: string, modelId: string) {
@@ -753,6 +772,7 @@ export const generateAppCodeStream = async (
                 }
                 const canRetry = attempt < DEFAULT_MAX_ATTEMPTS && isRetryableGenerationError(err);
                 if (!canRetry) {
+                    captureGenerationBlockedEvent(err);
                     throw err instanceof Error ? err : new Error(getErrorMessage(err));
                 }
 
@@ -766,6 +786,7 @@ export const generateAppCodeStream = async (
             }
         }
 
+        captureGenerationBlockedEvent(lastError);
         throw lastError instanceof Error ? lastError : new Error(getErrorMessage(lastError));
 
     } catch (error: unknown) {
@@ -839,6 +860,7 @@ async function generateWithoutRealtime(
             }
             const canRetry = attempt < DEFAULT_MAX_ATTEMPTS && isRetryableGenerationError(err);
             if (!canRetry) {
+                captureGenerationBlockedEvent(err);
                 throw err instanceof Error ? err : new Error(getErrorMessage(err));
             }
             const delayMs = getRetryDelayMs(attempt);
@@ -849,6 +871,7 @@ async function generateWithoutRealtime(
     }
 
     if (!data) {
+        captureGenerationBlockedEvent(lastError);
         throw lastError instanceof Error ? lastError : new Error(getErrorMessage(lastError));
     }
 

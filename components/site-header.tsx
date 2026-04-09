@@ -89,6 +89,7 @@ export function SiteHeader() {
     signIn,
     signUp,
     signInWithGoogle,
+    resendConfirmationEmail,
     signOut,
   } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -453,6 +454,7 @@ export function SiteHeader() {
         onSignIn={signIn}
         onSignUp={signUp}
         onGoogleSignIn={signInWithGoogle}
+        onResendConfirmationEmail={resendConfirmationEmail}
         context="site"
       />
       <Dialog open={showProfilePanel} onOpenChange={setShowProfilePanel}>

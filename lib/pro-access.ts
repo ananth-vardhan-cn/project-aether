@@ -21,6 +21,7 @@ export type UserEntitlements = {
   subscriptionStatus: string;
   isPro: boolean;
   planTier: string;
+  emailVerified: boolean;
   allowedModelIds: string[];
   monthlyLimit: number;
   monthlyUsed: number;
@@ -129,20 +130,28 @@ function resolveUsageWindow(
   return { periodStart, usageResetAt };
 }
 
-function buildFallbackEntitlements(subscriptionTier: string, subscriptionStatus: string): UserEntitlements {
+function buildFallbackEntitlements(
+  subscriptionTier: string,
+  subscriptionStatus: string,
+  emailVerified?: boolean
+): UserEntitlements {
   const planTier = resolvePlanTier(subscriptionTier, subscriptionStatus);
+  const resolvedEmailVerified =
+    typeof emailVerified === "boolean" ? emailVerified : planTier === "free" ? false : true;
   const monthlyLimit = MONTHLY_LIMITS[planTier] ?? MONTHLY_LIMITS.free;
   const now = new Date();
   const { usageResetAt } = resolveUsageWindow(subscriptionTier, subscriptionStatus, null, null, now);
+  const monthlyRemaining = planTier === "free" && !resolvedEmailVerified ? 0 : monthlyLimit;
   return {
     subscriptionTier,
     subscriptionStatus,
     isPro: isPaidPlanTierActive(subscriptionTier, subscriptionStatus),
     planTier,
+    emailVerified: resolvedEmailVerified,
     allowedModelIds: resolveAllowedModelIds(planTier),
     monthlyLimit,
     monthlyUsed: 0,
-    monthlyRemaining: monthlyLimit,
+    monthlyRemaining,
     usageResetAt: usageResetAt?.toISOString() ?? null,
   };
 }
@@ -168,7 +177,18 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
     );
     const subscriptionStatus =
       asString((data as Record<string, unknown> | null)?.["subscription_status"]).toLowerCase() || "inactive";
-    const fallback = buildFallbackEntitlements(subscriptionTier, subscriptionStatus);
+    const planTier = resolvePlanTier(subscriptionTier, subscriptionStatus);
+    let emailVerified = planTier === "free" ? false : true;
+    try {
+      const { data: authData, error: authError } = await admin.auth.admin.getUserById(userId);
+      if (!authError && authData?.user) {
+        emailVerified = Boolean(authData.user.email_confirmed_at || authData.user.confirmed_at);
+      }
+    } catch {
+      emailVerified = planTier === "free" ? false : true;
+    }
+
+    const fallback = buildFallbackEntitlements(subscriptionTier, subscriptionStatus, emailVerified);
     const row = (data as Record<string, unknown> | null) ?? null;
     const { periodStart, usageResetAt } = resolveUsageWindow(
       subscriptionTier,
@@ -198,7 +218,9 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
       0,
       asNumber((monthlyUsage.data as Record<string, unknown> | null)?.["usage_count"])
     );
-    const monthlyRemaining = Math.max(fallback.monthlyLimit - monthlyUsed, 0);
+    const monthlyRemaining = fallback.planTier === "free" && !emailVerified
+      ? 0
+      : Math.max(fallback.monthlyLimit - monthlyUsed, 0);
 
     return {
       ...fallback,

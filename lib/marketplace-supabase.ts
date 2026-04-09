@@ -26,6 +26,7 @@ import {
 import { coerceTemplateFilePath } from "@/lib/storage-path-guards";
 import { encodeCardThumbWebp } from "@/lib/image-derivatives";
 import { summarizeBuildSummary } from "@/lib/build-summary";
+import type { SupabaseDatabase } from "@/lib/supabase-types";
 
 const MARKETPLACE_BUCKET = "marketplace";
 const AETHER_ASSETS_BUCKET = "aether-assets";
@@ -56,6 +57,8 @@ export type StudioPublishSeoEntry = {
 };
 
 export type StudioPublishPreviewImageSource = "listing" | "project_thumbnail";
+type MarketplaceTemplateInsert =
+  SupabaseDatabase["public"]["Tables"]["marketplace_templates"]["Insert"];
 
 export type StudioPublishState = {
   publishSlug: string;
@@ -1319,7 +1322,7 @@ export async function createMarketplaceTemplateFromUpload(args: {
   // Store manifest in storage too (handy for debugging / external tooling)
   await uploadBytes(paths.manifestPath, Buffer.from(JSON.stringify(manifest, null, 2), "utf-8"));
 
-  const insertPayload: Record<string, unknown> = {
+  const insertPayload: MarketplaceTemplateInsert = {
     slug,
     name: baseName,
     category: normalizedCategory,
@@ -1351,7 +1354,7 @@ export async function createMarketplaceTemplateFromUpload(args: {
       msg.includes("screenshot_original_paths") ||
       isMissingCategoryColumnError(error)
     ) {
-      const fallbackPayload = { ...insertPayload };
+      const fallbackPayload: MarketplaceTemplateInsert = { ...insertPayload };
       if (msg.includes("cover_original_path")) delete fallbackPayload.cover_original_path;
       if (msg.includes("screenshot_original_paths")) delete fallbackPayload.screenshot_original_paths;
       if (isMissingCategoryColumnError(error)) delete fallbackPayload.category;
