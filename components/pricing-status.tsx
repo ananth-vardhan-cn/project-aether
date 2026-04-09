@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { useAuth } from "@/aether/hooks/useAuth";
+import { capturePostHogEvent } from "@/lib/posthog-client";
 
 export type Entitlements = {
   subscriptionTier: string;
@@ -37,11 +38,13 @@ export function PricingStatus({
   const { session, user } = useAuth();
   const searchParams = useSearchParams();
   const checkoutStatus = String(searchParams.get("status") || "").trim().toLowerCase();
+  const checkoutProvider = String(searchParams.get("provider") || "").trim().toLowerCase();
   const shouldPollForActivation = checkoutStatus === "processing" || checkoutStatus === "success";
 
   const [status, setStatus] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncState, setSyncState] = useState<CheckoutSyncState>(checkoutStatus === "cancelled" ? "cancelled" : "idle");
+  const checkoutTrackedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -112,6 +115,24 @@ export function PricingStatus({
       active = false;
     };
   }, [checkoutStatus, session?.access_token, shouldPollForActivation, onEntitlements]);
+
+  useEffect(() => {
+    if (shouldPollForActivation) {
+      checkoutTrackedRef.current = false;
+    }
+  }, [checkoutStatus, shouldPollForActivation]);
+
+  useEffect(() => {
+    if (syncState !== "confirmed" || !status || checkoutTrackedRef.current) return;
+    capturePostHogEvent("checkout_completed", {
+      source: "pricing",
+      provider: checkoutProvider || "razorpay",
+      subscription_tier: status.subscriptionTier,
+      subscription_status: status.subscriptionStatus,
+      is_pro: status.isPro,
+    });
+    checkoutTrackedRef.current = true;
+  }, [checkoutProvider, status, syncState]);
 
   if (hideUI) return null;
 

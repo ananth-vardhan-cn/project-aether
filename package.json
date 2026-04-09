@@ -49,6 +49,7 @@
     "lucide-react": "^0.563.0",
     "next": "^16.1.6",
     "playwright": "^1.58.2",
+    "posthog-js": "^1.365.5",
     "prettier": "^3.8.1",
     "prismjs": "^1.30.0",
     "react": "19.2.3",

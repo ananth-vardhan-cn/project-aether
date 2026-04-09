@@ -210,7 +210,7 @@ export default function TermsPage() {
               Have questions about our terms?
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              We're happy to clarify anything. Reach out to our support team.
+              We&apos;re happy to clarify anything. Reach out to our support team.
             </p>
           </div>
           <div className="mt-4 flex flex-wrap gap-3 sm:mt-0">

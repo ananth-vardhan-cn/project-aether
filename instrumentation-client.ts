@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { initPostHog } from "./lib/posthog-client";
 import { getClientSentryOptions } from "./lib/sentry-options";
 
 Sentry.init({
@@ -12,5 +13,7 @@ Sentry.init({
     }),
   ],
 });
+
+initPostHog();
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

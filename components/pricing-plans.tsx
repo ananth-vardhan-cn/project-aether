@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import { getClientAuthSession } from "@/aether/lib/clientAuthSession";
+import { capturePostHogEvent } from "@/lib/posthog-client";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -212,6 +213,11 @@ export function PricingPlans(props: {
     const paidPlan = planKey as Exclude<Plan["key"], "free">;
     setActivePlanRequest(planKey);
     setBillingError(null);
+    capturePostHogEvent("checkout_started", {
+      source: "pricing",
+      plan: paidPlan,
+      billing_interval: billing,
+    });
     try {
       const response = await requestWithSession<BillingCheckoutResponse>("/api/billing/checkout", {
         plan: paidPlan,
