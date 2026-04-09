@@ -8,6 +8,11 @@ import {
   publishStudioTemplateFromProject,
   type StudioPublishSeoEntry,
 } from "@/lib/marketplace-supabase";
+import {
+  deployProjectSiteFromProject,
+  getStudioSiteDeployState,
+  isProjectSiteSlugAvailable,
+} from "@/lib/project-sites-supabase";
 import { isAdminEmailServer } from "@/lib/admin-access";
 import { isTemplateCategory, normalizeTemplateCategory } from "@/lib/marketplace-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
@@ -30,12 +35,22 @@ export async function GET(request: Request) {
 
   if (intent === "slug-check") {
     try {
-      await perf.measure("auth", () => requireSupabaseUser(request));
+      const user = await perf.measure("auth", () => requireSupabaseUser(request));
       const slug = url.searchParams.get("slug") ?? "";
       const projectId = url.searchParams.get("projectId") ?? "";
-      const result = await perf.measure("slug_check", () =>
+      const entitlements = await perf.measure("entitlements", () => getUserEntitlements(user.id));
+      const [publishResult, siteResult] = await perf.measure("slug_check", () =>
+        Promise.all([
         isPublishSlugAvailable({ slug, excludeProjectId: projectId || null })
+          ,
+          isProjectSiteSlugAvailable({ slug, excludeProjectId: projectId || null }),
+        ])
       );
+      const result = {
+        slug: publishResult.slug,
+        available: publishResult.available && siteResult.available,
+        canUsePrivate: entitlements.isPro,
+      };
       return done(NextResponse.json(result, { headers: { "Cache-Control": "no-store" } }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unable to check URL.";
@@ -58,16 +73,34 @@ export async function GET(request: Request) {
       }
 
       const entitlements = await perf.measure("entitlements", () => getUserEntitlements(user.id));
-      const settings = await perf.measure("studio_settings", () =>
+      const [settings, siteSettings] = await perf.measure("studio_settings", () =>
+        Promise.all([
         getStudioPublishState({
           userId: user.id,
           projectId,
           defaultTitle,
           defaultPageSlug,
           canUsePrivate: entitlements.isPro,
-        })
+        }),
+        getStudioSiteDeployState({
+          userId: user.id,
+          projectId,
+          defaultTitle,
+          defaultPageSlug,
+          canUsePrivate: entitlements.isPro,
+          request,
+        }),
+        ])
       );
-      return done(NextResponse.json({ settings }, { headers: { "Cache-Control": "no-store" } }));
+      return done(NextResponse.json({
+        settings: {
+          ...settings,
+          accessMode: siteSettings.accessMode,
+          deploymentStatus: siteSettings.deploymentStatus,
+          deploymentVersionNumber: siteSettings.deploymentVersionNumber,
+          deployedUrl: siteSettings.deployedUrl,
+        },
+      }, { headers: { "Cache-Control": "no-store" } }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unable to load publish settings.";
       const unauthorized = message.toLowerCase().includes("unauthorized");
@@ -192,8 +225,21 @@ export async function POST(request: Request) {
           faviconPageSlug: faviconPageSlug || null,
         })
       );
+      const site = await perf.measure("deploy_site", () =>
+        deployProjectSiteFromProject({
+          userId: user.id,
+          projectId,
+          title,
+          publishSlug,
+          pageSlug,
+          seoByPage,
+          accessMode: isPrivate ? "private" : "public",
+          canUsePrivate: entitlements.isPro,
+          request,
+        })
+      );
 
-      return done(NextResponse.json({ item }, { status: 201 }));
+      return done(NextResponse.json({ item, site }, { status: 201 }));
     }
 
     const file = formData.get("file");

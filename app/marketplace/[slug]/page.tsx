@@ -14,6 +14,7 @@ import {
   listMoreTemplatesByCreatorSupabase,
   listRelatedTemplatesSupabase,
 } from "@/lib/marketplace-supabase";
+import { getMarketplaceLiveSiteUrlByProjectId } from "@/lib/project-sites-supabase";
 import {
   resolveTemplateDetailSnapshot,
   TEMPLATE_DETAIL_FAQS,
@@ -36,6 +37,9 @@ export default async function MarketplaceDetailPage({
   }
 
   const detail = resolveTemplateDetailSnapshot(template);
+  const liveSiteUrl = template.sourceProjectId
+    ? await getMarketplaceLiveSiteUrlByProjectId(template.sourceProjectId)
+    : null;
   const authorName = template.author?.trim() || "Foryn Creator";
   const authorInitial = authorName.slice(0, 1).toUpperCase();
   const tags = detail.tags;
@@ -76,6 +80,7 @@ export default async function MarketplaceDetailPage({
         premium={template.premium}
         previewRestricted={previewRestricted}
         remixable={isTemplateRemixable(template)}
+        liveSiteUrl={liveSiteUrl}
         viewsCount={template.viewsCount}
         remixesCount={template.remixesCount}
         pagesCount={pages.length}

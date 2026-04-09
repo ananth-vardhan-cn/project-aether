@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ImageWithSkeleton } from "@/components/ui/image-with-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isAdminEmailClient } from "@/lib/admin-access";
 import { ISOLATED_PREVIEW_IFRAME_SANDBOX } from "@/lib/isolated-preview";
 
 type ComponentsBrowserProps = {
@@ -149,6 +150,7 @@ export function ComponentsBrowser({
   initialQuery = "",
 }: ComponentsBrowserProps) {
   const { user, session } = useAuth();
+  const canPublishComponents = isAdminEmailClient(user?.email);
   const [items, setItems] = useState<ComponentSummary[]>(initialItems);
   const [query, setQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<ComponentCategory | null>(null);
@@ -407,6 +409,10 @@ export function ComponentsBrowser({
   const openPublish = () => {
     if (!user) {
       setPublishError("Sign in to publish components.");
+      return;
+    }
+    if (!canPublishComponents) {
+      setPublishError("Only admins can publish components.");
       return;
     }
     setPublishError(null);
@@ -814,7 +820,7 @@ export function ComponentsBrowser({
               menuLabel="Timeframe"
               triggerClassName="components-browser__select h-10 min-w-[170px]"
             />
-            {user ? (
+            {user && canPublishComponents ? (
               <Button
                 type="button"
                 onClick={openPublish}

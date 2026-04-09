@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, Files, Repeat2 } from "lucide-react";
+import { ExternalLink, Eye, Files, Repeat2 } from "lucide-react";
 import { useAuth } from "@/aether/hooks/useAuth";
 import { ModelSelector } from "@/aether/components/ModelSelector";
 import { AI_MODELS, type AIModel } from "@/aether/types";
@@ -32,6 +32,7 @@ type MarketplaceTemplateHeroProps = {
   premium?: boolean;
   previewRestricted?: boolean;
   remixable?: boolean;
+  liveSiteUrl?: string | null;
   viewsCount?: number;
   remixesCount?: number;
   pagesCount: number;
@@ -47,6 +48,7 @@ export function MarketplaceTemplateHero({
   premium,
   previewRestricted = false,
   remixable = true,
+  liveSiteUrl = null,
   viewsCount,
   remixesCount,
   pagesCount,
@@ -319,6 +321,18 @@ export function MarketplaceTemplateHero({
                 { value: "code", label: "Code" },
               ]}
             />
+            {liveSiteUrl ? (
+              <a
+                href={liveSiteUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-border bg-background px-4 text-sm font-medium text-foreground transition hover:bg-muted/80"
+                title="Open live site"
+              >
+                <ExternalLink className="size-4" />
+                Open live site
+              </a>
+            ) : null}
             <button
               type="button"
               onClick={handleOpenRemixPanel}

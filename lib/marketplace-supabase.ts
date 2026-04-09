@@ -283,6 +283,7 @@ function toTemplateResponse(row: Record<string, unknown>): MarketplaceTemplate {
   return {
     id: asString(row["id"]),
     createdBy: asNullableString(row["created_by"]) ?? undefined,
+    sourceProjectId: asNullableString(row["source_project_id"]) ?? undefined,
     slug: asString(row["slug"]),
     name: asString(row["name"]),
     category: (() => {

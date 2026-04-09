@@ -3,6 +3,15 @@ import { isSupabaseConfigured, supabase, ProjectRow } from '../lib/supabase';
 import { insertDefaultHomePage } from '../lib/projectPagesSync';
 import { Project, File, Message } from '../types';
 
+type ProjectSiteSummaryRow = {
+    project_id?: string | null;
+    slug?: string | null;
+    access_mode?: string | null;
+    current_status?: string | null;
+    current_version_number?: number | null;
+    private_access_token?: string | null;
+};
+
 interface UseProjectsReturn {
     projects: Project[];
     loading: boolean;
@@ -18,7 +27,7 @@ interface UseProjectsReturn {
 }
 
 // Convert database row to app Project type
-const rowToProject = (row: ProjectRow): Project => {
+const rowToProject = (row: ProjectRow, site?: ProjectSiteSummaryRow | null): Project => {
     const thumbnailPath = (row.thumbnail_path ?? null) ? String(row.thumbnail_path).trim() : null;
     const thumbnailUrl = (() => {
         if (!thumbnailPath) return null;
@@ -44,6 +53,11 @@ const rowToProject = (row: ProjectRow): Project => {
         isPublic: row.is_public,
         isPinned: row.is_pinned,
         pinnedAt: row.pinned_at ? new Date(row.pinned_at).getTime() : undefined,
+        siteSlug: site?.slug ? String(site.slug).trim() : null,
+        siteAccessMode: site?.access_mode ? String(site.access_mode).trim().toLowerCase() as Project['siteAccessMode'] : null,
+        siteDeploymentStatus: site?.current_status ? String(site.current_status).trim().toLowerCase() as Project['siteDeploymentStatus'] : null,
+        siteVersionNumber: typeof site?.current_version_number === 'number' ? site.current_version_number : site?.current_version_number ? Number(site.current_version_number) : null,
+        sitePrivateAccessToken: site?.private_access_token ? String(site.private_access_token).trim() : null,
     });
 };
 
@@ -122,7 +136,29 @@ export function useProjects(userId: string | undefined, userEmail?: string | nul
             if (fetchError) throw fetchError;
 
             if (requestId === refreshRequestIdRef.current) {
-                setProjects((data || []).map(rowToProject));
+                const projectRows = (data || []) as ProjectRow[];
+                const projectIds = projectRows.map((row) => String(row.id || '').trim()).filter(Boolean);
+                let projectSiteRows: ProjectSiteSummaryRow[] = [];
+
+                if (projectIds.length > 0) {
+                    const { data: siteData, error: siteError } = await supabase
+                        .from('project_sites')
+                        .select('project_id,slug,access_mode,current_status,current_version_number,private_access_token')
+                        .in('project_id', projectIds);
+
+                    const siteErrorMessage = String((siteError as { message?: unknown } | null)?.message || '').toLowerCase();
+                    const missingSiteTable = siteErrorMessage.includes('project_sites') && siteErrorMessage.includes('does not exist');
+                    if (siteError && !missingSiteTable) throw siteError;
+                    projectSiteRows = missingSiteTable ? [] : (siteData || []) as ProjectSiteSummaryRow[];
+                }
+
+                const siteByProjectId = new Map(
+                    projectSiteRows
+                        .map((row) => [String(row.project_id || '').trim(), row] as const)
+                        .filter(([projectId]) => Boolean(projectId))
+                );
+
+                setProjects(projectRows.map((row) => rowToProject(row, siteByProjectId.get(String(row.id || '').trim()) || null)));
             }
         } catch (err: unknown) {
             console.error('Error fetching projects:', err);
