@@ -6,6 +6,7 @@ import { getClientAuthSession } from '../lib/clientAuthSession';
 import { inlineProjectAssetsForSrcDoc } from '../lib/previewPipeline';
 import { TEMPLATE_CATEGORY_OPTIONS, normalizeTemplateCategory, type TemplateCategory } from '@/lib/marketplace-types';
 import { fileNameToPageSlug, normalizeProjectFilePath, pageSlugToFileName } from '@/lib/page-path';
+import { capturePostHogEvent } from '@/lib/posthog-client';
 
 /* eslint-disable @next/next/no-img-element */
 
@@ -656,7 +657,20 @@ export function PublishPanel({
             return;
         }
 
+        const normalizedPublishSlug = slugify(publishSlug);
+        const publishAccessMode = canUsePrivate ? (isPrivate ? 'private' : 'public') : 'public';
+        const sourceCodeMode = canUsePrivate ? shareSourceCode : true;
+
         setIsPublishing(true);
+        capturePostHogEvent('publish_started', {
+            source: 'studio',
+            project_id: projectId,
+            page_slug: pageSlug,
+            publish_slug: normalizedPublishSlug,
+            category,
+            access_mode: publishAccessMode,
+            share_source_code: sourceCodeMode,
+        });
         try {
             const { publishHtml, htmlFileName } = buildPublishHtmlPayload(files, title, pageSlug);
             const htmlFile = new File([publishHtml], htmlFileName, { type: 'text/html' });
@@ -667,12 +681,12 @@ export function PublishPanel({
             formData.append('title', title.trim());
             formData.append('category', category);
             formData.append('author', author.trim());
-            formData.append('publish_slug', slugify(publishSlug));
+            formData.append('publish_slug', normalizedPublishSlug);
             formData.append('page_slug', pageSlug);
             formData.append('seo_by_page', JSON.stringify(seoByPage));
-            formData.append('is_private', String(canUsePrivate ? isPrivate : false));
+            formData.append('is_private', String(publishAccessMode === 'private'));
             formData.append('include_watermark', String(includeWatermark));
-            formData.append('share_source_code', String(canUsePrivate ? shareSourceCode : true));
+            formData.append('share_source_code', String(sourceCodeMode));
             if (!cover && shouldPublishGeneratedCover) {
                 formData.append('cover_source', 'project_thumbnail');
             }
@@ -695,9 +709,30 @@ export function PublishPanel({
             setResult({ slug });
             setSlugCheckState('available');
             setSlugCheckMessage('Available');
+            capturePostHogEvent('publish_succeeded', {
+                source: 'studio',
+                project_id: projectId,
+                page_slug: pageSlug,
+                publish_slug: normalizedPublishSlug,
+                listing_slug: slug,
+                category,
+                access_mode: publishAccessMode,
+                share_source_code: sourceCodeMode,
+            });
             window.dispatchEvent(new CustomEvent('marketplace:templatesUpdated'));
         } catch (err: unknown) {
-            setError(err instanceof Error ? err.message : 'Failed to publish.');
+            const errorMessage = err instanceof Error ? err.message : 'Failed to publish.';
+            capturePostHogEvent('publish_failed', {
+                source: 'studio',
+                project_id: projectId,
+                page_slug: pageSlug,
+                publish_slug: normalizedPublishSlug,
+                category,
+                access_mode: publishAccessMode,
+                share_source_code: sourceCodeMode,
+                error_message: errorMessage,
+            });
+            setError(errorMessage);
         } finally {
             setIsPublishing(false);
         }

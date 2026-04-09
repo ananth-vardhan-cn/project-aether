@@ -3,6 +3,11 @@ import * as Sentry from '@sentry/nextjs';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getClientAuthSession } from '../lib/clientAuthSession';
 import type { User, Session } from '@supabase/supabase-js';
+import {
+    capturePostHogEvent,
+    identifyPostHogUser,
+    resetPostHogUser,
+} from '@/lib/posthog-client';
 
 export type UserProfile = {
     fullName?: string;
@@ -32,6 +37,7 @@ const authListeners = new Set<() => void>();
 let authStoreStarted = false;
 let activeUserId: string | null = null;
 let profileRequestId = 0;
+const GOOGLE_SIGN_IN_PENDING_STORAGE_KEY = 'aether:auth:google-sign-in-pending';
 
 function asString(value: unknown) {
     return typeof value === 'string' ? value : value == null ? '' : String(value);
@@ -55,6 +61,38 @@ function pickFullName(user: User) {
         asString(meta['preferred_username']).trim() ||
         undefined
     );
+}
+
+function buildPostHogUserProperties(user: User, profile?: UserProfile | null) {
+    const fullName = profile?.fullName || pickFullName(user);
+    const avatarUrl = profile?.avatarUrl || pickAvatarUrl(user);
+    const website = asString(profile?.website).trim() || undefined;
+    const location = asString(profile?.location).trim() || undefined;
+    const slug = asString(profile?.slug).trim() || undefined;
+
+    return {
+        email: asString(user.email).trim() || undefined,
+        full_name: fullName,
+        avatar_url: avatarUrl,
+        website,
+        location,
+        profile_slug: slug,
+    };
+}
+
+function clearPendingGoogleSignInFlag() {
+    if (typeof window === 'undefined') return;
+    window.sessionStorage.removeItem(GOOGLE_SIGN_IN_PENDING_STORAGE_KEY);
+}
+
+function maybeCapturePendingGoogleSignIn(user: User | null) {
+    if (typeof window === 'undefined' || !user) return;
+    if (window.sessionStorage.getItem(GOOGLE_SIGN_IN_PENDING_STORAGE_KEY) !== 'true') return;
+    capturePostHogEvent('login_completed', {
+        method: 'google',
+        user_id: user.id,
+    });
+    clearPendingGoogleSignInFlag();
 }
 
 function getAuthSnapshot() {
@@ -120,6 +158,7 @@ async function loadProfile(session: Session | null, requestId: number) {
             return;
         }
         setAuthStateSnapshot((prev) => ({ ...prev, profile: merged }));
+        identifyPostHogUser(user.id, buildPostHogUserProperties(user, merged));
 
         // Fill missing fields in the DB from OAuth metadata so the UI doesn't feel empty.
         const updates: Record<string, string> = {};
@@ -134,6 +173,7 @@ async function loadProfile(session: Session | null, requestId: number) {
             return;
         }
         setAuthStateSnapshot((prev) => ({ ...prev, profile: fallbackProfile }));
+        identifyPostHogUser(user.id, buildPostHogUserProperties(user, fallbackProfile));
     }
 }
 
@@ -144,6 +184,13 @@ function applySession(session: Session | null) {
     const requestId = profileRequestId;
 
     Sentry.setUser(nextUserId ? { id: nextUserId } : null);
+    if (session?.user) {
+        identifyPostHogUser(session.user.id, buildPostHogUserProperties(session.user));
+        maybeCapturePendingGoogleSignIn(session.user);
+    } else {
+        resetPostHogUser();
+        clearPendingGoogleSignInFlag();
+    }
 
     setAuthStateSnapshot((prev) => ({
         ...prev,
@@ -202,6 +249,9 @@ export function useAuth() {
             password,
         });
         if (error) throw error;
+        capturePostHogEvent('signup_completed', {
+            method: 'email_password',
+        });
     }, []);
 
     const signIn = useCallback(async (email: string, password: string) => {
@@ -213,11 +263,17 @@ export function useAuth() {
             password,
         });
         if (error) throw error;
+        capturePostHogEvent('login_completed', {
+            method: 'password',
+        });
     }, []);
 
     const signInWithGoogle = useCallback(async () => {
         if (!isSupabaseConfigured) {
             throw new Error('Supabase is not configured.');
+        }
+        if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(GOOGLE_SIGN_IN_PENDING_STORAGE_KEY, 'true');
         }
         const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
@@ -225,7 +281,10 @@ export function useAuth() {
                 redirectTo: `${window.location.origin}/studio`,
             },
         });
-        if (error) throw error;
+        if (error) {
+            clearPendingGoogleSignInFlag();
+            throw error;
+        }
     }, []);
 
     const signOut = useCallback(async () => {
@@ -233,6 +292,7 @@ export function useAuth() {
             throw new Error('Supabase is not configured.');
         }
         const { error } = await supabase.auth.signOut();
+        clearPendingGoogleSignInFlag();
         if (error) throw error;
     }, []);
 

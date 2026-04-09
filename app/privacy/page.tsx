@@ -13,7 +13,7 @@ type PrivacySection = {
   content: string[];
 };
 
-const effectiveDate = "April 7, 2025";
+const effectiveDate = "April 9, 2026";
 const supportEmail = siteConfig.supportEmail;
 
 const privacySections: PrivacySection[] = [
@@ -28,7 +28,7 @@ const privacySections: PrivacySection[] = [
     title: "2. Information We Collect",
     content: [
       `Account Information: When you create an account, we collect your email address, name (if provided), and authentication credentials. If you sign in via third-party providers (Google, GitHub), we receive basic profile information from those services.`,
-      `Usage Data: We automatically collect information about how you interact with the Service, including pages visited, features used, generation prompts, project activity, timestamps, and device/browser information.`,
+      `Usage Data: We automatically collect information about how you interact with the Service, including pages visited, features used, generation prompts, project activity, timestamps, device/browser information, and product analytics/session replay telemetry used to understand feature adoption and diagnose usability issues.`,
       `Generated Content: We process and temporarily store prompts you submit and the AI-generated outputs (code, content) to provide the Service. Published projects are stored to enable sharing and marketplace features.`,
       `Payment Information: When you subscribe to a paid plan, payment processing is handled by Razorpay. We do not store your full credit card number, CVV, or banking details. We receive transaction confirmations and subscription status from Razorpay.`,
       `Communications: If you contact us via email or support channels, we collect the content of those communications to respond to your inquiries.`,
@@ -68,10 +68,11 @@ const privacySections: PrivacySection[] = [
     content: [
       `The Service integrates with third-party services that have their own privacy policies:`,
       `Hosting & Performance Tooling: We use Vercel to host and deploy the Service, and we use Vercel Analytics and Vercel Speed Insights to measure page views, route usage, and site performance.`,
-      `Authentication: Google OAuth, GitHub OAuth – used for sign-in. Subject to Google's and GitHub's privacy policies.`,
-      `AI Providers: Google Gemini (Vertex AI) – processes generation requests. Subject to Google Cloud's data processing terms.`,
-      `Payment Processing: Razorpay – handles subscription billing. Subject to Razorpay's privacy policy.`,
-      `Hosting & Infrastructure: Supabase, Google Cloud – provide database and server infrastructure. Subject to their respective privacy policies.`,
+      `Product Analytics & Session Replay: We use PostHog to understand feature usage, navigation patterns, and session replays so we can improve product experience and troubleshoot issues.`,
+      `Authentication: Google OAuth, GitHub OAuth - used for sign-in. Subject to Google's and GitHub's privacy policies.`,
+      `AI Providers: Google Gemini (Vertex AI) - processes generation requests. Subject to Google Cloud's data processing terms.`,
+      `Payment Processing: Razorpay - handles subscription billing. Subject to Razorpay's privacy policy.`,
+      `Hosting & Infrastructure: Supabase, Google Cloud - provide database and server infrastructure. Subject to their respective privacy policies.`,
       `We encourage you to review the privacy policies of these third-party services.`,
     ],
   },
@@ -81,7 +82,8 @@ const privacySections: PrivacySection[] = [
       `We use cookies and similar technologies to maintain your session, remember preferences, and understand how you use the Service.`,
       `Essential Cookies: Required for the Service to function (authentication, session management). These cannot be disabled.`,
       `Performance Monitoring: Vercel Analytics and Vercel Speed Insights may collect privacy-conscious telemetry about visits, navigation behavior, browser/device metadata, and Core Web Vitals so we can improve reliability and performance.`,
-      `Analytics: We may use anonymized analytics to understand usage patterns. We do not use third-party advertising trackers.`,
+      `Product Analytics & Replay: PostHog may collect event data, interaction metadata, and session replay data to help us understand how the Service is used and investigate product issues. We configure this tooling for product improvement and debugging, not advertising.`,
+      `Analytics: We may use anonymized or pseudonymous analytics to understand usage patterns. We do not use third-party advertising trackers.`,
       `You can control cookies through your browser settings. Disabling cookies may affect Service functionality.`,
     ],
   },
@@ -180,7 +182,7 @@ export default function PrivacyPage() {
           <ul className="mt-4 grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
             <li className="flex items-start gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-              <span>We don't sell your personal data</span>
+              <span>We don&apos;t sell your personal data</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
@@ -188,7 +190,7 @@ export default function PrivacyPage() {
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-              <span>Your prompts aren't used to train AI models</span>
+              <span>Your prompts aren&apos;t used to train AI models</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
@@ -236,7 +238,7 @@ export default function PrivacyPage() {
               Questions about your privacy?
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              We're transparent about our practices. Reach out if anything is unclear.
+              We&apos;re transparent about our practices. Reach out if anything is unclear.
             </p>
           </div>
           <div className="mt-4 flex flex-wrap gap-3 sm:mt-0">
