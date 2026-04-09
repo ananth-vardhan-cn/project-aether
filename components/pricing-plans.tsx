@@ -61,6 +61,7 @@ declare global {
 }
 
 let razorpayScriptPromise: Promise<void> | null = null;
+const PLUS_YEARLY_SAVINGS_LABEL = "Save 17%";
 
 function ensureRazorpayCheckoutScript() {
   if (typeof window === "undefined") return Promise.resolve();
@@ -268,16 +269,23 @@ export function PricingPlans(props: {
   return (
     <div className="pricing-plans space-y-8">
       <div className="pricing-plans__billing flex flex-col items-center gap-3">
-        <SegmentedControl
-          value={billing}
-          onValueChange={setBilling}
-          options={[
-            { value: "monthly", label: "Monthly" },
-            { value: "annual", label: "Yearly" },
-          ]}
-          className="pricing-plans__billing-toggle bg-card/60"
-          buttonClassName="pricing-plans__billing-toggle-btn px-6 py-2.5"
-        />
+        <div className="pricing-plans__billing-row flex items-center gap-3">
+          <SegmentedControl
+            value={billing}
+            onValueChange={setBilling}
+            options={[
+              { value: "monthly", label: "Monthly" },
+              { value: "annual", label: "Yearly" },
+            ]}
+            className="pricing-plans__billing-toggle bg-card/60"
+            buttonClassName="pricing-plans__billing-toggle-btn px-6 py-2.5"
+          />
+          {!isAnnual ? (
+            <span className="pricing-plans__billing-offer inline-flex items-center rounded-full border border-blue-400/20 bg-blue-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-300 shadow-[0_10px_24px_-18px_rgba(59,130,246,0.65)]">
+              {PLUS_YEARLY_SAVINGS_LABEL}
+            </span>
+          ) : null}
+        </div>
       </div>
       {billingError ? (
         <p className="pricing-plans__error text-xs text-red-500">{billingError}</p>
@@ -292,6 +300,7 @@ export function PricingPlans(props: {
           const price = isAnnual ? plan.annual : plan.monthly;
           const isCurrent = currentPlanKey != null && plan.key === currentPlanKey;
           const showPopular = Boolean(plan.highlight);
+          const popularLabel = isAnnual && plan.key === "plus" ? "Save 17%" : "Most Popular";
           const useHighlightedCta = showPopular && !isCurrent;
           const cardTone = isCurrent
             ? "border-primary/55 bg-card/70 ring-1 ring-primary/25 shadow-[0_30px_60px_-45px_rgba(0,0,0,0.55)]"
@@ -318,7 +327,7 @@ export function PricingPlans(props: {
             >
               {showPopular ? (
                 <div className="pricing-plan-card__popular absolute left-1/2 top-0 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/15 bg-zinc-950 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-400 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.8)]">
-                  Most Popular
+                  {popularLabel}
                 </div>
               ) : null}
               <div aria-hidden="true" className="pricing-plan-card__tone pointer-events-none absolute inset-0">
