@@ -19,6 +19,17 @@ export function getGenerationFailureMessage(error: unknown): { message: string; 
   }
 
   if (
+    normalizedCode === 'EMAIL_NOT_VERIFIED'
+    || lowered.includes('email_not_verified')
+    || lowered.includes('verify your email to unlock free credits')
+  ) {
+    return {
+      message: 'Verify your email to unlock your free credits.',
+      retryable: false,
+    };
+  }
+
+  if (
     lowered.includes('generation_quota_exceeded') ||
     lowered.includes('monthly_limit_reached')
   ) {

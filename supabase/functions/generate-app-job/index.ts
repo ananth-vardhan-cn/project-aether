@@ -346,6 +346,7 @@ function isRetryableFailure(statusCode: number | null, message: string, code?: s
     || normalizedCode === "API_KEY_MISSING"
     || normalizedCode === "AUTH_REQUIRED"
     || normalizedCode === "INVALID_API_KEY"
+    || normalizedCode === "EMAIL_NOT_VERIFIED"
   ) {
     return false;
   }
@@ -885,6 +886,8 @@ serve(async (req) => {
     const code = String(rpcData.code || "RATE_LIMITED");
     const status = code === "RATE_LIMITED" || code === "CONCURRENCY_LIMIT"
       ? 429
+      : code === "EMAIL_NOT_VERIFIED"
+        ? 403
       : code === "GENERATION_QUOTA_EXCEEDED"
         ? 402
         : 400;

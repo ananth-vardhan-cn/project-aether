@@ -157,6 +157,11 @@ export function useAutoFixFlow({
       const errorLike = failure as { message?: string; status?: number };
       const loweredMessage = String(errorLike.message || '').toLowerCase();
       if (
+        loweredMessage.includes('email_not_verified') ||
+        loweredMessage.includes('verify your email to unlock free credits')
+      ) {
+        errorMessage = 'Auto-fix paused: verify your email to unlock free credits.';
+      } else if (
         loweredMessage.includes('generation_quota_exceeded') ||
         loweredMessage.includes('monthly_limit_reached')
       ) {

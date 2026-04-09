@@ -304,6 +304,16 @@ function getErrorPayload(error: unknown) {
     };
   }
 
+  if (errorCode === "EMAIL_NOT_VERIFIED" || errorMessage.includes("email_not_verified")) {
+    return {
+      status: 403,
+      body: {
+        error: "Verify your email to unlock free credits.",
+        code: "EMAIL_NOT_VERIFIED",
+      },
+    };
+  }
+
   if (errorCode === "INCOMPLETE_GENERATION" || errorCode === "GENERATION_NO_HTML_OUTPUT") {
     return {
       status: 502,
@@ -543,6 +553,20 @@ serve(async (req) => {
       const consumeObj = consumeResult as Record<string, unknown>;
       if (!Boolean(consumeObj.allowed)) {
         const reason = String(consumeObj.reason || "monthly_limit_reached");
+        if (reason === "email_not_verified") {
+          return new Response(
+            JSON.stringify({
+              error: "Verify your email to unlock free credits.",
+              code: "EMAIL_NOT_VERIFIED",
+              reason,
+              planTier: consumeObj.plan_tier ?? planTier,
+              monthlyLimit: consumeObj.monthly_limit ?? null,
+              monthlyUsed: consumeObj.monthly_used ?? null,
+              monthlyRemaining: consumeObj.monthly_remaining ?? null,
+            }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
         return new Response(
           JSON.stringify({
             error: "Generation quota exceeded for this billing period.",
