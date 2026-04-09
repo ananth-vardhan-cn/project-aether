@@ -67,6 +67,7 @@ const privacySections: PrivacySection[] = [
     title: "6. Third-Party Services",
     content: [
       `The Service integrates with third-party services that have their own privacy policies:`,
+      `Hosting & Performance Tooling: We use Vercel to host and deploy the Service, and we use Vercel Analytics and Vercel Speed Insights to measure page views, route usage, and site performance.`,
       `Authentication: Google OAuth, GitHub OAuth – used for sign-in. Subject to Google's and GitHub's privacy policies.`,
       `AI Providers: Google Gemini (Vertex AI) – processes generation requests. Subject to Google Cloud's data processing terms.`,
       `Payment Processing: Razorpay – handles subscription billing. Subject to Razorpay's privacy policy.`,
@@ -79,6 +80,7 @@ const privacySections: PrivacySection[] = [
     content: [
       `We use cookies and similar technologies to maintain your session, remember preferences, and understand how you use the Service.`,
       `Essential Cookies: Required for the Service to function (authentication, session management). These cannot be disabled.`,
+      `Performance Monitoring: Vercel Analytics and Vercel Speed Insights may collect privacy-conscious telemetry about visits, navigation behavior, browser/device metadata, and Core Web Vitals so we can improve reliability and performance.`,
       `Analytics: We may use anonymized analytics to understand usage patterns. We do not use third-party advertising trackers.`,
       `You can control cookies through your browser settings. Disabling cookies may affect Service functionality.`,
     ],
