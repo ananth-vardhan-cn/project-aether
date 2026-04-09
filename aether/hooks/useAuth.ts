@@ -289,10 +289,26 @@ async function consumeAuthRedirectIfPresent() {
     authRedirectHandled = true;
 
     const currentUrl = new URL(window.location.href);
-    const hashParams = new URLSearchParams(currentUrl.hash.startsWith('#') ? currentUrl.hash.slice(1) : currentUrl.hash);
+    const hashValue = currentUrl.hash.startsWith('#') ? currentUrl.hash.slice(1) : currentUrl.hash;
+    const hashParams = new URLSearchParams(hashValue);
+    const searchHasAuthParams =
+        currentUrl.searchParams.has('code') ||
+        currentUrl.searchParams.has('token_hash') ||
+        currentUrl.searchParams.has('type') ||
+        currentUrl.searchParams.has('error') ||
+        currentUrl.searchParams.has('error_code') ||
+        currentUrl.searchParams.has('error_description') ||
+        currentUrl.searchParams.has('next') ||
+        currentUrl.searchParams.has('redirect_to');
+    const hashHasClearableAuthParams =
+        hashParams.has('token_hash') ||
+        hashParams.has('type') ||
+        hashParams.has('error') ||
+        hashParams.has('error_code') ||
+        hashParams.has('error_description');
     const code = currentUrl.searchParams.get('code');
-    const tokenHash = currentUrl.searchParams.get('token_hash');
-    const type = currentUrl.searchParams.get('type');
+    const tokenHash = currentUrl.searchParams.get('token_hash') || hashParams.get('token_hash');
+    const type = currentUrl.searchParams.get('type') || hashParams.get('type');
     const redirectError =
         currentUrl.searchParams.get('error_description') ||
         currentUrl.searchParams.get('error') ||
@@ -323,7 +339,7 @@ async function consumeAuthRedirectIfPresent() {
         setAuthRedirectFeedback(buildAuthRedirectFeedback(error));
         refreshAuthProfile();
     } finally {
-        if (code || tokenHash || redirectError || currentUrl.hash) {
+        if (searchHasAuthParams || hashHasClearableAuthParams) {
             currentUrl.searchParams.delete('code');
             currentUrl.searchParams.delete('token_hash');
             currentUrl.searchParams.delete('type');
@@ -332,7 +348,20 @@ async function consumeAuthRedirectIfPresent() {
             currentUrl.searchParams.delete('error');
             currentUrl.searchParams.delete('error_code');
             currentUrl.searchParams.delete('error_description');
-            window.history.replaceState({}, '', `${currentUrl.pathname}${currentUrl.search}`);
+            if (hashHasClearableAuthParams) {
+                hashParams.delete('token_hash');
+                hashParams.delete('type');
+                hashParams.delete('error');
+                hashParams.delete('error_code');
+                hashParams.delete('error_description');
+            }
+
+            const nextHash = hashParams.toString();
+            window.history.replaceState(
+                {},
+                '',
+                `${currentUrl.pathname}${currentUrl.search}${nextHash ? `#${nextHash}` : ''}`
+            );
         }
     }
 }
