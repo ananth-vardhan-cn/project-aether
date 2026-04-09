@@ -54,6 +54,11 @@ export interface Project {
   isPublic?: boolean;         // Whether project is publicly accessible
   isPinned?: boolean;         // Whether project is pinned to top
   pinnedAt?: number;          // Timestamp when pinned (for sorting)
+  siteSlug?: string | null;
+  siteAccessMode?: 'public' | 'unlisted' | 'private' | null;
+  siteDeploymentStatus?: 'pending' | 'building' | 'live' | 'failed' | null;
+  siteVersionNumber?: number | null;
+  sitePrivateAccessToken?: string | null;
 }
 
 export enum ViewState {

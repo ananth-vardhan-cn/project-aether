@@ -85,6 +85,7 @@ export type TemplateDetailSnapshot = {
 export type MarketplaceTemplate = {
   id: string;
   createdBy?: string;
+  sourceProjectId?: string;
   authorTier?: string;
   slug: string;
   name: string;

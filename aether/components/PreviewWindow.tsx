@@ -96,6 +96,7 @@ interface PreviewWindowProps {
     onPublishClick?: () => void;
     canPublish?: boolean;
     isPublic?: boolean;
+    publishedSiteUrl?: string | null;
     previewingVersion?: ProjectVersion | null;
     onRestoreVersion?: () => void;
     onBackToLatest?: () => void;
@@ -177,6 +178,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     onPublishClick,
     canPublish = false,
     isPublic = false,
+    publishedSiteUrl = null,
     previewingVersion,
     onRestoreVersion,
     onBackToLatest,
@@ -1978,6 +1980,18 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                             </div>
                         )}
                     </div>
+
+                    {publishedSiteUrl ? (
+                        <a
+                            href={publishedSiteUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={topIconButton}
+                            title="View deployed site"
+                        >
+                            <Icons.ExternalLink size={14} />
+                        </a>
+                    ) : null}
 
                     {canPublish ? (
                         <button

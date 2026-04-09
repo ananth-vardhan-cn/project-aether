@@ -21,6 +21,9 @@ type SeoEntry = {
 
 type PublishResult = {
     slug: string;
+    deployedUrl?: string | null;
+    deploymentStatus?: 'pending' | 'building' | 'live' | 'failed' | null;
+    deploymentVersionNumber?: number | null;
 };
 
 type ProjectPageOption = {
@@ -188,9 +191,14 @@ export function PublishPanel({
     const [metadataAutoFillError, setMetadataAutoFillError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<PublishResult | null>(null);
+    const [deploymentStatus, setDeploymentStatus] = useState<PublishResult['deploymentStatus'] | null>(null);
+    const [deploymentVersionNumber, setDeploymentVersionNumber] = useState<number | null>(null);
+    const [existingDeployedUrl, setExistingDeployedUrl] = useState<string | null>(null);
 
     const panelRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const wasOpenRef = useRef(false);
+    const wasPublishingRef = useRef(false);
     const coverPollTimeoutRef = useRef<number | null>(null);
     const coverRequestKeyRef = useRef('');
     const metadataRequestKeyRef = useRef('');
@@ -248,7 +256,10 @@ export function PublishPanel({
                 includeWatermark?: boolean;
                 shareSourceCode?: boolean;
                 canUsePrivate?: boolean;
-                previewImageUrl?: string;
+                deploymentStatus?: PublishResult['deploymentStatus'];
+                deploymentVersionNumber?: number | null;
+                deployedUrl?: string | null;
+                previewImageUrl?: string | null;
                 previewImageSource?: Exclude<PublishPreviewImageSource, 'manual'>;
             };
         };
@@ -291,6 +302,9 @@ export function PublishPanel({
         setMetadataAutoFillError(null);
         setError(null);
         setResult(null);
+        setDeploymentStatus(null);
+        setDeploymentVersionNumber(null);
+        setExistingDeployedUrl(null);
         titleTouchedRef.current = false;
         slugTouchedRef.current = false;
         setTimeout(() => panelRef.current?.focus(), 0);
@@ -319,6 +333,13 @@ export function PublishPanel({
                 setShareSourceCode(settings.canUsePrivate ? settings.shareSourceCode !== false : true);
                 setExistingCoverUrl(settings.previewImageUrl || null);
                 setExistingCoverSource(settings.previewImageSource || null);
+                setExistingDeployedUrl(settings.deployedUrl || null);
+                setDeploymentStatus(settings.deploymentStatus || null);
+                setDeploymentVersionNumber(
+                    typeof settings.deploymentVersionNumber === 'number'
+                        ? settings.deploymentVersionNumber
+                        : null
+                );
                 setShouldPublishGeneratedCover(false);
                 titleTouchedRef.current = Boolean(String(settings.title || '').trim() && String(settings.title || '').trim() !== defaultName);
                 slugTouchedRef.current = Boolean(
@@ -355,6 +376,26 @@ export function PublishPanel({
             if (coverObjectUrl) URL.revokeObjectURL(coverObjectUrl);
         };
     }, [coverObjectUrl]);
+
+    useEffect(() => {
+        if (isPublishing) {
+            wasPublishingRef.current = true;
+            return;
+        }
+        if (!wasPublishingRef.current) return;
+        wasPublishingRef.current = false;
+
+        if (!error && !result && deploymentStatus !== 'failed' && deploymentStatus !== 'live') {
+            return;
+        }
+
+        const container = scrollContainerRef.current;
+        if (!container) return;
+
+        window.requestAnimationFrame(() => {
+            container.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    }, [deploymentStatus, error, isPublishing, result]);
 
     const pollCoverJob = useCallback(async (accessToken: string, requestKey: string, jobId: string, pageSlugForJob: string) => {
         try {
@@ -625,6 +666,7 @@ export function PublishPanel({
     const previewUrl = coverObjectUrl || existingCoverUrl;
     const canSubmit = canPublish && Boolean(files?.length) && Boolean(previewUrl) && !isPublishing;
     const marketplaceUrl = result ? `/marketplace/${result.slug}` : null;
+    const deployedUrl = result?.deployedUrl || existingDeployedUrl;
 
     const updateCurrentSeo = (updates: Partial<SeoEntry>) => {
         setSeoByPage((prev) => ({
@@ -701,12 +743,35 @@ export function PublishPanel({
                 body: formData,
                 headers: { Authorization: `Bearer ${accessToken}` },
             });
-            const payload = (await response.json().catch(() => null)) as null | { error?: string; item?: { slug?: string } };
+            const payload = (await response.json().catch(() => null)) as null | {
+                error?: string;
+                item?: { slug?: string };
+                site?: {
+                    deployedUrl?: string;
+                    deploymentStatus?: PublishResult['deploymentStatus'];
+                    deploymentVersionNumber?: number;
+                };
+            };
             if (!response.ok) throw new Error(payload?.error || 'Failed to publish.');
 
             const slug = String(payload?.item?.slug || '').trim();
             if (!slug) throw new Error('Publish succeeded but no listing slug was returned.');
-            setResult({ slug });
+            const nextDeployedUrl = String(payload?.site?.deployedUrl || '').trim() || null;
+            const nextDeploymentStatus = payload?.site?.deploymentStatus || null;
+            const nextVersionNumber = payload?.site?.deploymentVersionNumber ?? null;
+            setResult({
+                slug,
+                deployedUrl: nextDeployedUrl,
+                deploymentStatus: nextDeploymentStatus,
+                deploymentVersionNumber: nextVersionNumber,
+            });
+            setExistingDeployedUrl(nextDeployedUrl);
+            setDeploymentStatus(nextDeploymentStatus);
+            setDeploymentVersionNumber(
+                typeof nextVersionNumber === 'number' && Number.isFinite(nextVersionNumber)
+                    ? nextVersionNumber
+                    : null
+            );
             setSlugCheckState('available');
             setSlugCheckMessage('Available');
             capturePostHogEvent('publish_succeeded', {
@@ -718,8 +783,10 @@ export function PublishPanel({
                 category,
                 access_mode: publishAccessMode,
                 share_source_code: sourceCodeMode,
+                deployment_version: nextVersionNumber,
             });
             window.dispatchEvent(new CustomEvent('marketplace:templatesUpdated'));
+            window.dispatchEvent(new CustomEvent('aether:projects:refresh'));
         } catch (err: unknown) {
             const errorMessage = err instanceof Error ? err.message : 'Failed to publish.';
             capturePostHogEvent('publish_failed', {
@@ -748,7 +815,7 @@ export function PublishPanel({
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <p className="text-sm font-semibold">SHARE YOUR DESIGN</p>
-                            <p className="text-xs text-muted-foreground mt-1">This will publish your website and make it shareable via a public URL.</p>
+                            <p className="text-xs text-muted-foreground mt-1">This will publish your website and make it shareable via a public template listing.</p>
                         </div>
                         <button onClick={onClose} className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-full" title="Close">
                             <Icons.X size={16} />
@@ -770,9 +837,19 @@ export function PublishPanel({
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 space-y-4">
                     {isLoadingSettings ? <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Loading publish settings...</div> : null}
                     {result && marketplaceUrl ? <a href={marketplaceUrl} className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 block text-xs text-emerald-200 hover:underline">Published. Open listing.</a> : null}
+                    {deployedUrl ? (
+                        <a
+                            href={deployedUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 block text-xs text-emerald-200 hover:underline"
+                        >
+                            Live site ready. Open deployed website.
+                        </a>
+                    ) : null}
                     {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div> : null}
 
                     <div>
@@ -825,6 +902,30 @@ export function PublishPanel({
                                 {coverGenerationError ? <p className="mt-2 text-xs text-amber-300">{coverGenerationError}</p> : null}
                                 {metadataAutoFillError && activeTab === 'general' ? <p className="mt-2 text-xs text-amber-300">{metadataAutoFillError}</p> : null}
                                 {previewUrl ? <img src={previewUrl} alt="Preview" className="mt-2 w-full rounded-lg border border-border" /> : null}
+                            </div>
+                            <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-3">
+                                    <span className="text-xs font-semibold text-muted-foreground">Deployment Status</span>
+                                    <span className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${
+                                        deploymentStatus === 'live'
+                                            ? 'bg-emerald-500/15 text-emerald-300'
+                                            : deploymentStatus === 'failed'
+                                                ? 'bg-red-500/15 text-red-300'
+                                                : deploymentStatus === 'building' || deploymentStatus === 'pending'
+                                                    ? 'bg-amber-500/15 text-amber-200'
+                                                    : 'bg-muted text-muted-foreground'
+                                    }`}>
+                                        {deploymentStatus || 'not deployed'}
+                                    </span>
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                    {deploymentVersionNumber ? `Current deployment version: v${deploymentVersionNumber}` : 'No live deployment yet.'}
+                                </div>
+                                {deployedUrl ? (
+                                    <a href={deployedUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-300 hover:text-blue-200 hover:underline">
+                                        View deployed site
+                                    </a>
+                                ) : null}
                             </div>
                         </>
                     ) : null}

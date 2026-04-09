@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { isAdminEmailServer } from "@/lib/admin-access";
 import { createComponentSupabase, listComponentsSupabase } from "@/lib/components-supabase";
 import { isComponentCategory, normalizeComponentCategory } from "@/lib/components-types";
 import { parseListingSort, parseListingTimeframe, parsePositiveInt } from "@/lib/listing-params";
@@ -77,6 +78,10 @@ export async function POST(request: Request) {
 
   try {
     const user = await perf.measure("auth", () => requireSupabaseUser(request));
+
+    if (!isAdminEmailServer(user.email)) {
+      return done(NextResponse.json({ error: "Forbidden." }, { status: 403 }));
+    }
 
     if (!isMultipart) {
       return done(NextResponse.json(

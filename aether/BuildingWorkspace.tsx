@@ -48,6 +48,7 @@ import {
 } from './lib/app-content-helpers';
 import { isAdminEmailClient } from '@/lib/admin-access';
 import { summarizeBuildSummary } from '@/lib/build-summary';
+import { buildProjectSiteUrlFromBase } from '@/lib/project-sites';
 import type { TemplateManifest } from '@/lib/marketplace-types';
 import { getPreviewHtml, removeFile, setFileContent } from './lib/siteFiles';
 import { fileNameToPageSlug, FREE_PROJECT_PAGE_LIMIT, PROJECT_PAGE_LIMIT, resolveProjectPageLimit, upsertProjectPagesFromFiles } from './lib/projectPagesSync';
@@ -734,6 +735,22 @@ export function BuildingWorkspace({
         if (!currentProject) return '';
         return computeFilesSignature(removeFile(currentProject.files || [], 'snippets.json'));
     }, [currentProject]);
+    const currentProjectSiteUrl = useMemo(() => {
+        if (!currentProject?.siteSlug) return null;
+        const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+        if (!baseUrl) return null;
+        return buildProjectSiteUrlFromBase(baseUrl, {
+            slug: currentProject.siteSlug,
+            privateAccessToken:
+                currentProject.siteAccessMode === 'private'
+                    ? currentProject.sitePrivateAccessToken || null
+                    : null,
+        });
+    }, [
+        currentProject?.siteAccessMode,
+        currentProject?.sitePrivateAccessToken,
+        currentProject?.siteSlug,
+    ]);
     const publishBuildSummary = useMemo(() => {
         if (currentBuildSummary.trim()) return summarizeBuildSummary(currentBuildSummary);
         const messages = currentProject?.messages || [];
@@ -2997,6 +3014,7 @@ export function BuildingWorkspace({
                                 onPublishClick={() => setShowPublishPanel(true)}
                                 canPublish={Boolean(user?.id) && Boolean((previewingVersion?.files || currentProject?.files || []).length)}
                                 isPublic={currentProject?.isPublic}
+                                publishedSiteUrl={currentProjectSiteUrl}
                                 previewingVersion={previewingVersion}
                                 onSendPrompt={handleSendMessage}
                                 selectedModel={selectedModel}

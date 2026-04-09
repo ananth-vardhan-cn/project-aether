@@ -68,6 +68,18 @@ export type SupabaseDatabase = {
         Update: Record<string, unknown>;
         Relationships: [];
       };
+      project_sites: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+      project_site_deployments: {
+        Row: Record<string, unknown>;
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
       profiles: {
         Row: Record<string, unknown>;
         Insert: Record<string, unknown>;
