@@ -8,6 +8,7 @@ import {
   normalizeRazorpaySubscriptionState,
   verifyRazorpayWebhookSignature,
 } from "@/lib/billing";
+import { captureServerPostHogEvent } from "@/lib/posthog-server";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 type RazorpayEvent = {
@@ -126,6 +127,27 @@ function normalizeRazorpayTier(subscription: RazorpaySubscription, fallback = "f
   return normalizePlanTier(fallback);
 }
 
+function getBillingLifecycleEventName(eventType: string) {
+  switch (eventType) {
+    case "subscription.activated":
+      return "subscription_activated";
+    case "subscription.charged":
+      return "subscription_renewed";
+    case "subscription.cancelled":
+      return "subscription_cancelled";
+    case "subscription.completed":
+      return "subscription_completed";
+    case "subscription.halted":
+      return "subscription_halted";
+    case "subscription.paused":
+      return "subscription_paused";
+    case "subscription.resumed":
+      return "subscription_resumed";
+    default:
+      return "";
+  }
+}
+
 async function updateProfileForRazorpaySubscription(subscription: RazorpaySubscription, eventType: string) {
   const customerId = asString(subscription.customer_id);
   const metadataUserId = asString(subscription.notes?.supabase_user_id);
@@ -181,6 +203,41 @@ async function updateProfileForRazorpaySubscription(subscription: RazorpaySubscr
   return userId;
 }
 
+async function captureBillingWebhookEvent(args: {
+  eventType: string;
+  subscription: RazorpaySubscription;
+  profileId: string | null;
+  webhookEventId: string;
+}) {
+  const profileId = asString(args.profileId);
+  const eventName = getBillingLifecycleEventName(args.eventType);
+  if (!profileId || !eventName) return;
+
+  const customerId = asString(args.subscription.customer_id);
+  const subscriptionId = asString(args.subscription.id);
+  const planId = asString(args.subscription.plan_id);
+  const normalizedStatus = normalizeRazorpaySubscriptionState(args.subscription.status);
+  const planTier = normalizeRazorpayTier(args.subscription);
+  const billingInterval = asString(args.subscription.notes?.billing_interval).toLowerCase() || null;
+
+  await captureServerPostHogEvent({
+    distinctId: profileId,
+    event: eventName,
+    properties: {
+      provider: "razorpay",
+      profile_id: profileId,
+      subscription_id: subscriptionId || null,
+      customer_id: customerId || null,
+      plan_id: planId || null,
+      subscription_tier: planTier,
+      subscription_status: normalizedStatus,
+      billing_interval: billingInterval,
+      webhook_event_type: args.eventType,
+      webhook_event_id: args.webhookEventId,
+    },
+  });
+}
+
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text();
@@ -211,6 +268,14 @@ export async function POST(request: Request) {
     }
 
     await markWebhookProcessed(eventId, profileId);
+    if (eventType.startsWith("subscription.") && subscription) {
+      await captureBillingWebhookEvent({
+        eventType,
+        subscription,
+        profileId,
+        webhookEventId: eventId,
+      });
+    }
     return NextResponse.json({ received: true, provider: "razorpay" });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Webhook handling failed.";

@@ -45,7 +45,7 @@ function SegmentedControl<T extends string>({
             className={cn(
               "micro inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition disabled:pointer-events-none disabled:opacity-50",
               active
-                ? "bg-background text-foreground shadow-xs"
+                ? "border border-white/12 bg-white/[0.08] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_-18px_rgba(255,255,255,0.3)]"
                 : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
               buttonClassName
             )}
@@ -59,4 +59,3 @@ function SegmentedControl<T extends string>({
 }
 
 export { SegmentedControl };
-
