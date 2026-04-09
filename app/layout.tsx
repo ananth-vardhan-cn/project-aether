@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { siteConfig } from "@/lib/site-config";
@@ -42,6 +44,8 @@ export default function RootLayout({
           <MainShell>{children}</MainShell>
           <SiteFooter />
         </LayoutWrapper>
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

@@ -37,6 +37,8 @@
     "@sentry/nextjs": "^10.47.0",
     "@supabase/supabase-js": "^2.93.2",
     "@tanstack/react-virtual": "^3.13.18",
+    "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.0.0",
     "adm-zip": "^0.5.16",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
