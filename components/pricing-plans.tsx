@@ -300,7 +300,7 @@ export function PricingPlans(props: {
           const price = isAnnual ? plan.annual : plan.monthly;
           const isCurrent = currentPlanKey != null && plan.key === currentPlanKey;
           const showPopular = Boolean(plan.highlight);
-          const popularLabel = isAnnual && plan.key === "plus" ? "Save 17%" : "Most Popular";
+          const popularLabel = isAnnual && plan.key === "plus" ? PLUS_YEARLY_SAVINGS_LABEL : "Most Popular";
           const useHighlightedCta = showPopular && !isCurrent;
           const cardTone = isCurrent
             ? "border-primary/55 bg-card/70 ring-1 ring-primary/25 shadow-[0_30px_60px_-45px_rgba(0,0,0,0.55)]"

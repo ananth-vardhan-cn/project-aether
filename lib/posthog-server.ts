@@ -27,6 +27,23 @@ function sanitizeProperties(properties?: ServerPostHogProperties) {
   return Object.fromEntries(entries);
 }
 
+let posthogClient: PostHog | null = null;
+
+function getServerPostHogClient() {
+  if (posthogClient) return posthogClient;
+
+  const projectToken = getPostHogProjectToken();
+  const host = getPostHogHost();
+  if (!projectToken || !host) return null;
+
+  posthogClient = new PostHog(projectToken, {
+    host,
+    flushAt: 1,
+    flushInterval: 0,
+  });
+  return posthogClient;
+}
+
 export function isServerPostHogConfigured() {
   return Boolean(getPostHogProjectToken() && getPostHogHost());
 }
@@ -36,23 +53,26 @@ export async function captureServerPostHogEvent(args: {
   event: string;
   properties?: ServerPostHogProperties;
 }) {
-  const projectToken = getPostHogProjectToken();
-  const host = getPostHogHost();
   const distinctId = asString(args.distinctId);
   const event = asString(args.event);
+  const client = getServerPostHogClient();
+  if (!client || !distinctId || !event) return false;
 
-  if (!projectToken || !host || !distinctId || !event) return false;
-
-  const client = new PostHog(projectToken, { host });
   try {
     client.capture({
       distinctId,
       event,
       properties: sanitizeProperties(args.properties),
     });
-    await client.shutdown();
     return true;
   } catch {
     return false;
+  } finally {
+    try {
+      // Flush queued events on each call without tearing down the shared client.
+      await client.flush();
+    } catch {
+      // Best-effort analytics should not break the request path.
+    }
   }
 }
