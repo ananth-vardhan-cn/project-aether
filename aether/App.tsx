@@ -100,6 +100,18 @@ export default function App() {
     setShowAuthModal(true);
   }, [authRedirectFeedback, isAuthenticated]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || isAuthenticated) return;
+
+    const url = new URL(window.location.href);
+    if (url.pathname !== '/studio') return;
+    if (url.searchParams.get('auth') !== 'signin') return;
+
+    setShowAuthModal(true);
+    url.searchParams.delete('auth');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [isAuthenticated]);
+
   const handleLandingSendMessage = useCallback((content: string, attachments?: ChatAttachment[]) => {
     // Preserve prior behavior: unauthenticated users see auth modal without switching views.
     if (!isAuthenticated) {

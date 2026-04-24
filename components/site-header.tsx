@@ -101,6 +101,35 @@ function formatBillingDate(value?: string | null) {
   }).format(parsed);
 }
 
+function mergeBillingSummary(
+  current: BillingSummary | null,
+  next: BillingSummary | null,
+  overrides?: Partial<NonNullable<BillingSummary["subscription"]>>
+) {
+  if (!next && !current) return null;
+
+  const resolved = next || current;
+  if (!resolved) return null;
+
+  const resolvedSubscription = resolved.subscription
+    ? {
+        ...resolved.subscription,
+        ...(overrides || {}),
+      }
+    : current?.subscription
+      ? {
+          ...current.subscription,
+          ...(overrides || {}),
+        }
+      : null;
+
+  return {
+    ...(current || {}),
+    ...resolved,
+    subscription: resolvedSubscription,
+  };
+}
+
 export function SiteHeader() {
   const LOCATION_CHAR_LIMIT = 30;
   const pathname = usePathname();
@@ -149,6 +178,7 @@ export function SiteHeader() {
   const [isLoadingEntitlements, setIsLoadingEntitlements] = useState(false);
   const [billingDetails, setBillingDetails] = useState<BillingSummary | null>(null);
   const [isLoadingBillingDetails, setIsLoadingBillingDetails] = useState(false);
+  const [hasLoadedBillingDetails, setHasLoadedBillingDetails] = useState(false);
   const [billingDetailsError, setBillingDetailsError] = useState<string | null>(null);
   const [isCancellingSubscription, setIsCancellingSubscription] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -195,6 +225,8 @@ export function SiteHeader() {
     activeBillingDetails?.plan?.interval,
   ].filter(Boolean);
   const billingPlanDescription = billingPlanParts.length > 0 ? billingPlanParts.join(" / ") : null;
+  const shouldShowBillingLoadingState =
+    showSubscriptionPanel && (!hasLoadedBillingDetails || (isLoadingBillingDetails && !activeBillingDetails));
   const canCancelSubscription =
     Boolean(activeBillingDetails?.subscription)
     && activeBillingDetails?.provider === "razorpay"
@@ -416,7 +448,11 @@ export function SiteHeader() {
       if (!response.ok) {
         throw new Error(payload?.error || "Unable to cancel subscription.");
       }
-      setBillingDetails(payload?.billing ?? null);
+      setBillingDetails((current) =>
+        mergeBillingSummary(current, payload?.billing ?? null, {
+          cancelAtCycleEnd: true,
+        })
+      );
     } catch (error: unknown) {
       setBillingDetailsError(error instanceof Error ? error.message : "Unable to cancel subscription.");
     } finally {
@@ -465,6 +501,7 @@ export function SiteHeader() {
       setBillingDetails(null);
       setBillingDetailsError(null);
       setIsLoadingBillingDetails(false);
+      setHasLoadedBillingDetails(false);
       return;
     }
 
@@ -474,6 +511,7 @@ export function SiteHeader() {
     const loadBillingDetails = async () => {
       setIsLoadingBillingDetails(true);
       setBillingDetailsError(null);
+      setHasLoadedBillingDetails(false);
       try {
         const response = await fetch("/api/billing/portal", {
           headers: { Authorization: `Bearer ${session.access_token}` },
@@ -485,12 +523,16 @@ export function SiteHeader() {
           billing?: BillingSummary;
         };
         if (!response.ok) throw new Error(payload?.error || "Unable to load billing details.");
-        if (isActive) setBillingDetails(payload?.billing ?? null);
+        if (isActive) {
+          setBillingDetails(payload?.billing ?? null);
+          setHasLoadedBillingDetails(true);
+        }
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "";
         if (!isActive || message.toLowerCase().includes("abort")) return;
         setBillingDetails(null);
         setBillingDetailsError(message || "Unable to load billing details.");
+        setHasLoadedBillingDetails(true);
       } finally {
         if (isActive) setIsLoadingBillingDetails(false);
       }
@@ -782,7 +824,7 @@ export function SiteHeader() {
             </DialogTitle>
           </DialogHeader>
           <div className="site-header__subscription-panel-body space-y-4 px-4 py-4">
-            {isLoadingBillingDetails ? (
+            {shouldShowBillingLoadingState ? (
               <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-4 text-sm text-muted-foreground">
                 Loading subscription...
               </div>
