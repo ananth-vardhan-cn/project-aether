@@ -1,8 +1,22 @@
+import { headers } from "next/headers";
+
 import { PricingView } from "@/components/pricing-view";
 
 export const dynamic = "force-dynamic";
 
-export default function PricingPage() {
+function normalizeCountry(value: string | null) {
+  return String(value || "").trim().toUpperCase();
+}
+
+export default async function PricingPage() {
+  const requestHeaders = await headers();
+  const country = normalizeCountry(
+    requestHeaders.get("x-vercel-ip-country")
+    || requestHeaders.get("cf-ipcountry")
+    || requestHeaders.get("x-country-code")
+  );
+  const billingCurrency = country === "IN" ? "inr" : "usd";
+
   return (
     <section className="pricing-page relative isolate">
       <div
@@ -22,7 +36,7 @@ export default function PricingPage() {
         </header>
 
         <div className="pricing-page__view mt-6">
-          <PricingView />
+          <PricingView initialCurrency={billingCurrency} />
         </div>
       </div>
     </section>

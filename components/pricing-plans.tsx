@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type Billing = "monthly" | "annual";
+type BillingCurrency = "usd" | "inr";
 
 type Plan = {
   key: "free" | "pro" | "plus" | "ultra";
@@ -92,11 +93,14 @@ export function PricingPlans(props: {
   currentTier?: string | null;
   currentStatus?: string | null;
   isPro?: boolean;
+  initialCurrency?: BillingCurrency;
 }) {
   const [billing, setBilling] = useState<Billing>("monthly");
   const [activePlanRequest, setActivePlanRequest] = useState<Plan["key"] | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);
   const isAnnual = billing === "annual";
+  const currency = props.initialCurrency === "inr" ? "inr" : "usd";
+  const isInr = currency === "inr";
 
   const plans = useMemo<Plan[]>(
     () => [
@@ -113,8 +117,11 @@ export function PricingPlans(props: {
         key: "pro",
         name: "Pro",
         blurb: "Higher limits & premium features",
-        monthly: { top: "$20/mo.", bottom: "Billed monthly" },
-        annual: { top: "$20/mo.", bottom: "Billed annually ($240)" },
+        monthly: { top: isInr ? "INR 2,000/mo." : "$20/mo.", bottom: "Billed monthly" },
+        annual: {
+          top: isInr ? "INR 2,000/mo." : "$20/mo.",
+          bottom: isInr ? "Billed annually (INR 24,000)" : "Billed annually ($240)",
+        },
         features: [
           "Everything in Hobby, plus:",
           "100 monthly AI prompts",
@@ -131,8 +138,11 @@ export function PricingPlans(props: {
         name: "Plus",
         blurb: "Maximum for power users",
         highlight: true,
-        monthly: { top: "$40/mo.", bottom: "Billed monthly" },
-        annual: { top: "$33.33/mo.", bottom: "Billed annually ($400)" },
+        monthly: { top: isInr ? "INR 4,000/mo." : "$40/mo.", bottom: "Billed monthly" },
+        annual: {
+          top: isInr ? "INR 3,333/mo." : "$33.33/mo.",
+          bottom: isInr ? "Billed annually (INR 40,000)" : "Billed annually ($400)",
+        },
         features: ["Everything in Pro, plus:", "220 monthly AI prompts", "Access to new features", "All Pro features"],
         cta: { label: "Get Plus", variant: "outline" },
       },
@@ -140,13 +150,16 @@ export function PricingPlans(props: {
         key: "ultra",
         name: "Ultra",
         blurb: "Ultra plan for teams",
-        monthly: { top: "$100/mo.", bottom: "Billed monthly" },
-        annual: { top: "$100/mo.", bottom: "Billed annually ($1200)" },
+        monthly: { top: isInr ? "INR 10,000/mo." : "$100/mo.", bottom: "Billed monthly" },
+        annual: {
+          top: isInr ? "INR 10,000/mo." : "$100/mo.",
+          bottom: isInr ? "Billed annually (INR 120,000)" : "Billed annually ($1200)",
+        },
         features: ["Everything in Plus, plus:", "480 monthly AI prompts", "Priority support", "All Plus features"],
         cta: { label: "Get Ultra", variant: "outline" },
       },
     ],
-    []
+    [isInr]
   );
 
   const currentPlanKey = (() => {
@@ -218,11 +231,13 @@ export function PricingPlans(props: {
       source: "pricing",
       plan: paidPlan,
       billing_interval: billing,
+      billing_currency: currency,
     });
     try {
       const response = await requestWithSession<BillingCheckoutResponse>("/api/billing/checkout", {
         plan: paidPlan,
         interval: billing,
+        currency,
       });
 
       const keyId = typeof response.razorpay?.keyId === "string" ? response.razorpay.keyId : "";
@@ -240,7 +255,7 @@ export function PricingPlans(props: {
           key: keyId,
           subscription_id: subscriptionId,
           name: "Foryn",
-          description: `${paidPlan.toUpperCase()} (${billing})`,
+          description: `${paidPlan.toUpperCase()} (${billing}, ${currency.toUpperCase()})`,
           handler: () => {
             window.location.assign("/pricing?status=processing&provider=razorpay");
           },

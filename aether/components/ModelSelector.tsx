@@ -5,24 +5,6 @@ import { Icons } from './ui/Icons';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 
-const GeminiOrbLogo = ({ size = 16 }: { size?: number }) => {
-    const gradientId = React.useId();
-
-    return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="12" cy="12" r="10" fill={`url(#${gradientId})`} />
-            <defs>
-                <radialGradient id={gradientId} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(7 6) rotate(44) scale(19.5)">
-                    <stop stopColor="#8C61FF" />
-                    <stop offset="0.42" stopColor="#D86480" />
-                    <stop offset="0.76" stopColor="#F08446" />
-                    <stop offset="1" stopColor="#F5BF2A" />
-                </radialGradient>
-            </defs>
-        </svg>
-    );
-};
-
 // ============== SHARED COMPONENTS ==============
 
 // Provider Logo Component using actual image files
@@ -40,7 +22,7 @@ export const ProviderLogo = ({
     };
 
     if (provider === 'gemini' && geminiVariant === 'orb') {
-        return <GeminiOrbLogo size={size} />;
+        return <Icons.Gemini size={size} className="rounded-sm" />;
     }
 
     return (

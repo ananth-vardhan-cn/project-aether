@@ -23,6 +23,10 @@ interface AuthState {
     session: Session | null;
     profile: UserProfile | null;
     loading: boolean;
+    passwordRecovery: {
+        active: boolean;
+        error: string | null;
+    };
     authRedirectFeedback: {
         title: string;
         message: string;
@@ -30,11 +34,30 @@ interface AuthState {
     } | null;
 }
 
+const GOOGLE_SIGN_IN_PENDING_STORAGE_KEY = 'aether:auth:google-sign-in-pending';
+const PENDING_VERIFICATION_EMAIL_STORAGE_KEY = 'aether:auth:pending-verification-email';
+const PASSWORD_RECOVERY_PENDING_STORAGE_KEY = 'aether:auth:password-recovery-pending';
+
+function getInitialPasswordRecoveryState() {
+    if (typeof window === 'undefined') {
+        return {
+            active: false,
+            error: null,
+        };
+    }
+
+    return {
+        active: window.sessionStorage.getItem(PASSWORD_RECOVERY_PENDING_STORAGE_KEY) === 'true',
+        error: null,
+    };
+}
+
 const INITIAL_AUTH_STATE: AuthState = {
     user: null,
     session: null,
     profile: null,
     loading: isSupabaseConfigured,
+    passwordRecovery: getInitialPasswordRecoveryState(),
     authRedirectFeedback: null,
 };
 
@@ -44,8 +67,6 @@ let authStoreStarted = false;
 let activeUserId: string | null = null;
 let profileRequestId = 0;
 let authRedirectHandled = false;
-const GOOGLE_SIGN_IN_PENDING_STORAGE_KEY = 'aether:auth:google-sign-in-pending';
-const PENDING_VERIFICATION_EMAIL_STORAGE_KEY = 'aether:auth:pending-verification-email';
 
 function asString(value: unknown) {
     return typeof value === 'string' ? value : value == null ? '' : String(value);
@@ -118,6 +139,51 @@ function clearPendingVerificationEmail() {
     window.sessionStorage.removeItem(PENDING_VERIFICATION_EMAIL_STORAGE_KEY);
 }
 
+function setPasswordRecoveryStorageFlag(active: boolean) {
+    if (typeof window === 'undefined') return;
+    if (active) {
+        window.sessionStorage.setItem(PASSWORD_RECOVERY_PENDING_STORAGE_KEY, 'true');
+        return;
+    }
+    window.sessionStorage.removeItem(PASSWORD_RECOVERY_PENDING_STORAGE_KEY);
+}
+
+function setPasswordRecoveryState(
+    nextState:
+        | AuthState['passwordRecovery']
+        | ((prev: AuthState['passwordRecovery']) => AuthState['passwordRecovery'])
+) {
+    setAuthStateSnapshot((prev) => ({
+        ...prev,
+        passwordRecovery:
+            typeof nextState === 'function' ? nextState(prev.passwordRecovery) : nextState,
+    }));
+}
+
+function markPasswordRecoveryActive() {
+    setPasswordRecoveryStorageFlag(true);
+    setPasswordRecoveryState({
+        active: true,
+        error: null,
+    });
+}
+
+function clearPasswordRecoveryState() {
+    setPasswordRecoveryStorageFlag(false);
+    setPasswordRecoveryState({
+        active: false,
+        error: null,
+    });
+}
+
+function setPasswordRecoveryError(message: string | null) {
+    setPasswordRecoveryStorageFlag(false);
+    setPasswordRecoveryState({
+        active: false,
+        error: message,
+    });
+}
+
 function setAuthRedirectFeedback(feedback: AuthState['authRedirectFeedback']) {
     setAuthStateSnapshot((prev) => ({
         ...prev,
@@ -137,13 +203,7 @@ function buildAuthRedirectFeedback(errorLike?: unknown) {
                 ? errorLike
                 : '';
     const normalized = rawMessage.trim().toLowerCase();
-    const outdatedLink =
-        normalized.includes('expired') ||
-        normalized.includes('invalid') ||
-        normalized.includes('token') ||
-        normalized.includes('otp') ||
-        normalized.includes('flow state') ||
-        normalized.includes('already been used');
+    const outdatedLink = isOutdatedAuthLink(normalized);
 
     return {
         title: outdatedLink ? 'Verification Link Expired' : 'Verification Link Error',
@@ -152,6 +212,34 @@ function buildAuthRedirectFeedback(errorLike?: unknown) {
             : 'We could not verify that email link. Use the latest email we sent, or request a new one below.',
         email: getPendingVerificationEmail(),
     };
+}
+
+function isOutdatedAuthLink(normalizedMessage: string) {
+    return (
+        normalizedMessage.includes('expired') ||
+        normalizedMessage.includes('invalid') ||
+        normalizedMessage.includes('token') ||
+        normalizedMessage.includes('otp') ||
+        normalizedMessage.includes('flow state') ||
+        normalizedMessage.includes('already been used')
+    );
+}
+
+function buildPasswordRecoveryError(errorLike?: unknown) {
+    const rawMessage =
+        errorLike instanceof Error
+            ? errorLike.message
+            : typeof errorLike === 'string'
+                ? errorLike
+                : '';
+    const normalized = rawMessage.trim().toLowerCase();
+    const outdatedLink = isOutdatedAuthLink(normalized);
+
+    if (outdatedLink) {
+        return 'That password reset link is no longer valid. Request a new one and use the latest email.';
+    }
+
+    return rawMessage.trim() || 'We could not verify that password reset link. Request a new one and try again.';
 }
 
 function maybeCapturePendingGoogleSignIn(user: User | null) {
@@ -294,6 +382,12 @@ async function consumeAuthRedirectIfPresent() {
     const searchHasAuthParams =
         currentUrl.searchParams.has('code') ||
         currentUrl.searchParams.has('token_hash') ||
+        currentUrl.searchParams.has('access_token') ||
+        currentUrl.searchParams.has('refresh_token') ||
+        currentUrl.searchParams.has('expires_at') ||
+        currentUrl.searchParams.has('expires_in') ||
+        currentUrl.searchParams.has('provider_token') ||
+        currentUrl.searchParams.has('provider_refresh_token') ||
         currentUrl.searchParams.has('type') ||
         currentUrl.searchParams.has('error') ||
         currentUrl.searchParams.has('error_code') ||
@@ -301,6 +395,12 @@ async function consumeAuthRedirectIfPresent() {
         currentUrl.searchParams.has('next') ||
         currentUrl.searchParams.has('redirect_to');
     const hashHasClearableAuthParams =
+        hashParams.has('access_token') ||
+        hashParams.has('refresh_token') ||
+        hashParams.has('expires_at') ||
+        hashParams.has('expires_in') ||
+        hashParams.has('provider_token') ||
+        hashParams.has('provider_refresh_token') ||
         hashParams.has('token_hash') ||
         hashParams.has('type') ||
         hashParams.has('error') ||
@@ -308,7 +408,10 @@ async function consumeAuthRedirectIfPresent() {
         hashParams.has('error_description');
     const code = currentUrl.searchParams.get('code');
     const tokenHash = currentUrl.searchParams.get('token_hash') || hashParams.get('token_hash');
+    const accessToken = currentUrl.searchParams.get('access_token') || hashParams.get('access_token');
+    const refreshToken = currentUrl.searchParams.get('refresh_token') || hashParams.get('refresh_token');
     const type = currentUrl.searchParams.get('type') || hashParams.get('type');
+    const isPasswordRecoveryRedirect = type === 'recovery';
     const redirectError =
         currentUrl.searchParams.get('error_description') ||
         currentUrl.searchParams.get('error') ||
@@ -319,13 +422,30 @@ async function consumeAuthRedirectIfPresent() {
 
     try {
         if (redirectError) {
-            setAuthRedirectFeedback(buildAuthRedirectFeedback(redirectError));
+            if (isPasswordRecoveryRedirect) {
+                setPasswordRecoveryError(buildPasswordRecoveryError(redirectError));
+            } else {
+                setAuthRedirectFeedback(buildAuthRedirectFeedback(redirectError));
+            }
         } else if (code) {
             const { data, error } = await supabase.auth.exchangeCodeForSession(code);
             if (error) throw error;
             applySession(data.session ?? null);
+            if (isPasswordRecoveryRedirect) {
+                markPasswordRecoveryActive();
+            }
+        } else if (accessToken && refreshToken) {
+            const { data, error } = await supabase.auth.setSession({
+                access_token: accessToken,
+                refresh_token: refreshToken,
+            });
+            if (error) throw error;
+            applySession(data.session ?? null);
+            if (isPasswordRecoveryRedirect) {
+                markPasswordRecoveryActive();
+            }
         } else if (tokenHash && type) {
-            const normalizedType = type === 'signup' ? 'signup' : null;
+            const normalizedType = type === 'signup' || type === 'recovery' ? type : null;
             if (normalizedType) {
                 const { data, error } = await supabase.auth.verifyOtp({
                     token_hash: tokenHash,
@@ -333,15 +453,28 @@ async function consumeAuthRedirectIfPresent() {
                 });
                 if (error) throw error;
                 applySession(data.session ?? null);
+                if (normalizedType === 'recovery') {
+                    markPasswordRecoveryActive();
+                }
             }
         }
     } catch (error) {
-        setAuthRedirectFeedback(buildAuthRedirectFeedback(error));
+        if (isPasswordRecoveryRedirect) {
+            setPasswordRecoveryError(buildPasswordRecoveryError(error));
+        } else {
+            setAuthRedirectFeedback(buildAuthRedirectFeedback(error));
+        }
         refreshAuthProfile();
     } finally {
         if (searchHasAuthParams || hashHasClearableAuthParams) {
             currentUrl.searchParams.delete('code');
             currentUrl.searchParams.delete('token_hash');
+            currentUrl.searchParams.delete('access_token');
+            currentUrl.searchParams.delete('refresh_token');
+            currentUrl.searchParams.delete('expires_at');
+            currentUrl.searchParams.delete('expires_in');
+            currentUrl.searchParams.delete('provider_token');
+            currentUrl.searchParams.delete('provider_refresh_token');
             currentUrl.searchParams.delete('type');
             currentUrl.searchParams.delete('next');
             currentUrl.searchParams.delete('redirect_to');
@@ -349,6 +482,12 @@ async function consumeAuthRedirectIfPresent() {
             currentUrl.searchParams.delete('error_code');
             currentUrl.searchParams.delete('error_description');
             if (hashHasClearableAuthParams) {
+                hashParams.delete('access_token');
+                hashParams.delete('refresh_token');
+                hashParams.delete('expires_at');
+                hashParams.delete('expires_in');
+                hashParams.delete('provider_token');
+                hashParams.delete('provider_refresh_token');
                 hashParams.delete('token_hash');
                 hashParams.delete('type');
                 hashParams.delete('error');
@@ -376,6 +515,7 @@ function startAuthStore() {
             session: null,
             profile: null,
             loading: false,
+            passwordRecovery: getInitialPasswordRecoveryState(),
             authRedirectFeedback: null,
         });
         return;
@@ -389,7 +529,12 @@ function startAuthStore() {
         refreshAuthProfile();
     }
 
-    supabase.auth.onAuthStateChange((_event, session) => {
+    supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+            markPasswordRecoveryActive();
+        } else if (event === 'SIGNED_OUT') {
+            clearPasswordRecoveryState();
+        }
         applySession(session);
     });
 
@@ -475,6 +620,24 @@ export function useAuth() {
         setPendingVerificationEmail(normalizedEmail);
     }, []);
 
+    const requestPasswordReset = useCallback(async (email: string) => {
+        if (!isSupabaseConfigured) {
+            throw new Error('Supabase is not configured.');
+        }
+
+        const normalizedEmail = String(email || '').trim().toLowerCase();
+        if (!normalizedEmail) {
+            throw new Error('Email is required.');
+        }
+
+        const redirectTo =
+            typeof window !== 'undefined' ? `${window.location.origin}/auth/reset-password` : undefined;
+        const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+            redirectTo,
+        });
+        if (error) throw error;
+    }, []);
+
     const signIn = useCallback(async (email: string, password: string) => {
         if (!isSupabaseConfigured) {
             throw new Error('Supabase is not configured.');
@@ -514,7 +677,25 @@ export function useAuth() {
         }
         const { error } = await supabase.auth.signOut();
         clearPendingGoogleSignInFlag();
+        clearPasswordRecoveryState();
         if (error) throw error;
+    }, []);
+
+    const updatePassword = useCallback(async (password: string) => {
+        if (!isSupabaseConfigured) {
+            throw new Error('Supabase is not configured.');
+        }
+
+        const normalizedPassword = String(password || '');
+        if (!normalizedPassword.trim()) {
+            throw new Error('Password is required.');
+        }
+
+        const { error } = await supabase.auth.updateUser({
+            password: normalizedPassword,
+        });
+        if (error) throw error;
+        clearPasswordRecoveryState();
     }, []);
 
     return {
@@ -522,13 +703,17 @@ export function useAuth() {
         session: authState.session,
         profile: authState.profile,
         loading: authState.loading,
+        passwordRecovery: authState.passwordRecovery,
         authRedirectFeedback: authState.authRedirectFeedback,
         isAuthenticated: !!authState.user,
         signUp,
         resendConfirmationEmail,
+        requestPasswordReset,
         signIn,
         signInWithGoogle,
         signOut,
+        updatePassword,
+        clearPasswordRecoveryState,
         clearAuthRedirectFeedback: clearAuthRedirectFeedbackState,
     };
 }

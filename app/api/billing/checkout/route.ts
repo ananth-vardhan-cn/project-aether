@@ -4,8 +4,10 @@ import {
   getProviderPlanId,
   getRazorpayKeyId,
   isBillingConfigured,
+  isBillingCurrency,
   isBillingInterval,
   isPaidPlan,
+  normalizeBillingCurrency,
   normalizePlanTier,
   razorpayRequest,
 } from "@/lib/billing";
@@ -14,6 +16,7 @@ import { getSupabaseAdminClient, requireSupabaseUser } from "@/lib/supabase-admi
 type CheckoutRequestBody = {
   plan?: string;
   interval?: string;
+  currency?: string;
 };
 
 type RazorpaySubscriptionEntity = {
@@ -34,6 +37,7 @@ export async function POST(request: Request) {
     const payload = (await request.json().catch(() => ({}))) as CheckoutRequestBody;
     const requestedPlan = asString(payload.plan).toLowerCase();
     const requestedInterval = asString(payload.interval).toLowerCase();
+    const requestedCurrency = asString(payload.currency).toLowerCase();
 
     if (!isPaidPlan(requestedPlan)) {
       return NextResponse.json({ error: "Invalid plan." }, { status: 400 });
@@ -45,15 +49,19 @@ export async function POST(request: Request) {
     if (!isBillingInterval(requestedInterval)) {
       return NextResponse.json({ error: "Invalid billing interval." }, { status: 400 });
     }
+    if (requestedCurrency && !isBillingCurrency(requestedCurrency)) {
+      return NextResponse.json({ error: "Invalid billing currency." }, { status: 400 });
+    }
+    const billingCurrency = normalizeBillingCurrency(requestedCurrency);
 
     if (!isBillingConfigured()) {
       return NextResponse.json({ error: "Razorpay billing is not configured." }, { status: 500 });
     }
 
-    const providerPlanId = getProviderPlanId(canonicalPlan, requestedInterval);
+    const providerPlanId = getProviderPlanId(canonicalPlan, requestedInterval, billingCurrency);
     if (!providerPlanId) {
       return NextResponse.json(
-        { error: `Plan is not configured for ${canonicalPlan} (${requestedInterval}) on Razorpay.` },
+        { error: `Plan is not configured for ${canonicalPlan} (${requestedInterval}, ${billingCurrency.toUpperCase()}) on Razorpay.` },
         { status: 500 }
       );
     }
@@ -89,6 +97,7 @@ export async function POST(request: Request) {
           supabase_user_id: user.id,
           plan_tier: canonicalPlan,
           billing_interval: requestedInterval,
+          billing_currency: billingCurrency,
           app: "aether",
         },
       },
@@ -117,6 +126,7 @@ export async function POST(request: Request) {
       checkoutUrl,
       sessionId: subscriptionId,
       provider: "razorpay",
+      currency: billingCurrency,
       razorpay: {
         keyId: getRazorpayKeyId(),
         subscriptionId,

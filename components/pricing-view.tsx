@@ -5,7 +5,9 @@ import { useState } from "react";
 import { PricingPlans } from "@/components/pricing-plans";
 import { PricingStatus, type Entitlements } from "@/components/pricing-status";
 
-export function PricingView() {
+export function PricingView(props: {
+  initialCurrency?: "usd" | "inr";
+}) {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
 
   return (
@@ -15,6 +17,7 @@ export function PricingView() {
         currentTier={entitlements?.subscriptionTier ?? null}
         currentStatus={entitlements?.subscriptionStatus ?? null}
         isPro={Boolean(entitlements?.isPro)}
+        initialCurrency={props.initialCurrency}
       />
     </div>
   );

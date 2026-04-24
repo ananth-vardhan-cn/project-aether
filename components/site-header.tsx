@@ -27,6 +27,33 @@ type ProfileEntitlements = {
   usageResetAt: string | null;
 };
 
+type BillingSummary = {
+  provider: string | null;
+  subscription: {
+    id: string;
+    status: string;
+    rawStatus: string;
+    currentPeriodStart: string | null;
+    currentPeriodEnd: string | null;
+    cancelAtCycleEnd: boolean;
+  } | null;
+  plan: {
+    id?: string | null;
+    tier: string;
+    label: string;
+    status: string;
+    interval?: string | null;
+    amount?: string | null;
+    currency?: string | null;
+  };
+  paymentMethod: {
+    type: string;
+    label: string;
+    last4: string | null;
+    display: string;
+  } | null;
+};
+
 function asNumber(value: unknown, fallback = 0) {
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -64,6 +91,16 @@ function getUsageResetLabel(value?: string | null) {
   }).format(next);
 }
 
+function formatBillingDate(value?: string | null) {
+  const parsed = value ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(parsed);
+}
+
 export function SiteHeader() {
   const LOCATION_CHAR_LIMIT = 30;
   const pathname = usePathname();
@@ -90,11 +127,13 @@ export function SiteHeader() {
     signUp,
     signInWithGoogle,
     resendConfirmationEmail,
+    requestPasswordReset,
     signOut,
   } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showProfilePanel, setShowProfilePanel] = useState(false);
+  const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(false);
   const [fullName, setFullName] = useState("");
   const [profileSlug, setProfileSlug] = useState("");
   const [bio, setBio] = useState("");
@@ -108,6 +147,10 @@ export function SiteHeader() {
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
   const [entitlements, setEntitlements] = useState<ProfileEntitlements | null>(null);
   const [isLoadingEntitlements, setIsLoadingEntitlements] = useState(false);
+  const [billingDetails, setBillingDetails] = useState<BillingSummary | null>(null);
+  const [isLoadingBillingDetails, setIsLoadingBillingDetails] = useState(false);
+  const [billingDetailsError, setBillingDetailsError] = useState<string | null>(null);
+  const [isCancellingSubscription, setIsCancellingSubscription] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const avatarObjectUrlRef = useRef<string | null>(null);
@@ -145,6 +188,21 @@ export function SiteHeader() {
         )
       : 0;
   const nextUsageResetLabel = getUsageResetLabel(effectiveEntitlements.usageResetAt);
+  const activeBillingDetails = billingDetails;
+  const billingPeriodEndLabel = formatBillingDate(activeBillingDetails?.subscription?.currentPeriodEnd);
+  const billingPlanParts = [
+    activeBillingDetails?.plan?.amount,
+    activeBillingDetails?.plan?.interval,
+  ].filter(Boolean);
+  const billingPlanDescription = billingPlanParts.length > 0 ? billingPlanParts.join(" / ") : null;
+  const canCancelSubscription =
+    Boolean(activeBillingDetails?.subscription)
+    && activeBillingDetails?.provider === "razorpay"
+    && activeBillingDetails?.subscription?.status === "active"
+    && !activeBillingDetails?.subscription?.cancelAtCycleEnd;
+  const hasManagedSubscription =
+    Boolean(activeBillingDetails?.subscription)
+    || effectiveEntitlements.planTier !== "free";
   const planBadgeLabel =
     isLoadingEntitlements && !entitlements
       ? null
@@ -334,6 +392,38 @@ export function SiteHeader() {
     }
   };
 
+  const handleCancelSubscription = async () => {
+    if (!session?.access_token || isCancellingSubscription) return;
+    const confirmed = window.confirm(
+      "Cancel your subscription at the end of the current billing period? You will keep access until then."
+    );
+    if (!confirmed) return;
+
+    setIsCancellingSubscription(true);
+    setBillingDetailsError(null);
+    try {
+      const response = await fetch("/api/billing/portal", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        cache: "no-store",
+      });
+      const payload = (await response.json().catch(() => null)) as null | {
+        error?: string;
+        billing?: BillingSummary;
+      };
+      if (!response.ok) {
+        throw new Error(payload?.error || "Unable to cancel subscription.");
+      }
+      setBillingDetails(payload?.billing ?? null);
+    } catch (error: unknown) {
+      setBillingDetailsError(error instanceof Error ? error.message : "Unable to cancel subscription.");
+    } finally {
+      setIsCancellingSubscription(false);
+    }
+  };
+
   useEffect(() => {
     if (!showProfileMenu) return;
 
@@ -361,9 +451,57 @@ export function SiteHeader() {
   }, [pathname, showProfilePanel]);
 
   useEffect(() => {
+    if (!showSubscriptionPanel) return;
+    timeToNextPaint("nav:subscription_panel_open", { pathname }, 2);
+  }, [pathname, showSubscriptionPanel]);
+
+  useEffect(() => {
     if (!showProfileMenu || !user?.id) return;
     router.prefetch(`/profile/${encodeURIComponent(user.id)}`);
   }, [router, showProfileMenu, user?.id]);
+
+  useEffect(() => {
+    if (!showSubscriptionPanel || !user?.id || !session?.access_token) {
+      setBillingDetails(null);
+      setBillingDetailsError(null);
+      setIsLoadingBillingDetails(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    const loadBillingDetails = async () => {
+      setIsLoadingBillingDetails(true);
+      setBillingDetailsError(null);
+      try {
+        const response = await fetch("/api/billing/portal", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = (await response.json().catch(() => null)) as null | {
+          error?: string;
+          billing?: BillingSummary;
+        };
+        if (!response.ok) throw new Error(payload?.error || "Unable to load billing details.");
+        if (isActive) setBillingDetails(payload?.billing ?? null);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "";
+        if (!isActive || message.toLowerCase().includes("abort")) return;
+        setBillingDetails(null);
+        setBillingDetailsError(message || "Unable to load billing details.");
+      } finally {
+        if (isActive) setIsLoadingBillingDetails(false);
+      }
+    };
+
+    void loadBillingDetails();
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [session?.access_token, showSubscriptionPanel, user?.id]);
 
   useEffect(() => {
     if (!user?.id || !session?.access_token) {
@@ -455,6 +593,7 @@ export function SiteHeader() {
         onSignUp={signUp}
         onGoogleSignIn={signInWithGoogle}
         onResendConfirmationEmail={resendConfirmationEmail}
+        onRequestPasswordReset={requestPasswordReset}
         context="site"
       />
       <Dialog open={showProfilePanel} onOpenChange={setShowProfilePanel}>
@@ -529,9 +668,9 @@ export function SiteHeader() {
                   Subscription Tier
                 </Label>
                 <div className="site-header__profile-panel-tier flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 text-sm">
-                  <span className="text-foreground">Hobby</span>
+                  <span className="text-foreground">{formatPlanTierLabel(effectiveEntitlements.planTier)}</span>
                   <Link href="/pricing" className="site-header__profile-panel-upgrade text-xs font-semibold text-blue-400 transition hover:text-blue-300">
-                    Upgrade
+                    {effectiveEntitlements.isPro ? "Manage" : "Upgrade"}
                   </Link>
                 </div>
               </div>
@@ -627,6 +766,112 @@ export function SiteHeader() {
                 className="site-header__profile-panel-save h-9 rounded-md bg-blue-600 px-3.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
               >
                 {isSavingProfile ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={showSubscriptionPanel} onOpenChange={setShowSubscriptionPanel}>
+        <DialogContent
+          className="site-header__subscription-panel max-h-[88vh] w-[min(92vw,420px)] gap-0 overflow-hidden rounded-2xl border border-border/80 bg-[#101216]/95 p-0 text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          showCloseButton
+        >
+          <DialogHeader className="site-header__subscription-panel-header border-b border-white/10 px-4 py-3 text-left">
+            <DialogTitle className="site-header__subscription-panel-title text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Manage Subscription
+            </DialogTitle>
+          </DialogHeader>
+          <div className="site-header__subscription-panel-body space-y-4 px-4 py-4">
+            {isLoadingBillingDetails ? (
+              <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-4 text-sm text-muted-foreground">
+                Loading subscription...
+              </div>
+            ) : (
+              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-foreground">
+                      {activeBillingDetails?.plan?.label || formatPlanTierLabel(effectiveEntitlements.planTier)}
+                    </div>
+                    {billingPlanDescription ? (
+                      <div className="mt-0.5 text-xs text-muted-foreground">{billingPlanDescription}</div>
+                    ) : null}
+                  </div>
+                  <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold capitalize text-muted-foreground">
+                    {activeBillingDetails?.subscription?.cancelAtCycleEnd
+                      ? "Cancelling"
+                      : activeBillingDetails?.subscription?.status || effectiveEntitlements.subscriptionStatus}
+                  </span>
+                </div>
+
+                {billingPeriodEndLabel ? (
+                  <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                    <span>{activeBillingDetails?.subscription?.cancelAtCycleEnd ? "Access until" : "Renews"}</span>
+                    <span className="text-foreground">{billingPeriodEndLabel}</span>
+                  </div>
+                ) : null}
+
+                {activeBillingDetails?.paymentMethod ? (
+                  <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                    <span>Payment</span>
+                    <span className="truncate text-foreground">
+                      {activeBillingDetails.paymentMethod.last4
+                        ? `${activeBillingDetails.paymentMethod.label} ending ${activeBillingDetails.paymentMethod.last4}`
+                        : activeBillingDetails.paymentMethod.display}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {billingDetailsError ? (
+              <p className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {billingDetailsError}
+              </p>
+            ) : null}
+
+            {activeBillingDetails?.subscription?.cancelAtCycleEnd ? (
+              <p className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+                Your plan is already scheduled to stop at the end of this billing period.
+              </p>
+            ) : null}
+
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="text-sm font-semibold text-foreground">Cancellation</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {canCancelSubscription
+                  ? "Cancel your paid plan at the end of the current billing period."
+                  : activeBillingDetails?.subscription?.cancelAtCycleEnd
+                    ? "Cancellation is already scheduled. Access stays active until the current period ends."
+                    : hasManagedSubscription
+                      ? "There is no active paid subscription available to cancel right now."
+                      : "You are currently on the Hobby plan. There is no paid subscription to cancel."}
+              </p>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleCancelSubscription()}
+                  disabled={!canCancelSubscription || isCancellingSubscription}
+                  className="h-9 rounded-md border border-red-400/30 bg-red-500/10 px-3.5 text-sm font-semibold text-red-200 transition hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isCancellingSubscription
+                    ? "Cancelling..."
+                    : canCancelSubscription
+                      ? "Cancel plan"
+                      : activeBillingDetails?.subscription?.cancelAtCycleEnd
+                        ? "Cancellation scheduled"
+                        : "No active plan to cancel"}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowSubscriptionPanel(false)}
+                className="h-9 rounded-md border border-white/10 bg-transparent px-3.5 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              >
+                Close
               </button>
             </div>
           </div>
@@ -743,29 +988,18 @@ export function SiteHeader() {
                       </div>
                     </div>
 
-                    <div className="site-header__profile-menu-subscription space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
-                      <div className="flex items-center justify-between">
-                        <div className="site-header__profile-menu-subscription-title text-sm font-medium text-foreground">Subscription</div>
-                        <span className="site-header__profile-menu-tier rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                          {isLoadingEntitlements && !entitlements
-                            ? "..."
-                            : formatPlanTierLabel(effectiveEntitlements.planTier)}
+                    <div className="site-header__profile-menu-usage space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span>Monthly prompts</span>
+                        <span className="font-semibold text-foreground">
+                          {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit}
                         </span>
                       </div>
-
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Monthly prompts</span>
-                          <span className="font-semibold text-foreground">
-                            {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit}
-                          </span>
-                        </div>
-                        <div className="site-header__profile-menu-meter h-1.5 rounded-full bg-white/10">
-                          <div
-                            className="site-header__profile-menu-meter-fill h-1.5 rounded-full bg-white/40 transition-[width]"
-                            style={{ width: `${monthlyUsagePercent}%` }}
-                          />
-                        </div>
+                      <div className="site-header__profile-menu-meter h-1.5 rounded-full bg-white/10">
+                        <div
+                          className="site-header__profile-menu-meter-fill h-1.5 rounded-full bg-white/40 transition-[width]"
+                          style={{ width: `${monthlyUsagePercent}%` }}
+                        />
                       </div>
 
                       <div className="site-header__profile-menu-reset rounded-lg border border-white/10 bg-white/5 p-2.5">
@@ -793,6 +1027,22 @@ export function SiteHeader() {
                         <span className="inline-flex items-center gap-2.5">
                           <Icons.User size={15} />
                           Profile
+                        </span>
+                        <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          startTransition(() => {
+                            setShowProfileMenu(false);
+                            setShowSubscriptionPanel(true);
+                          });
+                        }}
+                        className={profileMenuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Icons.CreditCard size={15} />
+                          Manage subscription
                         </span>
                         <Icons.ChevronRight size={14} className="text-muted-foreground transition group-hover:text-foreground" />
                       </button>

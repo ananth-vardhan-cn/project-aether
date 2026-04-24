@@ -399,7 +399,7 @@ export function ChatInputBox({
                                 <div className='max-w-[200px] truncate font-medium'>{att.name}</div>
                                 <div className='text-[10px] text-muted-foreground'>
                                     {formatBytes(att.size)}
-                                    {att.status === 'error' ? ` • ${att.error || 'Upload failed'}` : ''}
+                                    {att.status === 'error' ? ` â€¢ ${att.error || 'Upload failed'}` : ''}
                                 </div>
                             </div>
                             <button
@@ -503,11 +503,7 @@ export function ChatInputBox({
                     />
                 </div>
                 <div className={variant === 'hero' ? 'build-chat-input__toolbar-end flex items-center gap-2' : 'flex items-center gap-2'}>
-                    {variant === 'hero' ? (
-                        <span className='build-chat-input__hint text-[10px] font-mono text-muted-foreground'>
-                            ↵ to send
-                        </span>
-                    ) : null}
+
                     <button
                         type='button'
                         onClick={handleSend}

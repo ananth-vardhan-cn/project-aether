@@ -21,6 +21,7 @@ interface AuthModalProps {
     onSignUp: (email: string, password: string) => Promise<{ requiresEmailVerification: boolean }>;
     onGoogleSignIn: () => Promise<void>;
     onResendConfirmationEmail?: (email: string) => Promise<void>;
+    onRequestPasswordReset?: (email: string) => Promise<void>;
     authRedirectFeedback?: {
         title: string;
         message: string;
@@ -40,6 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onSignUp,
     onGoogleSignIn,
     onResendConfirmationEmail,
+    onRequestPasswordReset,
     authRedirectFeedback,
     onClearAuthRedirectFeedback,
     context = 'studio',
@@ -53,10 +55,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
     const [resendCooldownRemaining, setResendCooldownRemaining] = useState(0);
     const [showVerificationStep, setShowVerificationStep] = useState(false);
+    const [showPasswordResetStep, setShowPasswordResetStep] = useState(false);
     const [verificationStepTitle, setVerificationStepTitle] = useState('Confirm Your Email');
     const [verificationStepMessage, setVerificationStepMessage] = useState(
         'Click the verification link we sent to:'
     );
+    const [passwordResetEmail, setPasswordResetEmail] = useState('');
+    const [passwordResetSentTo, setPasswordResetSentTo] = useState<string | null>(null);
+    const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
 
     useEffect(() => {
         if (resendCooldownRemaining <= 0) return;
@@ -85,6 +91,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     useEffect(() => {
         if (!isOpen || !authRedirectFeedback) return;
         setShowVerificationStep(true);
+        setShowPasswordResetStep(false);
         setIsSignUp(false);
         setVerificationStepTitle(authRedirectFeedback.title);
         setVerificationStepMessage(authRedirectFeedback.message);
@@ -102,11 +109,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setVerificationStepMessage('Click the verification link we sent to:');
     };
 
+    const resetPasswordResetStep = () => {
+        setShowPasswordResetStep(false);
+        setPasswordResetEmail('');
+        setPasswordResetSentTo(null);
+        setSendingPasswordReset(false);
+    };
+
     const resetTransientState = () => {
         setError(null);
         setPendingVerificationEmail(null);
         setResendCooldownRemaining(0);
         setShowVerificationStep(false);
+        resetPasswordResetStep();
         setResendingVerification(false);
         resetVerificationStepCopy();
         onClearAuthRedirectFeedback?.();
@@ -182,6 +197,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const handleClose = () => {
         resetTransientState();
         onClose();
+    };
+
+    const handlePasswordResetRequest = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!onRequestPasswordReset) return;
+
+        const normalizedEmail = passwordResetEmail.trim().toLowerCase();
+        if (!normalizedEmail) {
+            setError('Email is required.');
+            return;
+        }
+
+        setError(null);
+        setSendingPasswordReset(true);
+        try {
+            await onRequestPasswordReset(normalizedEmail);
+            setPasswordResetEmail(normalizedEmail);
+            setPasswordResetSentTo(normalizedEmail);
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Unable to send reset email.';
+            setError(message);
+        } finally {
+            setSendingPasswordReset(false);
+        }
     };
 
     return (
@@ -322,6 +361,71 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             </Button>
                         </div>
                     </div>
+                ) : showPasswordResetStep ? (
+                    <div className="auth-modal__body grid gap-4">
+                        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                            <p className="text-sm text-white/92">
+                                Enter the email address tied to your password login and we&apos;ll send a reset link.
+                            </p>
+                        </div>
+
+                        <form onSubmit={handlePasswordResetRequest} className="grid gap-4">
+                            <div className="grid gap-2">
+                                <Label className="auth-modal__label">Email</Label>
+                                <Input
+                                    type="email"
+                                    value={passwordResetEmail}
+                                    onChange={(e) => setPasswordResetEmail(e.target.value)}
+                                    required
+                                    placeholder="you@example.com"
+                                    className="auth-modal__input"
+                                />
+                            </div>
+
+                            {passwordResetSentTo ? (
+                                <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                                    <p className="text-sm text-white/92">
+                                        If an account exists for that email, we&apos;ve sent a password reset link to:
+                                    </p>
+                                    <p className="mt-2 break-all text-sm font-medium text-white">
+                                        {passwordResetSentTo}
+                                    </p>
+                                </div>
+                            ) : null}
+
+                            {error ? (
+                                <div className="auth-modal__error border-destructive/30 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
+                                    {error}
+                                </div>
+                            ) : null}
+
+                            <div className="grid gap-2">
+                                <Button
+                                    type="submit"
+                                    disabled={sendingPasswordReset}
+                                    className="auth-modal__submit w-full"
+                                >
+                                    {sendingPasswordReset
+                                        ? 'Sending...'
+                                        : passwordResetSentTo
+                                            ? 'Send another reset link'
+                                            : 'Send reset link'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="w-full text-white/70 hover:text-white"
+                                    onClick={() => {
+                                        resetPasswordResetStep();
+                                        setError(null);
+                                        setIsSignUp(false);
+                                    }}
+                                >
+                                    Back to sign in
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
                 ) : (
                     <div className="auth-modal__body grid gap-4">
                         <Button
@@ -383,6 +487,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     placeholder="Enter your password"
                                     className="auth-modal__input"
                                 />
+                                {!isSignUp && onRequestPasswordReset ? (
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            variant="link"
+                                            className="h-auto px-0 text-xs text-white/65 hover:text-white"
+                                            onClick={() => {
+                                                setShowPasswordResetStep(true);
+                                                setPasswordResetEmail(email.trim().toLowerCase());
+                                                setPasswordResetSentTo(null);
+                                                setError(null);
+                                            }}
+                                        >
+                                            Forgot password?
+                                        </Button>
+                                    </div>
+                                ) : null}
                             </div>
 
                             {error ? (
@@ -406,6 +527,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     setIsSignUp(!isSignUp);
                                     setError(null);
                                     setResendCooldownRemaining(0);
+                                    resetPasswordResetStep();
                                 }}
                             >
                                 {isSignUp ? 'Sign In' : 'Sign Up'}
