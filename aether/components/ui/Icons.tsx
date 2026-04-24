@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 import {
     Sparkles,
     Code2,
@@ -70,7 +72,8 @@ import {
     Undo,
     Redo,
     AtSign,
-    LogOut
+    LogOut,
+    CreditCard
 } from 'lucide-react';
 
 export const Icons = {
@@ -146,17 +149,96 @@ export const Icons = {
     Redo: Redo,
     At: AtSign,
     LogOut,
+    CreditCard,
     MoreHorizontal,
-    Gemini: ({ size = 24, className = '' }: { size?: number; className?: string }) => (
-        <svg width={size} height={size} viewBox="0 0 28 28" fill="none" className={className}>
-            <path d="M14 28C14 26.0633 13.6267 24.2433 12.88 22.54C12.1567 20.8367 11.165 19.355 9.905 18.095C8.645 16.835 7.16333 15.8433 5.46 15.12C3.75667 14.3733 1.93667 14 0 14C1.93667 14 3.75667 13.6383 5.46 12.915C7.16333 12.1683 8.645 11.165 9.905 9.905C11.165 8.645 12.1567 7.16333 12.88 5.46C13.6267 3.75667 14 1.93667 14 0C14 1.93667 14.3617 3.75667 15.085 5.46C15.8317 7.16333 16.835 8.645 18.095 9.905C19.355 11.165 20.8367 12.1683 22.54 12.915C24.2433 13.6383 26.0633 14 28 14C26.0633 14 24.2433 14.3733 22.54 15.12C20.8367 15.8433 19.355 16.835 18.095 18.095C16.835 19.355 15.8317 20.8367 15.085 22.54C14.3617 24.2433 14 26.0633 14 28Z" fill="url(#gemini-gradient)" />
-            <defs>
-                <linearGradient id="gemini-gradient" x1="0" y1="14" x2="28" y2="14" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#4285F4" />
-                    <stop offset="0.5" stopColor="#9B72CB" />
-                    <stop offset="1" stopColor="#D96570" />
-                </linearGradient>
-            </defs>
-        </svg>
-    )
+    Gemini: ({ size = 24, className = '' }: { size?: number; className?: string }) => {
+        const baseId = useId().replace(/:/g, '');
+        const maskId = `gemini-mask-${baseId}`;
+        const filterB = `gemini-filter-b-${baseId}`;
+        const filterC = `gemini-filter-c-${baseId}`;
+        const filterD = `gemini-filter-d-${baseId}`;
+        const filterE = `gemini-filter-e-${baseId}`;
+        const filterF = `gemini-filter-f-${baseId}`;
+        const filterG = `gemini-filter-g-${baseId}`;
+        const filterH = `gemini-filter-h-${baseId}`;
+
+        return (
+            <svg width={size} height={size} viewBox="0 0 296 298" fill="none" className={className} aria-hidden="true">
+                <mask
+                    id={maskId}
+                    width="296"
+                    height="298"
+                    x="0"
+                    y="0"
+                    maskUnits="userSpaceOnUse"
+                    style={{ maskType: 'alpha' }}
+                >
+                    <path
+                        fill="#3186FF"
+                        d="M141.201 4.886c2.282-6.17 11.042-6.071 13.184.148l5.985 17.37a184.004 184.004 0 0 0 111.257 113.049l19.304 6.997c6.143 2.227 6.156 10.91.02 13.155l-19.35 7.082a184.001 184.001 0 0 0-109.495 109.385l-7.573 20.629c-2.241 6.105-10.869 6.121-13.133.025l-7.908-21.296a184 184 0 0 0-109.02-108.658l-19.698-7.239c-6.102-2.243-6.118-10.867-.025-13.132l20.083-7.467A183.998 183.998 0 0 0 133.291 26.28l7.91-21.394Z"
+                    />
+                </mask>
+                <g mask={`url(#${maskId})`}>
+                    <g filter={`url(#${filterB})`}>
+                        <ellipse cx="163" cy="149" fill="#3689FF" rx="196" ry="159" />
+                    </g>
+                    <g filter={`url(#${filterC})`}>
+                        <ellipse cx="33.5" cy="142.5" fill="#F6C013" rx="68.5" ry="72.5" />
+                    </g>
+                    <g filter={`url(#${filterD})`}>
+                        <ellipse cx="19.5" cy="148.5" fill="#F6C013" rx="68.5" ry="72.5" />
+                    </g>
+                    <g filter={`url(#${filterE})`}>
+                        <path fill="#FA4340" d="M194 10.5C172 82.5 65.5 134.333 22.5 135L144-66l50 76.5Z" />
+                    </g>
+                    <g filter={`url(#${filterF})`}>
+                        <path fill="#FA4340" d="M190.5-12.5C168.5 59.5 62 111.333 19 112L140.5-89l50 76.5Z" />
+                    </g>
+                    <g filter={`url(#${filterG})`}>
+                        <path fill="#14BB69" d="M194.5 279.5C172.5 207.5 66 155.667 23 155l121.5 201 50-76.5Z" />
+                    </g>
+                    <g filter={`url(#${filterH})`}>
+                        <path fill="#14BB69" d="M196.5 320.5C174.5 248.5 68 196.667 25 196l121.5 201 50-76.5Z" />
+                    </g>
+                </g>
+                <defs>
+                    <filter id={filterB} width="464" height="390" x="-69" y="-46" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="18" />
+                    </filter>
+                    <filter id={filterC} width="265" height="273" x="-99" y="6" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                    <filter id={filterD} width="265" height="273" x="-113" y="12" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                    <filter id={filterE} width="299.5" height="329" x="-41.5" y="-130" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                    <filter id={filterF} width="299.5" height="329" x="-45" y="-153" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                    <filter id={filterG} width="299.5" height="329" x="-41" y="91" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                    <filter id={filterH} width="299.5" height="329" x="-39" y="132" colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse">
+                        <feFlood floodOpacity="0" result="BackgroundImageFix" />
+                        <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+                        <feGaussianBlur result="effect1_foregroundBlur_69_17998" stdDeviation="32" />
+                    </filter>
+                </defs>
+            </svg>
+        );
+    }
 };

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 export type PaidPlanTier = "pro" | "plus" | "ultra";
 export type PaidPlanTierInput = PaidPlanTier | "max";
 export type BillingInterval = "monthly" | "annual";
+export type BillingCurrency = "usd" | "inr";
 export type RazorpaySubscriptionState = "active" | "inactive";
 
 type RazorpayApiErrorBody = {
@@ -14,18 +15,34 @@ type RazorpayApiErrorBody = {
   };
 };
 
-const RAZORPAY_PLAN_ENV_KEYS: Record<PaidPlanTier, Record<BillingInterval, string[]>> = {
-  pro: {
-    monthly: ["RAZORPAY_PLAN_PRO_MONTHLY"],
-    annual: ["RAZORPAY_PLAN_PRO_ANNUAL"],
+const RAZORPAY_PLAN_ENV_KEYS: Record<BillingCurrency, Record<PaidPlanTier, Record<BillingInterval, string[]>>> = {
+  usd: {
+    pro: {
+      monthly: ["RAZORPAY_PLAN_USD_PRO_MONTHLY", "RAZORPAY_PLAN_PRO_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_USD_PRO_ANNUAL", "RAZORPAY_PLAN_PRO_ANNUAL"],
+    },
+    plus: {
+      monthly: ["RAZORPAY_PLAN_USD_PLUS_MONTHLY", "RAZORPAY_PLAN_PLUS_MONTHLY", "RAZORPAY_PLAN_MAX_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_USD_PLUS_ANNUAL", "RAZORPAY_PLAN_PLUS_ANNUAL", "RAZORPAY_PLAN_MAX_ANNUAL"],
+    },
+    ultra: {
+      monthly: ["RAZORPAY_PLAN_USD_ULTRA_MONTHLY", "RAZORPAY_PLAN_ULTRA_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_USD_ULTRA_ANNUAL", "RAZORPAY_PLAN_ULTRA_ANNUAL"],
+    },
   },
-  plus: {
-    monthly: ["RAZORPAY_PLAN_PLUS_MONTHLY", "RAZORPAY_PLAN_MAX_MONTHLY"],
-    annual: ["RAZORPAY_PLAN_PLUS_ANNUAL", "RAZORPAY_PLAN_MAX_ANNUAL"],
-  },
-  ultra: {
-    monthly: ["RAZORPAY_PLAN_ULTRA_MONTHLY"],
-    annual: ["RAZORPAY_PLAN_ULTRA_ANNUAL"],
+  inr: {
+    pro: {
+      monthly: ["RAZORPAY_PLAN_INR_PRO_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_INR_PRO_ANNUAL"],
+    },
+    plus: {
+      monthly: ["RAZORPAY_PLAN_INR_PLUS_MONTHLY", "RAZORPAY_PLAN_INR_MAX_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_INR_PLUS_ANNUAL", "RAZORPAY_PLAN_INR_MAX_ANNUAL"],
+    },
+    ultra: {
+      monthly: ["RAZORPAY_PLAN_INR_ULTRA_MONTHLY"],
+      annual: ["RAZORPAY_PLAN_INR_ULTRA_ANNUAL"],
+    },
   },
 };
 
@@ -75,14 +92,19 @@ function normalizePaidPlanTier(value: unknown): PaidPlanTier | null {
   return null;
 }
 
-function getPlanEnvKeys(plan: PaidPlanTierInput, interval: BillingInterval) {
-  const normalizedPlan = normalizePaidPlanTier(plan);
-  if (!normalizedPlan) return [];
-  return RAZORPAY_PLAN_ENV_KEYS[normalizedPlan][interval];
+export function normalizeBillingCurrency(value: unknown): BillingCurrency {
+  const currency = asString(value).toLowerCase();
+  return currency === "inr" ? "inr" : "usd";
 }
 
-export function getProviderPlanId(plan: PaidPlanTierInput, interval: BillingInterval) {
-  const envKeys = getPlanEnvKeys(plan, interval);
+function getPlanEnvKeys(plan: PaidPlanTierInput, interval: BillingInterval, currency: BillingCurrency) {
+  const normalizedPlan = normalizePaidPlanTier(plan);
+  if (!normalizedPlan) return [];
+  return RAZORPAY_PLAN_ENV_KEYS[currency][normalizedPlan][interval];
+}
+
+export function getProviderPlanId(plan: PaidPlanTierInput, interval: BillingInterval, currency: BillingCurrency = "usd") {
+  const envKeys = getPlanEnvKeys(plan, interval, currency);
   for (const envKey of envKeys) {
     const configured = asString(process.env[envKey]);
     if (configured) return configured;
@@ -94,11 +116,13 @@ export function findPlanByProviderPlanId(planId: string): PaidPlanTier | null {
   const normalized = asString(planId);
   if (!normalized) return null;
   const envMap = RAZORPAY_PLAN_ENV_KEYS;
-  for (const plan of Object.keys(envMap) as PaidPlanTier[]) {
-    for (const interval of Object.keys(envMap[plan]) as BillingInterval[]) {
-      const envKeys = envMap[plan][interval];
-      for (const envKey of envKeys) {
-        if (asString(process.env[envKey]) === normalized) return plan;
+  for (const currency of Object.keys(envMap) as BillingCurrency[]) {
+    for (const plan of Object.keys(envMap[currency]) as PaidPlanTier[]) {
+      for (const interval of Object.keys(envMap[currency][plan]) as BillingInterval[]) {
+        const envKeys = envMap[currency][plan][interval];
+        for (const envKey of envKeys) {
+          if (asString(process.env[envKey]) === normalized) return plan;
+        }
       }
     }
   }
@@ -125,6 +149,10 @@ export function isPaidPlan(value: string): value is PaidPlanTierInput {
 
 export function isBillingInterval(value: string): value is BillingInterval {
   return value === "monthly" || value === "annual";
+}
+
+export function isBillingCurrency(value: string): value is BillingCurrency {
+  return value === "usd" || value === "inr";
 }
 
 export async function razorpayRequest<T>(path: string, init?: {

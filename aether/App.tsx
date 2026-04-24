@@ -29,6 +29,7 @@ export default function App() {
     signUp,
     signInWithGoogle,
     resendConfirmationEmail,
+    requestPasswordReset,
     isAuthenticated,
     clearAuthRedirectFeedback,
   } = useAuth();
@@ -159,6 +160,7 @@ export default function App() {
           onSignUp={signUp}
           onGoogleSignIn={signInWithGoogle}
           onResendConfirmationEmail={resendConfirmationEmail}
+          onRequestPasswordReset={requestPasswordReset}
           authRedirectFeedback={authRedirectFeedback}
           onClearAuthRedirectFeedback={clearAuthRedirectFeedback}
         />
