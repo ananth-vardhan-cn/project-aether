@@ -1,21 +1,29 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/aether/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 export default function ResetPasswordPage() {
-    const { loading, user, passwordRecovery, updatePassword } = useAuth();
+    const { loading, user, passwordRecovery, signOut, updatePassword } = useAuth();
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [hasResolvedInitialState, setHasResolvedInitialState] = useState(false);
+
+    useEffect(() => {
+        if (!loading) {
+            setHasResolvedInitialState(true);
+        }
+    }, [loading]);
 
     const canResetPassword = Boolean(user) && passwordRecovery.active;
+    const showInitialLoader = loading && !hasResolvedInitialState;
     const helperMessage = useMemo(() => {
         if (success) {
             return 'Your password has been updated. You can head back to the studio now.';
@@ -47,6 +55,7 @@ export default function ResetPasswordPage() {
         setError(null);
         try {
             await updatePassword(normalizedPassword);
+            await signOut();
             setSuccess(true);
             setPassword('');
             setConfirmPassword('');
@@ -70,7 +79,7 @@ export default function ResetPasswordPage() {
                     <p className="text-sm leading-6 text-white/72">{helperMessage}</p>
                 </div>
 
-                {loading ? (
+                {showInitialLoader ? (
                     <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/72">
                         <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white/85" />
                         Preparing your reset session...
@@ -78,7 +87,7 @@ export default function ResetPasswordPage() {
                 ) : success ? (
                     <div className="grid gap-3">
                         <Button asChild className="w-full">
-                            <Link href="/studio">Back to studio</Link>
+                            <Link href="/studio?auth=signin">Back to sign in</Link>
                         </Button>
                     </div>
                 ) : canResetPassword ? (

@@ -223,6 +223,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
     };
 
+    const dialogTitle = showVerificationStep
+        ? verificationStepTitle
+        : isSignUp
+            ? 'Create Account'
+            : 'Welcome Back';
+
+    const dialogDescription = showVerificationStep
+        ? null
+        : isSignUp
+            ? 'Sign up to save your projects to the cloud'
+            : 'Sign in to access your projects';
+
     return (
         <Dialog
             open={isOpen}
@@ -237,20 +249,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <DialogHeader className="auth-modal__header gap-1">
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <DialogTitle className="auth-modal__title">
-                                {showVerificationStep
-                                    ? verificationStepTitle
-                                    : isSignUp
-                                        ? 'Create Account'
-                                        : 'Welcome Back'}
-                            </DialogTitle>
-                            {showVerificationStep ? null : (
+                            <DialogTitle className="auth-modal__title">{dialogTitle}</DialogTitle>
+                            {dialogDescription ? (
                                 <DialogDescription className="auth-modal__description">
-                                    {isSignUp
-                                        ? 'Sign up to save your projects to the cloud'
-                                        : 'Sign in to access your projects'}
+                                    {dialogDescription}
                                 </DialogDescription>
-                            )}
+                            ) : null}
                         </div>
                         <Button
                             type="button"
@@ -363,12 +367,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                 ) : showPasswordResetStep ? (
                     <div className="auth-modal__body grid gap-4">
-                        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                            <p className="text-sm text-white/92">
-                                Enter the email address tied to your password login and we&apos;ll send a reset link.
-                            </p>
-                        </div>
-
                         <form onSubmit={handlePasswordResetRequest} className="grid gap-4">
                             <div className="grid gap-2">
                                 <Label className="auth-modal__label">Email</Label>
@@ -391,7 +389,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                         {passwordResetSentTo}
                                     </p>
                                 </div>
-                            ) : null}
+                            ) : (
+                                <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                                    <p className="text-sm text-white/92">
+                                        Enter the email address tied to your password login and we&apos;ll send a reset link.
+                                    </p>
+                                </div>
+                            )}
 
                             {error ? (
                                 <div className="auth-modal__error border-destructive/30 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
