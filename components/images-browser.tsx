@@ -43,6 +43,7 @@ type PendingUpload = {
   url: string;
   title: string;
   description: string;
+  tags: string;
   ratio: ImageRatio;
   width?: number;
   height?: number;
@@ -52,6 +53,39 @@ type ActiveImage = {
   set: ImageSet;
   variant: ImageVariant;
 };
+
+function OwnerAvatar({
+  ownerLabel,
+  className = "",
+}: {
+  ownerLabel: string;
+  className?: string;
+}) {
+  const ownerLabelSafe = String(ownerLabel || "Foryn");
+  const isForyn = ownerLabelSafe.trim().toLowerCase() === "foryn";
+
+  if (isForyn) {
+    return (
+      <span
+        className={`inline-flex items-center justify-center overflow-hidden rounded-full ${className}`.trim()}
+      >
+        <img
+          src="/foryn-icon.svg"
+          alt="Foryn"
+          className="h-full w-full object-cover"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center justify-center rounded-full bg-white/15 text-[10px] font-semibold text-white ${className}`.trim()}
+    >
+      {ownerLabelSafe.slice(0, 1)}
+    </span>
+  );
+}
 
 type LibraryAsset = {
   id: string;
@@ -108,10 +142,42 @@ const ratioOptions: DropdownOption<"all" | ImageRatio>[] = [
 
 const UPLOADS_CACHE_TTL_MS = 10 * 60 * 1000;
 const IMAGE_LIBRARY_PAGE_SIZE = 48;
+const MAX_GENRE_PILLS = 10;
+
+function normalizeTag(value: string) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+const sanitizeTagList = (tags: string[]) =>
+  tags
+    .map(normalizeTag)
+    .filter((tag) => Boolean(tag) && tag !== "uploaded");
+
+const topGenresFromSets = (sets: ImageSet[]) => {
+  const counts = new Map<string, number>();
+  sets.forEach((asset) => {
+    sanitizeTagList(asset.tags).forEach((tag) => {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    });
+  });
+
+  return Array.from(counts.entries())
+    .sort((left, right) => {
+      if (right[1] !== left[1]) return right[1] - left[1];
+      return left[0].localeCompare(right[0]);
+    })
+    .slice(0, MAX_GENRE_PILLS)
+    .map(([tag]) => tag);
+};
 
 const genresFromSets = (sets: ImageSet[]) => {
   const set = new Set<string>();
-  sets.forEach((asset) => asset.tags.forEach((tag) => set.add(tag)));
+  sets.forEach((asset) => {
+    sanitizeTagList(asset.tags).forEach((tag) => set.add(tag));
+  });
   return Array.from(set).sort((a, b) => a.localeCompare(b));
 };
 
@@ -153,13 +219,7 @@ const getSetViews = (asset: ImageSet) =>
 
 const getSetDescription = (asset: ImageSet) => {
   const custom = asset.description?.trim();
-  if (custom) return custom;
-  const tags = asset.tags.slice(0, 4).join(", ");
-  const source =
-    asset.owner === "me"
-      ? "Curated from your uploaded library."
-      : "Curated from Foryn's marketplace collection.";
-  return `${asset.title} is a high-impact visual for landing pages, hero banners, and marketing blocks. ${source} Tags: ${tags}.`;
+  return custom || "";
 };
 
 const getAspectLabel = (variant: ImageVariant) => {
@@ -480,11 +540,15 @@ export function ImagesBrowser({
     } catch {}
   }, [viewsBySetId]);
 
+  const topGenres = useMemo(() => topGenresFromSets(allSets), [allSets]);
   const allGenres = useMemo(() => genresFromSets(allSets), [allSets]);
   const genreOptions = useMemo(
     () => [
       { value: "all", label: "All Genres" },
-      ...allGenres.map((genre) => ({ value: genre, label: genre })),
+      ...allGenres.map((genre) => ({
+        value: genre,
+        label: genre.replace(/\b\w/g, (char) => char.toUpperCase()),
+      })),
     ],
     [allGenres]
   );
@@ -615,12 +679,20 @@ export function ImagesBrowser({
 
   useEffect(() => {
     const parsed = parseBrowseState(searchParamsString);
-    setQuery(parsed.query);
-    setSort(parsed.sort);
-    setTimeFilter(parsed.timeFilter);
-    setRatioFilter(parsed.ratioFilter);
-    setGenreFilter(parsed.genreFilter);
-    setMineOnly(isAdmin ? parsed.mineOnly : false);
+    const nextMineOnly = isAdmin ? parsed.mineOnly : false;
+
+    setQuery((prev) => (prev === parsed.query ? prev : parsed.query));
+    setSort((prev) => (prev === parsed.sort ? prev : parsed.sort));
+    setTimeFilter((prev) =>
+      prev === parsed.timeFilter ? prev : parsed.timeFilter
+    );
+    setRatioFilter((prev) =>
+      prev === parsed.ratioFilter ? prev : parsed.ratioFilter
+    );
+    setGenreFilter((prev) =>
+      prev === parsed.genreFilter ? prev : parsed.genreFilter
+    );
+    setMineOnly((prev) => (prev === nextMineOnly ? prev : nextMineOnly));
   }, [isAdmin, searchParamsString]);
 
   useEffect(() => {
@@ -747,6 +819,7 @@ export function ImagesBrowser({
           url: objectUrl,
           title: suggestedTitle,
           description: "",
+          tags: "",
           ratio,
           width: dimensions?.width,
           height: dimensions?.height,
@@ -757,12 +830,14 @@ export function ImagesBrowser({
     setPendingUploads((prev) => {
       const setTitle = prev[0]?.title || pending[0]?.title || "image";
       const setDescription = prev[0]?.description || "";
+      const setTags = prev[0]?.tags || "";
       return [
         ...prev,
         ...pending.map((item) => ({
           ...item,
           title: setTitle,
           description: setDescription,
+          tags: setTags,
         })),
       ];
     });
@@ -1050,6 +1125,12 @@ export function ImagesBrowser({
     );
   };
 
+  const updatePendingSetTags = (tags: string) => {
+    setPendingUploads((prev) =>
+      prev.map((item) => ({ ...item, tags }))
+    );
+  };
+
   const removePending = (id: string) => {
     setPendingUploads((prev) => {
       const target = prev.find((item) => item.id === id);
@@ -1088,10 +1169,11 @@ export function ImagesBrowser({
     try {
       const setTitle = pendingUploads[0]?.title?.trim() || "image";
       const setDescription = pendingUploads[0]?.description?.trim() || "";
+      const setTags = pendingUploads[0]?.tags?.trim() || "";
       const fd = new FormData();
       fd.set("title", setTitle);
       fd.set("description", setDescription);
-      fd.set("tags", "uploaded");
+      if (setTags) fd.set("tags", setTags);
 
       pendingUploads.forEach((item, index) => {
         fd.append("files", item.file);
@@ -1152,56 +1234,60 @@ export function ImagesBrowser({
                   alt={activeImage.set.title}
                   className="h-full w-full object-contain"
                 />
-                {activeVariants.length > 1 ? (
-                  <>
-                    <div className="absolute left-4 top-4 rounded-full border border-white/15 bg-[#0b0b0b]/80 px-3 py-1.5 text-xs font-semibold text-white/85 shadow-[0_8px_30px_rgba(0,0,0,0.35)] backdrop-blur-sm">
-                      {Math.max(activeVariantIndex + 1, 1)} / {activeVariants.length}
-                    </div>
-                    <div className="absolute inset-x-4 bottom-4 flex gap-2 overflow-x-auto rounded-xl border border-white/10 bg-[#0b0b0b]/70 p-2 shadow-[0_16px_50px_rgba(0,0,0,0.45)] backdrop-blur-sm lg:inset-x-auto lg:bottom-auto lg:right-4 lg:top-1/2 lg:max-h-[70%] lg:-translate-y-1/2 lg:flex-col lg:overflow-x-visible lg:overflow-y-auto">
-                      {activeVariants.map((variant, index) => {
-                        const isActive = variant.id === activeImage.variant.id;
-                        return (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() => replaceActiveVariant(variant)}
-                            className={
-                              isActive
-                                ? "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 border-white bg-white/10 shadow-sm"
-                                : "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-white/5 opacity-75 transition hover:opacity-100"
-                            }
-                            aria-label={`View variant ${index + 1}`}
-                          >
-                            <img
-                              src={variant.src}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                ) : null}
               </div>
+              {activeVariants.length > 1 ? (
+                <div className="images-browser__modal-variants flex shrink-0 flex-col gap-3 border-t border-white/10 bg-[#050505] p-3 lg:w-[92px] lg:border-l lg:border-r lg:border-t-0">
+                  <div className="flex items-center justify-between rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11px] font-semibold text-white/78 lg:justify-center">
+                    <span>{Math.max(activeVariantIndex + 1, 1)} / {activeVariants.length}</span>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto lg:flex-1 lg:flex-col lg:justify-center lg:overflow-x-hidden lg:overflow-y-auto">
+                    {activeVariants.map((variant, index) => {
+                      const isActive = variant.id === activeImage.variant.id;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => replaceActiveVariant(variant)}
+                          className={
+                            isActive
+                              ? "relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 border-white bg-white/10 shadow-sm lg:h-16 lg:w-16"
+                              : "relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-white/5 opacity-75 transition hover:opacity-100 lg:h-16 lg:w-16"
+                          }
+                          aria-label={`View variant ${index + 1}`}
+                        >
+                          <img
+                            src={variant.src}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               <aside className="images-browser__detail flex w-full shrink-0 flex-col border-t border-white/10 bg-[#070707] p-5 text-sm text-white/80 lg:w-[340px] lg:border-l lg:border-t-0">
                 <div className="flex min-h-0 flex-1 flex-col">
                   <h2 className="images-browser__detail-title break-words pr-12 text-xl font-semibold leading-tight text-white">
                     {activeImage.set.title}
                   </h2>
-                  <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
-                    {getSetDescription(activeImage.set)}
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {activeImage.set.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="images-browser__detail-tag rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  {getSetDescription(activeImage.set) ? (
+                    <p className="images-browser__detail-description mt-4 text-sm leading-6 text-white/65">
+                      {getSetDescription(activeImage.set)}
+                    </p>
+                  ) : null}
+                  {activeImage.set.tags.length ? (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {activeImage.set.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="images-browser__detail-tag rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <div className="mt-6 space-y-2.5">
                     <DetailAction
@@ -1258,9 +1344,14 @@ export function ImagesBrowser({
                     <a
                       href="#"
                       onClick={(event) => event.preventDefault()}
-                      className="images-browser__detail-author text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
+                      className="images-browser__detail-author inline-flex items-center gap-2 text-sm font-medium text-white/85 underline decoration-white/30 underline-offset-4"
                     >
-                      by {activeImage.set.owner === "me" ? "You" : "Foryn"}
+                      <span className="text-white/65">by</span>
+                      <OwnerAvatar
+                        ownerLabel={activeImage.set.owner === "me" ? "You" : "Foryn"}
+                        className="h-5 w-5"
+                      />
+                      <span>{activeImage.set.owner === "me" ? "You" : "Foryn"}</span>
                     </a>
                     <div className="images-browser__detail-stats mt-3 flex flex-wrap items-center gap-3 text-xs text-white/60">
                       <span className="inline-flex items-center gap-1.5">
@@ -1324,12 +1415,6 @@ export function ImagesBrowser({
             value={timeFilter}
             onChange={setTimeFilter}
           />
-          <Dropdown
-            label="Genre"
-            options={genreOptions}
-            value={genreFilter}
-            onChange={setGenreFilter}
-          />
           <Button
             type="button"
             variant="outline"
@@ -1357,6 +1442,16 @@ export function ImagesBrowser({
             value={ratioFilter}
             onChange={setRatioFilter}
           />
+          <Dropdown
+            label={
+              genreFilter === "all"
+                ? "All Genres"
+                : genreFilter.replace(/\b\w/g, (char) => char.toUpperCase())
+            }
+            options={genreOptions}
+            value={genreFilter}
+            onChange={setGenreFilter}
+          />
           {canUploadImages ? (
             <Button
               type="button"
@@ -1369,6 +1464,29 @@ export function ImagesBrowser({
           ) : null}
           <input ref={inputRef} type="file" accept="image/*" multiple onChange={onFileChange} className="hidden" />
         </div>
+        {topGenres.length ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={genreFilter === "all" ? "default" : "outline"}
+              onClick={() => setGenreFilter("all")}
+              className="rounded-full shadow-sm"
+            >
+              All
+            </Button>
+            {topGenres.map((genre) => (
+              <Button
+                key={genre}
+                type="button"
+                variant={genreFilter === genre ? "default" : "outline"}
+                onClick={() => setGenreFilter(genre)}
+                className="rounded-full shadow-sm capitalize"
+              >
+                {genre}
+              </Button>
+            ))}
+          </div>
+        ) : null}
 
         {pendingUploads.length ? (
           <div className="images-browser__pending mt-4 rounded-2xl border border-border bg-card p-4">
@@ -1422,6 +1540,18 @@ export function ImagesBrowser({
                   placeholder="Add a short description for this image set..."
                   className="mt-2 min-h-[88px] resize-y"
                 />
+                <Label className="mt-3 block text-xs font-medium text-muted-foreground">
+                  Tags
+                </Label>
+                <Input
+                  value={pendingUploads[0]?.tags || ""}
+                  onChange={(event) => updatePendingSetTags(event.target.value)}
+                  placeholder="portrait, fashion, editorial"
+                  className="mt-2"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Use comma-separated tags. These power search and the genre pills.
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {pendingUploads.length}{" "}
                   {pendingUploads.length === 1 ? "variant" : "variants"} will share this detail page.
@@ -1548,6 +1678,8 @@ function ImageSetCard({
   ownerLabel: string;
 }) {
   const ownerLabelSafe = String(ownerLabel || "Foryn");
+  const variantCount = Math.max(1, set.variants.length);
+  const variantCountLabel = `${variantCount} ${variantCount === 1 ? "image" : "images"}`;
   return (
     <figure className="images-card group mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative">
@@ -1560,6 +1692,11 @@ function ImageSetCard({
             loading="lazy"
             className="images-card__img h-auto w-full"
           />
+          {variantCount > 1 ? (
+            <div className="pointer-events-none absolute right-3 top-3 rounded-full border border-white/15 bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm">
+              {variantCountLabel}
+            </div>
+          ) : null}
 
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
           <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 px-4 py-3 text-xs text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
@@ -1569,9 +1706,8 @@ function ImageSetCard({
               </div>
               <div className="mt-1 flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[10px] font-semibold text-white">
-                    {ownerLabelSafe.slice(0, 1)}
-                  </span>
+                  <span className="text-[11px] text-white/60">by</span>
+                  <OwnerAvatar ownerLabel={ownerLabelSafe} className="h-5 w-5" />
                   <span className="truncate text-[11px] text-white/75">
                     {ownerLabelSafe}
                   </span>
@@ -1742,7 +1878,7 @@ const mapLibraryAssetToImageSet = (item: LibraryAsset): ImageSet | null => {
     id,
     title: String(item.title || "image"),
     description: item.description || undefined,
-    tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["uploaded"],
+    tags: Array.isArray(item.tags) ? sanitizeTagList(item.tags.map(String)) : [],
     createdAt: String(item.createdAt || new Date().toISOString()),
     popularity: 0,
     owner: "me" as const,

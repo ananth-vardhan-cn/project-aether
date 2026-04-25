@@ -14,6 +14,13 @@ type ImageDetailPageProps = {
   params: Promise<{ id: string }>;
 };
 
+function sanitizeTags(tags: unknown) {
+  if (!Array.isArray(tags)) return [];
+  return tags
+    .map((tag) => String(tag || "").trim().toLowerCase())
+    .filter((tag) => Boolean(tag) && tag !== "uploaded");
+}
+
 function toImageSet(item: ImageLibraryAsset): ImageSet | null {
   const id = String(item.id || "").trim();
   const src = String(item.url || "").trim();
@@ -49,7 +56,7 @@ function toImageSet(item: ImageLibraryAsset): ImageSet | null {
     id,
     title: String(item.title || "image"),
     description: item.description || undefined,
-    tags: Array.isArray(item.tags) && item.tags.length ? item.tags : ["uploaded"],
+    tags: sanitizeTags(item.tags),
     createdAt: String(item.createdAt || new Date().toISOString()),
     popularity: 0,
     owner: "me",

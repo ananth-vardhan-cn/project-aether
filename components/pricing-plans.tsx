@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { getClientAuthSession } from "@/aether/lib/clientAuthSession";
 import { capturePostHogEvent } from "@/lib/posthog-client";
@@ -89,6 +89,23 @@ function ensureRazorpayCheckoutScript() {
   return razorpayScriptPromise;
 }
 
+function CheckoutButtonLoadingLabel() {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span>Opening Razorpay</span>
+      <span className="inline-flex items-end gap-1" aria-hidden="true">
+        {[0, 1, 2].map((index) => (
+          <span
+            key={index}
+            className="inline-block h-1.5 w-1.5 rounded-full bg-current animate-pulse"
+            style={{ animationDelay: `${index * 180}ms` }}
+          />
+        ))}
+      </span>
+    </span>
+  );
+}
+
 export function PricingPlans(props: {
   currentTier?: string | null;
   currentStatus?: string | null;
@@ -101,6 +118,24 @@ export function PricingPlans(props: {
   const isAnnual = billing === "annual";
   const currency = props.initialCurrency === "inr" ? "inr" : "usd";
   const isInr = currency === "inr";
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const preload = () => {
+      void ensureRazorpayCheckoutScript().catch(() => {
+        // Best-effort preload only. We still fall back to the hosted checkout URL later.
+      });
+    };
+
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(preload, { timeout: 1500 });
+      return () => window.cancelIdleCallback?.(handle);
+    }
+
+    const handle = window.setTimeout(preload, 300);
+    return () => window.clearTimeout(handle);
+  }, []);
 
   const plans = useMemo<Plan[]>(
     () => [
@@ -234,6 +269,10 @@ export function PricingPlans(props: {
       billing_currency: currency,
     });
     try {
+      const scriptReadyPromise = ensureRazorpayCheckoutScript().then(
+        () => true,
+        () => false
+      );
       const response = await requestWithSession<BillingCheckoutResponse>("/api/billing/checkout", {
         plan: paidPlan,
         interval: billing,
@@ -247,7 +286,8 @@ export function PricingPlans(props: {
       }
 
       try {
-        await ensureRazorpayCheckoutScript();
+        const scriptReady = await scriptReadyPromise;
+        if (!scriptReady) throw new Error("Razorpay checkout is unavailable.");
         const RazorpayCtor = window.Razorpay;
         if (!RazorpayCtor) throw new Error("Razorpay checkout is unavailable.");
 
@@ -405,12 +445,18 @@ export function PricingPlans(props: {
                     size="lg"
                     className={`${ctaBaseClassName} ${ctaClassName}`}
                     disabled={activePlanRequest !== null || shouldDisableCurrentCheckout}
+                    onMouseEnter={() => {
+                      void ensureRazorpayCheckoutScript().catch(() => {});
+                    }}
+                    onFocus={() => {
+                      void ensureRazorpayCheckoutScript().catch(() => {});
+                    }}
                     onClick={() => {
                       if (shouldDisableCurrentCheckout) return;
                       void startCheckout(plan.key);
                     }}
                   >
-                    {activePlanRequest === plan.key ? "Redirecting..." : isCurrent ? "Current plan" : plan.cta.label}
+                    {activePlanRequest === plan.key ? <CheckoutButtonLoadingLabel /> : isCurrent ? "Current plan" : plan.cta.label}
                   </Button>
                 )}
 
