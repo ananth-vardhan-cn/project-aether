@@ -72,7 +72,7 @@ const ModelDetailsCard: React.FC<ModelDetailsCardProps> = ({ model, isConfigured
     >
         {/* Compact Header */}
         <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 bg-blue-500/10">
+            <div className="w-6 h-6 flex items-center justify-center shrink-0">
                 <ProviderLogo provider={model.provider} size={14} />
             </div>
             <h3 className="text-sm font-bold">{model.name}</h3>
@@ -166,10 +166,7 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
                                 }`}
                         >
                             {/* Provider Logo */}
-                            <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${selectedModel?.id === model.id
-                                ? 'bg-muted'
-                                : 'bg-background group-hover:bg-muted'
-                                }`}>
+                            <div className="w-6 h-6 flex items-center justify-center shrink-0">
                                 <ProviderLogo provider={model.provider} size={14} />
                             </div>
 

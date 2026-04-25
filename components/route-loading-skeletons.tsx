@@ -83,13 +83,30 @@ export function ImagesRouteSkeleton() {
       </div>
 
       <div className="images-page__content space-y-6">
-        <div className="images-browser__toolbar rounded-3xl border border-border bg-card p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Skeleton className="h-11 min-w-[240px] flex-[1_1_320px] rounded-full" />
-            <Skeleton className="h-10 w-28 rounded-full" />
-            <Skeleton className="h-10 w-28 rounded-full" />
-            <Skeleton className="h-10 w-32 rounded-full" />
-            <Skeleton className="h-10 w-28 rounded-full" />
+        <div className="images-browser__toolbar rounded-3xl border border-border bg-card/70 p-5">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Image Library
+              </p>
+              <div className="flex items-center gap-2 text-sm text-foreground/88">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5">
+                  Loading images
+                  <span className="inline-flex items-center gap-1" aria-hidden="true">
+                    {[0, 1, 2].map((index) => (
+                      <span
+                        key={index}
+                        className="h-1.5 w-1.5 rounded-full bg-current animate-pulse"
+                        style={{ animationDelay: `${index * 180}ms` }}
+                      />
+                    ))}
+                  </span>
+                </span>
+              </div>
+            </div>
+            <p className="max-w-md text-xs leading-5 text-muted-foreground">
+              Pulling your library and preparing the grid.
+            </p>
           </div>
         </div>
 
@@ -97,9 +114,12 @@ export function ImagesRouteSkeleton() {
           {Array.from({ length: 12 }).map((_, idx) => (
             <div
               key={`images-route-skel-${idx}`}
-              className="mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+              className="mb-1.5 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card/60 shadow-sm"
             >
-              <Skeleton className="aspect-[4/5] w-full rounded-none" />
+              <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#161616]">
+                <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.04] via-white/[0.08] to-white/[0.03]" />
+                <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 to-transparent" />
+              </div>
             </div>
           ))}
         </div>
