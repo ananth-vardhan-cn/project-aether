@@ -235,10 +235,30 @@ const getAspectLabel = (variant: ImageVariant) => {
 
 const getImageDetailHref = (variantId: string) =>
   `/images/${encodeURIComponent(variantId)}`;
+const IMAGE_DETAIL_CLIENT_OPEN_KEY = "images.detailClientOpen";
 
 const scrollImageDetailToTop = () => {
   if (typeof window === "undefined") return;
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+};
+
+const markImageDetailClientOpen = (variantId: string) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(IMAGE_DETAIL_CLIENT_OPEN_KEY, variantId);
+  } catch {}
+};
+
+const consumeImageDetailClientOpen = (variantId: string) => {
+  if (typeof window === "undefined") return false;
+  try {
+    const value = window.sessionStorage.getItem(IMAGE_DETAIL_CLIENT_OPEN_KEY);
+    if (value !== variantId) return false;
+    window.sessionStorage.removeItem(IMAGE_DETAIL_CLIENT_OPEN_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 const parseBrowseState = (paramsString: string): ImagesBrowseState => {
@@ -693,6 +713,7 @@ export function ImagesBrowser({
 
   useEffect(() => {
     if (initialAssetId) {
+      if (consumeImageDetailClientOpen(initialAssetId)) return;
       scrollImageDetailToTop();
     }
   }, [initialAssetId]);
@@ -918,8 +939,8 @@ export function ImagesBrowser({
       const current = `${pathname}${listQuery}`;
       if (current === target) return;
       if (!initialAssetId && mode === "push" && pathname === "/images") {
-        scrollImageDetailToTop();
-        router.push(target, { scroll: true });
+        markImageDetailClientOpen(next.variant.id);
+        router.push(target, { scroll: false });
         return;
       }
       setActiveImage(next);
@@ -937,12 +958,12 @@ export function ImagesBrowser({
         return nextViews;
       });
       if (mode === "replace") {
-        scrollImageDetailToTop();
-        router.replace(target, { scroll: true });
+        markImageDetailClientOpen(next.variant.id);
+        router.replace(target, { scroll: false });
         return;
       }
-      scrollImageDetailToTop();
-      router.push(target, { scroll: true });
+      markImageDetailClientOpen(next.variant.id);
+      router.push(target, { scroll: false });
     },
     [initialAssetId, pathname, router, searchParamsString]
   );
@@ -1722,15 +1743,8 @@ export function ImagesBrowser({
             </div>
           </div>
         ) : null}
-        <div
-          className={
-            hasActiveFilters
-              ? "mt-4 min-h-10"
-              : "pointer-events-none mt-4 min-h-10 opacity-0"
-          }
-          aria-hidden={!hasActiveFilters}
-        >
-          {hasActiveFilters ? (
+        {hasActiveFilters ? (
+          <div className="mt-3">
             <Button
               type="button"
               onClick={resetFilters}
@@ -1739,8 +1753,8 @@ export function ImagesBrowser({
             >
               Reset filters
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="columns-1 gap-1.5 sm:columns-2 lg:columns-3 xl:columns-4">
