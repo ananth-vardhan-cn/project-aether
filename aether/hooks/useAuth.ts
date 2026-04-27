@@ -16,6 +16,8 @@ export type UserProfile = {
     website?: string;
     location?: string;
     slug?: string;
+    subscriptionTier?: string;
+    subscriptionStatus?: string;
 };
 
 interface AuthState {
@@ -290,7 +292,7 @@ async function loadProfile(session: Session | null, requestId: number) {
     try {
         const { data, error } = await supabase
             .from('profiles')
-            .select('full_name,avatar_url,bio,website,location,slug')
+            .select('full_name,avatar_url,bio,website,location,slug,subscription_tier,subscription_status')
             .eq('id', user.id)
             .maybeSingle();
         if (error) throw error;
@@ -301,6 +303,8 @@ async function loadProfile(session: Session | null, requestId: number) {
         const dbWebsite = asString((data as Record<string, unknown> | null)?.['website']).trim() || undefined;
         const dbLocation = asString((data as Record<string, unknown> | null)?.['location']).trim() || undefined;
         const dbSlug = asString((data as Record<string, unknown> | null)?.['slug']).trim() || undefined;
+        const dbSubscriptionTier = asString((data as Record<string, unknown> | null)?.['subscription_tier']).trim() || undefined;
+        const dbSubscriptionStatus = asString((data as Record<string, unknown> | null)?.['subscription_status']).trim() || undefined;
 
         const merged: UserProfile = {
             fullName: dbFullName || fallbackProfile.fullName,
@@ -309,6 +313,8 @@ async function loadProfile(session: Session | null, requestId: number) {
             website: dbWebsite,
             location: dbLocation,
             slug: dbSlug,
+            subscriptionTier: dbSubscriptionTier,
+            subscriptionStatus: dbSubscriptionStatus,
         };
 
         if (profileRequestId !== requestId || activeUserId !== user.id) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ChatInterface } from './components/ChatInterface';
 import { PerfOverlay } from './components/PerfOverlay';
@@ -23,6 +23,7 @@ export default function App() {
   const {
     user,
     session,
+    profile,
     loading: authLoading,
     authRedirectFeedback,
     signIn,
@@ -58,6 +59,12 @@ export default function App() {
 
   const [selectedModel, setSelectedModel] = useState<AIModel>(AI_MODELS[1]); // Default to Gemini 3 Flash
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
+  const isFreePlan = useMemo(() => {
+    const tier = String(profile?.subscriptionTier || '').trim().toLowerCase();
+    const status = String(profile?.subscriptionStatus || '').trim().toLowerCase();
+    const paidTiers = new Set(['pro', 'plus', 'max', 'ultra', 'elite']);
+    return !(status === 'active' && paidTiers.has(tier));
+  }, [profile?.subscriptionStatus, profile?.subscriptionTier]);
 
   useEffect(() => {
     if (viewState === ViewState.BUILDING && !hasMountedBuildingView) {
@@ -197,6 +204,7 @@ export default function App() {
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             configuredProviders={configuredProviders}
+            isFreePlan={isFreePlan}
           />
         </div>
 
@@ -222,6 +230,7 @@ export default function App() {
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             configuredProviders={configuredProviders}
+            isFreePlan={isFreePlan}
             onAuthClick={() => setShowAuthModal(true)}
             pendingPrompt={pendingPrompt}
             consumePendingPrompt={() => setPendingPrompt(null)}

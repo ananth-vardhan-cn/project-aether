@@ -121,6 +121,7 @@ export type BuildingWorkspaceProps = {
     selectedModel: AIModel;
     setSelectedModel: React.Dispatch<React.SetStateAction<AIModel>>;
     configuredProviders: Record<AIProvider, boolean>;
+    isFreePlan: boolean;
 
     onAuthClick: () => void;
 
@@ -149,6 +150,7 @@ export function BuildingWorkspace({
     selectedModel,
     setSelectedModel,
     configuredProviders,
+    isFreePlan,
     onAuthClick,
     pendingPrompt,
     consumePendingPrompt,
@@ -1597,6 +1599,7 @@ export function BuildingWorkspace({
         selectedModel,
         onSelectModel: setSelectedModel,
         configuredProviders,
+        isFreePlan,
         onEditMessage: handleEditMessage,
     }), [
         configuredProviders,
@@ -1626,6 +1629,7 @@ export function BuildingWorkspace({
         previewingVersion?.id,
         projects,
         selectedModel,
+        isFreePlan,
         setSelectedModel,
         showVersionHistory,
         user?.email,
@@ -3020,6 +3024,7 @@ export function BuildingWorkspace({
                                 selectedModel={selectedModel}
                                 onSelectModel={setSelectedModel}
                                 configuredProviders={configuredProviders}
+                                isFreePlan={isFreePlan}
                                 onRestoreVersion={async () => {
                                     if (previewingVersion && currentProject) {
                                         await updateProject(currentProject.id, {

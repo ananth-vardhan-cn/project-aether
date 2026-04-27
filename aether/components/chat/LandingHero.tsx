@@ -69,6 +69,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
         selectedModel = AI_MODELS[0],
         onSelectModel,
         configuredProviders = { gemini: true },
+        isFreePlan = false,
         inputPlaceholder,
     } = props;
     const [input, setInput] = useState('');
@@ -266,6 +267,7 @@ export const LandingHero: React.FC<ChatInterfaceProps> = (props) => {
                                 selectedModel={selectedModel}
                                 onSelectModel={(model) => onSelectModel?.(model)}
                                 configuredProviders={configuredProviders}
+                                isFreePlan={isFreePlan}
                                 variant='hero'
                             />
                         </motion.div>
