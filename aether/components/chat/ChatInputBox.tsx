@@ -22,6 +22,7 @@ type Props = {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
+    isFreePlan?: boolean;
     variant?: 'default' | 'hero';
     projects?: Project[];
     currentFiles?: File[];
@@ -80,6 +81,7 @@ export function ChatInputBox({
     selectedModel,
     onSelectModel,
     configuredProviders,
+    isFreePlan = false,
     variant = 'default',
     projects = [],
     currentFiles = [],
@@ -448,6 +450,7 @@ export function ChatInputBox({
                             selectedModel={selectedModel}
                             onSelectModel={(model) => onSelectModel(model)}
                             configuredProviders={configuredProviders}
+                            isFreePlan={isFreePlan}
                             disabled={disabled || isLoading}
                             showDetailsPanel={false}
                             triggerClassName={variant === 'hero' ? 'build-chat-input__model-trigger' : undefined}

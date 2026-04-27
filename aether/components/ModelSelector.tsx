@@ -4,6 +4,13 @@ import { AIModel, AI_MODELS, AIProvider } from '../types';
 import { Icons } from './ui/Icons';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+
+const FREE_PLAN_LOCKED_MODEL_IDS = new Set(['gemini-3.1-pro-preview']);
+
+function isLockedForFreePlan(model?: AIModel | null, isFreePlan = false) {
+    return Boolean(isFreePlan && model && FREE_PLAN_LOCKED_MODEL_IDS.has(model.id));
+}
 
 // ============== SHARED COMPONENTS ==============
 
@@ -112,6 +119,8 @@ interface ModelDropdownProps {
     selectedModel?: AIModel;
     onSelectModel: (model: AIModel) => void;
     configuredProviders: Record<AIProvider, boolean>;
+    isFreePlan?: boolean;
+    onUpgradeClick: () => void;
     onHoverModel?: (model: AIModel | null) => void;
     onClose: () => void;
 }
@@ -120,6 +129,8 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
     selectedModel,
     onSelectModel,
     configuredProviders,
+    isFreePlan = false,
+    onUpgradeClick,
     onHoverModel,
     onClose,
 }) => {
@@ -144,6 +155,7 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
             {availableModels.length ? availableModels.map((model, index) => {
                 const prevModel = index > 0 ? availableModels[index - 1] : null;
                 const showDivider = prevModel && prevModel.provider !== model.provider;
+                const isLocked = isLockedForFreePlan(model, isFreePlan);
 
 
                 return (
@@ -153,16 +165,25 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
                             <div className="my-1.5 mx-1 border-t border-border" />
                         )}
 
-                        <button
+                        <div
+                            role={isLocked ? 'group' : 'button'}
+                            tabIndex={isLocked ? -1 : 0}
                             onClick={(e) => {
+                                if (isLocked) return;
                                 e.stopPropagation();
+                                onSelectModel(model);
+                                onClose();
+                            }}
+                            onKeyDown={(e) => {
+                                if (isLocked || (e.key !== 'Enter' && e.key !== ' ')) return;
+                                e.preventDefault();
                                 onSelectModel(model);
                                 onClose();
                             }}
                             onMouseEnter={() => onHoverModel?.(model)}
                             className={`w-full px-2 py-1.5 flex items-center gap-2.5 transition-colors text-left relative group rounded-lg ${selectedModel?.id === model.id
                                 ? 'bg-muted'
-                                : 'hover:bg-muted'
+                                : isLocked ? 'opacity-80' : 'hover:bg-muted cursor-pointer'
                                 }`}
                         >
                             {/* Provider Logo */}
@@ -177,13 +198,23 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
                                 </span>
                             </div>
 
-                            {/* Right side: Active badge or Lock icon */}
-                            {selectedModel?.id === model.id ? (
+                            {isLocked ? (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onUpgradeClick();
+                                    }}
+                                    className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                                >
+                                    Upgrade
+                                </button>
+                            ) : selectedModel?.id === model.id ? (
                                 <span className="text-[9px] font-bold bg-muted text-primary px-1.5 py-0.5 rounded border border-border">
                                     ACTIVE
                                 </span>
                             ) : null}
-                        </button>
+                        </div>
                     </React.Fragment>
                 );
             }) : (
@@ -206,6 +237,7 @@ interface ModelSelectorProps {
     showDetailsPanel?: boolean; // Show explanation card on hover
     triggerClassName?: string;
     geminiOrbInTrigger?: boolean;
+    isFreePlan?: boolean;
 }
 
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
@@ -216,7 +248,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     showDetailsPanel = true,
     triggerClassName,
     geminiOrbInTrigger = false,
+    isFreePlan = false,
 }) => {
+    const router = useRouter();
     const [isOpen, setIsOpen] = useState(false);
     const [hoveredModel, setHoveredModel] = useState<AIModel | null>(null);
     const [showDisabledTooltip, setShowDisabledTooltip] = useState(false);
@@ -224,10 +258,16 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
 
     useEffect(() => {
-        if (!selectedModel || configuredProviders[selectedModel.provider]) return;
-        const fallback = AI_MODELS.find((model) => configuredProviders[model.provider]);
+        if (!selectedModel) return;
+        if (configuredProviders[selectedModel.provider] && !isLockedForFreePlan(selectedModel, isFreePlan)) return;
+        const fallback = AI_MODELS.find((model) => configuredProviders[model.provider] && !isLockedForFreePlan(model, isFreePlan));
         if (fallback) onSelectModel(fallback);
-    }, [configuredProviders, onSelectModel, selectedModel]);
+    }, [configuredProviders, isFreePlan, onSelectModel, selectedModel]);
+
+    const handleUpgradeClick = () => {
+        setIsOpen(false);
+        router.push('/pricing');
+    };
 
     // Calculate menu position to open upwards
     useEffect(() => {
@@ -331,6 +371,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                             selectedModel={selectedModel}
                             onSelectModel={onSelectModel}
                             configuredProviders={configuredProviders}
+                            isFreePlan={isFreePlan}
+                            onUpgradeClick={handleUpgradeClick}
                             onHoverModel={showDetailsPanel ? setHoveredModel : undefined}
                             onClose={() => setIsOpen(false)}
                         />

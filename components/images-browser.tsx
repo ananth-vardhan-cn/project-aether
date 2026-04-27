@@ -236,6 +236,11 @@ const getAspectLabel = (variant: ImageVariant) => {
 const getImageDetailHref = (variantId: string) =>
   `/images/${encodeURIComponent(variantId)}`;
 
+const scrollImageDetailToTop = () => {
+  if (typeof window === "undefined") return;
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+};
+
 const parseBrowseState = (paramsString: string): ImagesBrowseState => {
   const params = new URLSearchParams(paramsString);
   const rawSort = (params.get("sort") ?? params.get("order") ?? "").toLowerCase();
@@ -254,7 +259,7 @@ const parseBrowseState = (paramsString: string): ImagesBrowseState => {
       ? rawRatio
       : "all";
   const query = params.get("q")?.trim() ?? "";
-  const genreFilter = params.get("genre")?.trim() || "all";
+  const genreFilter = normalizeTag(params.get("genre")?.trim() || "") || "all";
   const mineOnly = params.get("filter") === "mine";
   return { query, sort, timeFilter, ratioFilter, genreFilter, mineOnly };
 };
@@ -372,6 +377,7 @@ export function ImagesBrowser({
   const [hasProAccess, setHasProAccess] = useState(false);
   const [isDownloading4k, setIsDownloading4k] = useState(false);
   const [isDeletingImageSet, setIsDeletingImageSet] = useState(false);
+  const [deletingVariantId, setDeletingVariantId] = useState<string | null>(null);
   const [detailActionMessage, setDetailActionMessage] = useState<string | null>(null);
   const [isSavingUploads, setIsSavingUploads] = useState(false);
   const [hasLoadedUploads, setHasLoadedUploads] = useState(
@@ -598,6 +604,14 @@ export function ImagesBrowser({
 
   const totalCount = allSets.length;
   const gallerySets = filteredSets;
+  const hasActiveFilters = Boolean(
+    query.trim() ||
+      genreFilter !== "all" ||
+      mineOnly ||
+      timeFilter !== "all" ||
+      ratioFilter !== "all" ||
+      sort !== "popular"
+  );
 
   const routeTarget = useMemo(() => {
     if (!initialAssetId) return null;
@@ -678,6 +692,12 @@ export function ImagesBrowser({
   }, [detailActionMessage, pendingUploads.length]);
 
   useEffect(() => {
+    if (initialAssetId) {
+      scrollImageDetailToTop();
+    }
+  }, [initialAssetId]);
+
+  useEffect(() => {
     const parsed = parseBrowseState(searchParamsString);
     const nextMineOnly = isAdmin ? parsed.mineOnly : false;
 
@@ -702,7 +722,10 @@ export function ImagesBrowser({
     if (sort !== "popular") nextParams.set("sort", sort);
     if (timeFilter !== "all") nextParams.set("time", timeFilter);
     if (ratioFilter !== "all") nextParams.set("format", ratioFilter);
-    if (genreFilter !== "all") nextParams.set("genre", genreFilter);
+    const normalizedGenreFilter = normalizeTag(genreFilter);
+    if (normalizedGenreFilter && normalizedGenreFilter !== "all") {
+      nextParams.set("genre", normalizedGenreFilter);
+    }
     if (isAdmin && mineOnly) nextParams.set("filter", "mine");
     const nextParamsString = nextParams.toString();
     if (nextParamsString === searchParamsString) return;
@@ -895,7 +918,8 @@ export function ImagesBrowser({
       const current = `${pathname}${listQuery}`;
       if (current === target) return;
       if (!initialAssetId && mode === "push" && pathname === "/images") {
-        router.push(target, { scroll: false });
+        scrollImageDetailToTop();
+        router.push(target, { scroll: true });
         return;
       }
       setActiveImage(next);
@@ -913,10 +937,12 @@ export function ImagesBrowser({
         return nextViews;
       });
       if (mode === "replace") {
-        router.replace(target, { scroll: false });
+        scrollImageDetailToTop();
+        router.replace(target, { scroll: true });
         return;
       }
-      router.push(target, { scroll: false });
+      scrollImageDetailToTop();
+      router.push(target, { scroll: true });
     },
     [initialAssetId, pathname, router, searchParamsString]
   );
@@ -1053,6 +1079,93 @@ export function ImagesBrowser({
     hasMoreUploads,
     isDeletingImageSet,
     router,
+    searchParamsString,
+    session?.access_token,
+    uploadsPage,
+    user?.id,
+  ]);
+
+  const handleDeleteVariant = useCallback(async (variant: ImageVariant) => {
+    if (!activeImage || deletingVariantId) return;
+    if (!canUploadImages || !session?.access_token) {
+      setDetailActionMessage("Only admins can remove images from a set.");
+      return;
+    }
+    if (activeImage.set.variants.length <= 1) {
+      setDetailActionMessage("This set only has one image. Delete the image set instead.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Remove this image from "${activeImage.set.title}"? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const setId = activeImage.set.id;
+    const nextVariants = activeImage.set.variants.filter((item) => item.id !== variant.id);
+    const nextActiveVariant =
+      variant.id === activeImage.variant.id
+        ? nextVariants[0] ?? null
+        : activeImage.variant;
+
+    setDeletingVariantId(variant.id);
+    setDetailActionMessage(null);
+    try {
+      const response = await fetch(
+        `/api/images?variantId=${encodeURIComponent(variant.id)}`,
+        {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${session.access_token}` },
+        }
+      );
+      const json = (await response.json().catch(() => null)) as null | {
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(json?.error || "Failed to remove image from set.");
+      }
+
+      let updatedSet: ImageSet | null = null;
+      setUploads((prev) => {
+        const next = prev.map((item) => {
+          if (item.id !== setId) return item;
+          updatedSet = {
+            ...item,
+            coverVariantId:
+              item.coverVariantId === variant.id
+                ? nextVariants[0]?.id
+                : item.coverVariantId,
+            variants: item.variants.filter((entry) => entry.id !== variant.id),
+          };
+          return updatedSet;
+        });
+        writeUploadsCache(user?.id, next, uploadsPage, hasMoreUploads);
+        return next;
+      });
+
+      if (updatedSet && nextActiveVariant) {
+        const next = { set: updatedSet, variant: nextActiveVariant };
+        setActiveImage(next);
+        const listQuery = searchParamsString ? `?${searchParamsString}` : "";
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${getImageDetailHref(nextActiveVariant.id)}${listQuery}`
+        );
+      }
+      setDetailActionMessage("Image removed from set.");
+    } catch (error: unknown) {
+      setDetailActionMessage(
+        error instanceof Error ? error.message : "Failed to remove image from set."
+      );
+    } finally {
+      setDeletingVariantId(null);
+    }
+  }, [
+    activeImage,
+    canUploadImages,
+    deletingVariantId,
+    hasMoreUploads,
     searchParamsString,
     session?.access_token,
     uploadsPage,
@@ -1244,23 +1357,45 @@ export function ImagesBrowser({
                     {activeVariants.map((variant, index) => {
                       const isActive = variant.id === activeImage.variant.id;
                       return (
-                        <button
+                        <div
                           key={variant.id}
-                          type="button"
-                          onClick={() => replaceActiveVariant(variant)}
                           className={
                             isActive
                               ? "relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 border-white bg-white/10 shadow-sm lg:h-16 lg:w-16"
                               : "relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-white/5 opacity-75 transition hover:opacity-100 lg:h-16 lg:w-16"
                           }
-                          aria-label={`View variant ${index + 1}`}
                         >
-                          <img
-                            src={variant.src}
-                            alt=""
-                            className="h-full w-full object-cover"
-                          />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => replaceActiveVariant(variant)}
+                            className="h-full w-full"
+                            aria-label={`View variant ${index + 1}`}
+                          >
+                            <img
+                              src={variant.src}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                          {canUploadImages ? (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleDeleteVariant(variant);
+                              }}
+                              disabled={
+                                Boolean(deletingVariantId) ||
+                                activeImage.set.variants.length <= 1
+                              }
+                              className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-red-200/30 bg-red-500/90 text-white shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-45"
+                              aria-label={`Remove variant ${index + 1}`}
+                              title="Remove image"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          ) : null}
+                        </div>
                       );
                     })}
                   </div>
@@ -1465,7 +1600,7 @@ export function ImagesBrowser({
           <input ref={inputRef} type="file" accept="image/*" multiple onChange={onFileChange} className="hidden" />
         </div>
         {topGenres.length ? (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="images-browser__genre-bar mt-4 flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[0.035] p-2 shadow-inner shadow-black/10">
             <Button
               type="button"
               variant={genreFilter === "all" ? "default" : "outline"}
@@ -1587,12 +1722,15 @@ export function ImagesBrowser({
             </div>
           </div>
         ) : null}
-        {(query ||
-          genreFilter !== "all" ||
-          mineOnly ||
-          timeFilter !== "all" ||
-          ratioFilter !== "all") && (
-          <div className="mt-4">
+        <div
+          className={
+            hasActiveFilters
+              ? "mt-4 min-h-10"
+              : "pointer-events-none mt-4 min-h-10 opacity-0"
+          }
+          aria-hidden={!hasActiveFilters}
+        >
+          {hasActiveFilters ? (
             <Button
               type="button"
               onClick={resetFilters}
@@ -1601,8 +1739,8 @@ export function ImagesBrowser({
             >
               Reset filters
             </Button>
-          </div>
-        )}
+          ) : null}
+        </div>
       </div>
 
       <div className="columns-1 gap-1.5 sm:columns-2 lg:columns-3 xl:columns-4">

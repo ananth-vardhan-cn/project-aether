@@ -38,6 +38,7 @@ export interface ChatInterfaceProps {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
+    isFreePlan?: boolean;
     // Edit message
     onEditMessage?: (messageId: string, newContent: string) => void;
     inputPlaceholder?: string;

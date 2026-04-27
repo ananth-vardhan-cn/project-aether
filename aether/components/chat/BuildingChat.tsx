@@ -103,6 +103,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
         selectedModel = AI_MODELS[0],
         onSelectModel,
         configuredProviders = { gemini: true },
+        isFreePlan = false,
         onEditMessage,
         inputPlaceholder,
         quickPrompts = [],
@@ -384,6 +385,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                                 selectedModel={selectedModel}
                                 onSelectModel={(model) => onSelectModel?.(model)}
                                 configuredProviders={configuredProviders}
+                                isFreePlan={isFreePlan}
                                 variant='hero'
                             />
                         </motion.div>
@@ -1055,6 +1057,7 @@ export const BuildingChat: React.FC<ChatInterfaceProps> = (props) => {
                     selectedModel={selectedModel}
                     onSelectModel={(model) => onSelectModel?.(model)}
                     configuredProviders={configuredProviders}
+                    isFreePlan={isFreePlan}
                 />
             </div>
         </div>

@@ -233,6 +233,63 @@ export async function DELETE(request: Request) {
     const admin = getSupabaseAdminClient();
     const url = new URL(request.url);
     const id = asString(url.searchParams.get("id")).trim();
+    const variantId = asString(url.searchParams.get("variantId")).trim();
+
+    if (variantId) {
+      if (!isUuid(variantId)) {
+        return NextResponse.json({ error: "Image variant id is required." }, { status: 400 });
+      }
+
+      const { data: variantRows, error: variantError } = await admin
+        .from("image_library_assets")
+        .select("id,set_id,storage_path")
+        .eq("id", variantId)
+        .limit(1);
+      if (variantError) throw variantError;
+
+      const variantRow = Array.isArray(variantRows)
+        ? (variantRows[0] as Record<string, unknown> | undefined)
+        : undefined;
+      const targetSetId = asString(variantRow?.["set_id"]).trim();
+      const storagePath = asString(variantRow?.["storage_path"]).trim();
+
+      if (!variantRow || !targetSetId) {
+        return NextResponse.json({ error: "Image variant not found." }, { status: 404 });
+      }
+
+      const { data: setRows, error: setRowsError } = await admin
+        .from("image_library_assets")
+        .select("id")
+        .eq("set_id", targetSetId);
+      if (setRowsError) throw setRowsError;
+      const variantCount = Array.isArray(setRows) ? setRows.length : 0;
+      if (variantCount <= 1) {
+        return NextResponse.json(
+          { error: "Cannot remove the only image in a set. Delete the image set instead." },
+          { status: 400 }
+        );
+      }
+
+      const { error: deleteError } = await admin
+        .from("image_library_assets")
+        .delete()
+        .eq("id", variantId);
+      if (deleteError) throw deleteError;
+
+      let storageError: string | null = null;
+      if (storagePath) {
+        const { error } = await admin.storage.from(BUCKET).remove([storagePath]);
+        storageError = error?.message || null;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        deletedCount: 1,
+        deletedVariantId: variantId,
+        setId: targetSetId,
+        storageError,
+      });
+    }
 
     if (!id || !isUuid(id)) {
       return NextResponse.json({ error: "Image set id is required." }, { status: 400 });

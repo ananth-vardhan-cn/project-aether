@@ -108,6 +108,7 @@ interface PreviewWindowProps {
     selectedModel?: AIModel;
     onSelectModel?: (model: AIModel) => void;
     configuredProviders?: Record<AIProvider, boolean>;
+    isFreePlan?: boolean;
     projects?: Project[];
     activePageName?: string;
     onActivePageChange?: (pageName: string) => void;
@@ -190,6 +191,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
     selectedModel,
     onSelectModel,
     configuredProviders,
+    isFreePlan = false,
     projects = [],
     activePageName: controlledPageName,
     onActivePageChange,
@@ -2618,6 +2620,7 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({
                                     selectedModel={selectedModel}
                                     onSelectModel={onSelectModel}
                                     configuredProviders={configuredProviders}
+                                    isFreePlan={isFreePlan}
                                     isLoading={isLoading}
                                     generationSteps={generationSteps}
                                     buildPlan={buildPlan}
