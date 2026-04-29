@@ -40,7 +40,7 @@ begin
     return jsonb_build_object('allowed', false, 'reason', 'unauthenticated', 'credit_cost', credit_cost);
   end if;
 
-  perform pg_advisory_xact_lock(hashtext(p_user_id::text));
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
 
   select
     lower(coalesce(p.subscription_tier, 'free')),
@@ -321,8 +321,7 @@ begin
     quota_reason := coalesce(quota->>'reason', 'generation_quota_exceeded');
     quota_message := case
       when quota_reason = 'email_not_verified' then 'Verify your email to unlock free credits.'
-      when quota_reason = 'monthly_limit_reached' then 'Monthly prompt limit reached.'
-      when quota_reason = 'daily_limit_reached' then 'Daily prompt limit reached.'
+      when quota_reason = 'monthly_limit_reached' then 'Monthly credit limit reached.'
       else 'Generation quota exceeded.'
     end;
 
