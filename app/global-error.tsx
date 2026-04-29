@@ -36,8 +36,8 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               Something went wrong.
             </h1>
             <p className="text-muted-foreground mt-3 text-sm leading-6">
-              The error has been reported to Sentry. You can retry from here, and if the
-              problem persists we will have the stack trace in the dashboard.
+              We could not load this page properly. Please try again, or head back to
+              the studio and continue from there.
             </p>
             {error.digest ? (
               <p className="text-muted-foreground mt-4 text-xs">
