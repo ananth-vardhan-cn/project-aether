@@ -9,7 +9,7 @@ import {
 } from "@/shared/plan-model-policy";
 
 const MONTHLY_LIMITS: Record<string, number> = {
-  free: 2,
+  free: 1,
   pro: 100,
   plus: 220,
   ultra: 480,

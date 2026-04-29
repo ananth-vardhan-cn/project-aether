@@ -1,8 +1,7 @@
 export default function ImageDetailLoading() {
   return (
-    <section className="images-page relative isolate min-h-[70vh]">
-      <div className="flex min-h-[70vh] items-center justify-center px-6">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-sm font-medium text-foreground/88">
+    <section className="fixed inset-0 z-[210] flex items-center justify-center bg-black/70 px-6 backdrop-blur-[1px]">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0b0b0b]/90 px-4 py-2 text-sm font-medium text-white/88 shadow-[0_20px_80px_rgba(0,0,0,0.45)]">
           <span>Loading image</span>
           <span className="inline-flex items-center gap-1" aria-hidden="true">
             {[0, 1, 2].map((index) => (
@@ -14,7 +13,6 @@ export default function ImageDetailLoading() {
             ))}
           </span>
         </div>
-      </div>
     </section>
   );
 }

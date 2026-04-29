@@ -202,9 +202,9 @@ export function SiteHeader() {
     subscriptionStatus: "inactive",
     isPro: false,
     planTier: "free",
-    monthlyLimit: 2,
+    monthlyLimit: 1,
     monthlyUsed: 0,
-    monthlyRemaining: 2,
+    monthlyRemaining: 1,
     usageResetAt: null,
   };
   const monthlyUsagePercent =
@@ -1032,9 +1032,9 @@ export function SiteHeader() {
 
                     <div className="site-header__profile-menu-usage space-y-2 rounded-xl border border-white/10 bg-black/20 p-3">
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Monthly prompts</span>
+                        <span>Monthly credits</span>
                         <span className="font-semibold text-foreground">
-                          {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit}
+                          {effectiveEntitlements.monthlyUsed}/{effectiveEntitlements.monthlyLimit} credits
                         </span>
                       </div>
                       <div className="site-header__profile-menu-meter h-1.5 rounded-full bg-white/10">

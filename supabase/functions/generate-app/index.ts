@@ -6,6 +6,8 @@ import { GoogleGenAI } from "npm:@google/genai@^1.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
 
 const DEFAULT_ALLOWED_ORIGINS = [
+  "https://foryn.app",
+  "https://www.foryn.app",
   "http://localhost:5173",
   "http://localhost:3000",
   "http://127.0.0.1:5173",
@@ -539,8 +541,8 @@ serve(async (req) => {
 
     if (!quotaAlreadyConsumed) {
       const { data: consumeResult, error: consumeError } = await supabase.rpc(
-        "consume_generation_credit",
-        { p_user_id: userId },
+        "consume_generation_credit_for_model",
+        { p_user_id: userId, p_model_id: modelId },
       ) as { data: unknown; error: { message?: string } | null };
 
       if (consumeError || !consumeResult || typeof consumeResult !== "object") {

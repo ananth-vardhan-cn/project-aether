@@ -410,6 +410,7 @@ export function ImagesBrowser({
   const objectUrlsRef = useRef<string[]>([]);
   const uploadCounterRef = useRef(0);
   const missingInitialAssetRequestRef = useRef<string | null>(null);
+  const pendingBrowseParamsRef = useRef<string | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   const allSets = uploads;
@@ -719,6 +720,14 @@ export function ImagesBrowser({
   }, [initialAssetId]);
 
   useEffect(() => {
+    const pendingParams = pendingBrowseParamsRef.current;
+    if (pendingParams !== null) {
+      if (searchParamsString === pendingParams) {
+        pendingBrowseParamsRef.current = null;
+      }
+      return;
+    }
+
     const parsed = parseBrowseState(searchParamsString);
     const nextMineOnly = isAdmin ? parsed.mineOnly : false;
 
@@ -749,8 +758,14 @@ export function ImagesBrowser({
     }
     if (isAdmin && mineOnly) nextParams.set("filter", "mine");
     const nextParamsString = nextParams.toString();
-    if (nextParamsString === searchParamsString) return;
+    if (nextParamsString === searchParamsString) {
+      if (pendingBrowseParamsRef.current === searchParamsString) {
+        pendingBrowseParamsRef.current = null;
+      }
+      return;
+    }
     const currentPath = pathname || "/images";
+    pendingBrowseParamsRef.current = nextParamsString;
     router.replace(
       nextParamsString ? `${currentPath}?${nextParamsString}` : currentPath,
       { scroll: false }
@@ -1641,6 +1656,16 @@ export function ImagesBrowser({
                 {genre}
               </Button>
             ))}
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                onClick={resetFilters}
+                variant="outline"
+                className="images-browser__reset-btn ml-auto rounded-full shadow-sm"
+              >
+                Reset filters
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
@@ -1743,7 +1768,7 @@ export function ImagesBrowser({
             </div>
           </div>
         ) : null}
-        {hasActiveFilters ? (
+        {hasActiveFilters && !topGenres.length ? (
           <div className="mt-3">
             <Button
               type="button"
